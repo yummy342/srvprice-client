@@ -1,0 +1,26 @@
+{
+  "id": "csdn.draft",
+  "version": 2,
+  "status": "draft",
+  "vendor": "csdn",
+  "title": "CSDN：新建文章并保存草稿（用户自己的浏览器）",
+  "entry": "https://editor.csdn.net/md/",
+  "variables": {},
+  "keep_tabs": true,
+  "steps": [
+    {
+      "step_id": "open_editor",
+      "do": { "action": "open", "url": "https://editor.csdn.net/md/", "new_tab": true },
+      "verify": { "text": "发布文章|保存|标题|Markdown", "timeout_ms": 20000 },
+      "fail_when": { "text": "登录" },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在页面登录 CSDN；登录后会自动重新打开编辑器并继续，检测不到时点「我已完成」",
+        "timeout_ms": 600000,
+        "auto": { "text": "发布文章|保存草稿|Markdown", "timeout_ms": 600000 }
+      },
+      "note": "登录墙不是失败：自动转人机门，登录完成后重试打开编辑器；编辑器页是交付物，keep_tabs 保留"
+    }
+  ]
+}

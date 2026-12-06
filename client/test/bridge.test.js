@@ -222,3 +222,111 @@ test('没有扩展连接时 exec 直接返回错误', async () => {
   assert.match(res.error, /not connected/);
   await bridge.close();
 });
+
+test('modelKeyForUrl 按完整 URL 分流模型 key 条目', () => {
+  const { modelKeyForUrl } = require('../lib/bridge');
+  const cases = [
+    ['https://platform.kimi.com/console/api-keys', 'MODEL_KIMI_KEY', 'MOONSHOT_API_KEY'],
+    ['https://platform.kimi.ai/console/api-keys', 'MODEL_KIMI_INTL_KEY', 'MOONSHOT_API_KEY'],
+    ['https://console.cloud.tencent.com/hunyuan', 'MODEL_TENCENT_HUNYUAN_KEY', 'HUNYUAN_API_KEY'],
+    ['https://console.cloud.tencent.com/hunyuan?from=x', 'MODEL_TENCENT_HUNYUAN_KEY', 'HUNYUAN_API_KEY'],
+    ['https://console.cloud.tencent.com/tokenhub', 'MODEL_TENCENT_TOKENHUB_KEY', 'MODEL_API_KEY'],
+    ['https://console.bce.baidu.com/qianfan/ais', 'MODEL_QIANFAN_KEY', 'QIANFAN_API_KEY'],
+    ['https://console.bce.baidu.com/ecs', 'MODEL_WEB_KEY', 'MODEL_API_KEY'],
+    ['https://platform.baichuan-ai.com/homePage', 'MODEL_BAICHUAN_KEY', 'BAICHUAN_API_KEY'],
+    ['https://bigmodel.cn/usercenter/apikeys', 'MODEL_ZHIPU_KEY', 'ZHIPUAI_API_KEY'],
+    ['https://www.z.ai/xxx', 'MODEL_ZHIPU_KEY', 'ZHIPUAI_API_KEY'],
+    ['https://platform.deepseek.com/sign_in', 'MODEL_DEEPSEEK_KEY', 'DEEPSEEK_API_KEY']
+  ];
+  for (const [url, name, env] of cases) {
+    const r = modelKeyForUrl(url);
+    assert.strictEqual(r.name, name, url);
+    assert.strictEqual(r.env, env, url);
+  }
+});
+
+test('/csdn-config 必须带桥 token', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const base = `http://127.0.0.1:${bridge.port}`;
+  const noAuth = await httpPostJson(`${base}/csdn-config`, { token: 't' });
+  assert.strictEqual(noAuth.ok, false);
+  assert.match(noAuth.error, /unauthorized/);
+  await bridge.close();
+});
+
+test('/csdn-config 把配置推给扩展并回包', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const ws = await open(`ws://127.0.0.1:${bridge.port}/ws`);
+  let got = null;
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw.toString());
+    if (m.type === 'csdn-config') {
+      got = m.config;
+      ws.send(JSON.stringify({ type: 'csdn-config_result', id: m.id, ok: true }));
+    }
+  });
+  ws.send(hello('right', ORIGIN));
+  await new Promise((r) => setTimeout(r, 80));
+  const res = await httpPostJson(`http://127.0.0.1:${bridge.port}/csdn-config`,
+    { token: 'tok-1', serverUrl: 'ws://127.0.0.1:3721', enabled: true },
+    { 'x-srvprice-token': 'right' });
+  assert.strictEqual(res.ok, true);
+  assert.deepStrictEqual(got, { enabled: true, token: 'tok-1', serverUrl: 'ws://127.0.0.1:3721' });
+  await bridge.close();
+});
+
+test('/ext-disable 透传 extId/enabled（不能覆盖 RPC id）并回包', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const ws = await open(`ws://127.0.0.1:${bridge.port}/ws`);
+  let got = null;
+  ws.on('message', (raw) => {
+    const m = JSON.parse(raw.toString());
+    if (m.type === 'ext-disable') {
+      got = m;
+      ws.send(JSON.stringify({ type: 'ext-disable_result', id: m.id, ok: true }));
+    }
+  });
+  ws.send(hello('right', ORIGIN));
+  await new Promise((r) => setTimeout(r, 80));
+  const res = await httpPostJson(`http://127.0.0.1:${bridge.port}/ext-disable`,
+    { id: 'pojhihcppaabgnekcecfcknbhjofcnel', enabled: true },
+    { 'x-srvprice-token': 'right' });
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(got.extId, 'pojhihcppaabgnekcecfcknbhjofcnel');
+  assert.strictEqual(got.enabled, true);
+  assert.match(String(got.id), /^\d+$/, 'RPC 序号 id 不能被扩展 ID 覆盖');
+  await bridge.close();
+});
+
+test('/csdn-config 未连接扩展时返回明确错误', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const res = await httpPostJson(`http://127.0.0.1:${bridge.port}/csdn-config`,
+    { token: 'tok-1' }, { 'x-srvprice-token': 'right' });
+  assert.strictEqual(res.ok, false);
+  assert.match(res.error, /not connected/);
+  await bridge.close();
+});
+
+test('/release-capture 必须带桥 token', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const base = `http://127.0.0.1:${bridge.port}`;
+  const noAuth = await httpPostJson(`${base}/release-capture`, { channel: 'wecom', fields: { url: 'x' } });
+  assert.strictEqual(noAuth.ok, false);
+  assert.match(noAuth.error, /unauthorized/);
+  await bridge.close();
+});
+
+test('/release-capture 拒绝未知 channel 与非法 webhook（不触发 vaultAdd）', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const base = `http://127.0.0.1:${bridge.port}`;
+  const unknown = await httpPostJson(`${base}/release-capture`, { channel: 'nope', fields: {} }, { 'x-srvprice-token': 'right' });
+  assert.strictEqual(unknown.ok, false);
+  assert.match(unknown.error, /未知 channel/);
+  const badUrl = await httpPostJson(`${base}/release-capture`, { channel: 'wecom', fields: { url: 'https://evil.test/x' } }, { 'x-srvprice-token': 'right' });
+  assert.strictEqual(badUrl.ok, false);
+  assert.match(badUrl.error, /企业微信/);
+  const badFeishu = await httpPostJson(`${base}/release-capture`, { channel: 'feishu', fields: { app_id: '', app_secret: '' } }, { 'x-srvprice-token': 'right' });
+  assert.strictEqual(badFeishu.ok, false);
+  assert.match(badFeishu.error, /app_id/);
+  await bridge.close();
+});

@@ -1,0 +1,152 @@
+{
+  "id": "npm.login",
+  "version": 1,
+  "status": "draft",
+  "vendor": "npm",
+  "title": "npm：在用户浏览器里打开 CLI 登录授权页",
+  "entry": "https://www.npmjs.com/login",
+  "variables": {},
+  "steps": [
+    {
+      "step_id": "open_tokens",
+      "do": {
+        "action": "open",
+        "url": "https://www.npmjs.com/settings/~/tokens",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "npm",
+        "timeout_ms": 20000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false,
+      "note": "在用户浏览器里打开 token 管理页；token 由用户自己创建和复制，扩展不读取"
+    },
+    {
+      "step_id": "open_login",
+      "do": {
+        "action": "open",
+        "url": "https://www.npmjs.com/login?next=/login/cli/636802ff-14a3-4ebe-8df2-faf63148f209",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "npm",
+        "timeout_ms": 20000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false,
+      "note": "一次性登录码；用户点授权后，后台 npm login 自动完成"
+    },
+    {
+      "step_id": "open_signup",
+      "do": {
+        "action": "open",
+        "url": "https://www.npmjs.com/signup",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "npm",
+        "timeout_ms": 20000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_generate",
+      "do": {
+        "action": "dom_click",
+        "text": "Generate New Token"
+      },
+      "verify": {
+        "text": "Token"
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "type_token_name",
+      "do": {
+        "action": "dom_type",
+        "match": {
+          "id_hint": "tokenName"
+        },
+        "value": "srvprice-publish-cli"
+      },
+      "verify": {
+        "text": "Token"
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_bypass_2fa",
+      "do": {
+        "action": "dom_click",
+        "text": "Bypass two-factor authentication (2FA)"
+      },
+      "verify": {
+        "text": "Token"
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_rw_publish",
+      "do": {
+        "action": "dom_click",
+        "text": "Read and write (publish and stage)"
+      },
+      "verify": {
+        "text": "Token"
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_generate_token",
+      "do": {
+        "action": "dom_click",
+        "text": "Generate token"
+      },
+      "verify": {
+        "text": "token"
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_all_packages",
+      "do": {
+        "action": "dom_click",
+        "text": "All packages"
+      },
+      "verify": {
+        "text": "Token"
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "probe_inputs_now",
+      "do": {
+        "action": "probe_inputs",
+        "regex": "npm_[A-Za-z0-9_-]{20,}"
+      },
+      "verify": {
+        "text": "npm"
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

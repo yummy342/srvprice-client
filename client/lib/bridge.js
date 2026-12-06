@@ -15,6 +15,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { WebSocketServer } = require('ws');
 const { appDir, ensureDir } = require('./config');
+const models = require('./models');
 const pkg = require('../package.json');
 
 const DEFAULT_ORIGIN = /^chrome-extension:\/\/[a-p]{32}$/;
@@ -25,6 +26,48 @@ function safeEqual(a, b) {
   const bb = Buffer.from(b);
   if (ba.length !== bb.length) return false;
   return crypto.timingSafeEqual(ba, bb);
+}
+
+// 页面检测到 key、用户确认「自动存入」时：按来源 URL 推断 vault 条目名与 env。
+// ★ 2026-12-01：改为匹配完整 URL（含 path），否则同域不同产品分不开——
+//   混元 console.cloud.tencent.com/hunyuan 曾被通用腾讯规则错存成 TokenHub。
+const SECRET_HOST_MAP = [
+  [/aliyun\.com|alibabacloud\.com/, 'MODEL_ALIYUN_BAILIAN_KEY', 'DASHSCOPE_API_KEY'],
+  [/volcengine\.com/, 'MODEL_VOLCENGINE_ARK_KEY', 'ARK_API_KEY'],
+  // 国际站与国内站 key 不互通，分开存
+  [/platform\.kimi\.ai|moonshot\.ai/, 'MODEL_KIMI_INTL_KEY', 'MOONSHOT_API_KEY'],
+  [/moonshot\.cn|kimi\.(cn|com)/, 'MODEL_KIMI_KEY', 'MOONSHOT_API_KEY'],
+  [/bigmodel\.cn|(^https?:\/\/|\.)z\.ai(?:\/|$|\?)/, 'MODEL_ZHIPU_KEY', 'ZHIPUAI_API_KEY'],
+  [/deepseek\.com/, 'MODEL_DEEPSEEK_KEY', 'DEEPSEEK_API_KEY'],
+  [/minimax\.(cn|io)/, 'MODEL_MINIMAX_KEY', 'MODEL_API_KEY'],
+  [/stepfun\.com/, 'MODEL_STEPFUN_KEY', 'STEP_API_KEY'],
+  // 混元在腾讯云控制台的 /hunyuan 路径，必须排在通用腾讯规则前
+  [/console\.cloud\.tencent\.com\/hunyuan(?:\/|$|\?)/, 'MODEL_TENCENT_HUNYUAN_KEY', 'HUNYUAN_API_KEY'],
+  // 千帆在百度云控制台的 /qianfan 路径；百度云其它页面（服务器 AK/SK）不套模型名
+  [/console\.bce\.baidu\.com\/qianfan(?:\/|$|\?)/, 'MODEL_QIANFAN_KEY', 'QIANFAN_API_KEY'],
+  [/tencentmaas\.com|cloud\.tencent\.com/, 'MODEL_TENCENT_TOKENHUB_KEY', 'MODEL_API_KEY'],
+  [/googleapis\.com|aistudio\.google\.com|ai\.google\.dev/, 'MODEL_GEMINI_KEY', 'GEMINI_API_KEY'],
+  [/groq\.com/, 'MODEL_GROQ_KEY', 'GROQ_API_KEY'],
+  [/openrouter\.ai/, 'MODEL_OPENROUTER_KEY', 'OPENROUTER_API_KEY'],
+  [/mistral\.ai/, 'MODEL_MISTRAL_KEY', 'MISTRAL_API_KEY'],
+  [/baichuan-ai\.com/, 'MODEL_BAICHUAN_KEY', 'BAICHUAN_API_KEY'],
+  // 二转/聚合平台
+  [/dmxapi\.cn/, 'MODEL_DMX_KEY', 'DMX_API_KEY'],
+  [/novita\.ai/, 'MODEL_NOVITA_KEY', 'NOVITA_API_KEY'],
+  [/poixe\.com/, 'MODEL_POIXE_KEY', 'POIXE_API_KEY'],
+  [/qiniu\.com|qnaigc\.com/, 'MODEL_QINIU_KEY', 'QINIU_API_KEY'],
+  [/siliconflow\.(cn|com)/, 'MODEL_SILICONFLOW_KEY', 'SILICONFLOW_API_KEY'],
+  [/aihubmix\.com/, 'MODEL_AIHUBMIX_KEY', 'AIHUBMIX_API_KEY'],
+  [/astraflow\.ucloud\.cn\/modelverse/, 'MODEL_MODELVERSE_KEY', 'MODELVERSE_API_KEY'],
+  [/console\.ucloud\.cn\/modelverse/, 'MODEL_MODELVERSE_KEY', 'MODELVERSE_API_KEY']
+];
+
+function modelKeyForUrl(u) {
+  const raw = String(u || '');
+  for (const [re, name, env] of SECRET_HOST_MAP) {
+    if (re.test(raw)) return { name, env };
+  }
+  return { name: 'MODEL_WEB_KEY', env: 'MODEL_API_KEY' };
 }
 
 function createBridge(opts = {}) {
@@ -182,6 +225,69 @@ function createBridge(opts = {}) {
       }).catch(() => badBody(res));
       return;
     }
+    // 一次性下发 CSDN MCP 配置（token 由调用方从 vault 注入 env，不落日志/不返回明文）
+    if (req.method === 'POST' && req.url === '/csdn-config') {
+      if (!safeEqual(req.headers['x-srvprice-token'] || '', token)) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+        return;
+      }
+      readBody(req, 8192).then((body) => {
+        let payload = {};
+        try { payload = JSON.parse(body); } catch (_) {}
+        miscRpc('csdn-config', {
+          config: {
+            enabled: payload.enabled !== false,
+            token: String(payload.token || ''),
+            serverUrl: String(payload.serverUrl || 'ws://127.0.0.1:3721')
+          }
+        }, 15000).then((r) => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: !!(r && r.ok), error: (r && r.error) || null }));
+        });
+      }).catch(() => badBody(res));
+      return;
+    }
+    // 维护接口：启用/停用指定扩展（body 的 enabled:true 为启用；需 management 权限；token 必须匹配）
+    if (req.method === 'POST' && req.url === '/ext-disable') {
+      if (!safeEqual(req.headers['x-srvprice-token'] || '', token)) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+        return;
+      }
+      readBody(req, 4096).then((body) => {
+        let extId = '';
+        let enabled = false;
+        try {
+          const p = JSON.parse(body);
+          extId = String(p.id || '');
+          enabled = p.enabled === true;
+        } catch (_) {}
+        // 不能用 id 作为字段名：miscRpc 的 {type,id,...extra} 会被 extra.id 覆盖 RPC 序号
+        miscRpc('ext-disable', { extId, enabled }, 15000).then((r) => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: !!(r && r.ok), error: (r && r.error) || null }));
+        });
+      }).catch(() => badBody(res));
+      return;
+    }
+    // 发布线凭据：扩展引导页粘贴 → vault（token 必须匹配；只回打码值）
+    if (req.method === 'POST' && req.url === '/release-capture') {
+      if (!safeEqual(req.headers['x-srvprice-token'] || '', token)) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+        return;
+      }
+      readBody(req, 8192).then((body) => {
+        let payload = {};
+        try { payload = JSON.parse(body); } catch (_) {}
+        releaseCapture(payload).then((r) => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(r));
+        });
+      }).catch(() => badBody(res));
+      return;
+    }
     // 抓取页面密钥并直接写入 vault（token 必须匹配；响应只返回打码值）
     if (req.method === 'POST' && req.url === '/capture-vault') {
       if (!safeEqual(req.headers['x-srvprice-token'] || '', token)) {
@@ -196,6 +302,94 @@ function createBridge(opts = {}) {
           res.writeHead(200, { 'content-type': 'application/json' });
           res.end(JSON.stringify(r));
         });
+      }).catch(() => badBody(res));
+      return;
+    }
+    // 模型厂商目录（扩展弹窗渲染下拉用；只返回已核实、可接入的厂商）
+    if (req.method === 'GET' && req.url === '/model-vendors') {
+      try {
+        const list = models.listVendors().map((v) => ({
+          id: v.id, label: v.label, group: v.group, env: v.env,
+          requires: v.requires || [], key_types: v.key_types || []
+        }));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, vendors: list }));
+      } catch (e) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: String(e.message || e) }));
+      }
+      return;
+    }
+    // 用户在扩展里粘贴模型 key → 最小验证通过才写 vault（token 必须匹配；不回显明文）
+    if (req.method === 'POST' && req.url === '/model-key') {
+      if (!safeEqual(req.headers['x-srvprice-token'] || '', token)) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+        return;
+      }
+      readBody(req, 16384).then(async (body) => {
+        let p = {};
+        try { p = JSON.parse(body); } catch (_) {}
+        try {
+          const vendor = models.getVendor(String(p.vendorId || ''));
+          const key = String(p.key || '');
+          if (!key) {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: '缺少 API Key' }));
+            return;
+          }
+          const cfg = models.resolveConfig(vendor, {
+            workspace_id: p.workspaceId, region: p.region, key_type: p.keyType
+          });
+          const vr = await models.verifyKey(vendor, key, cfg);
+          if (!vr.ok) {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: '验证失败：' + (vr.error || ('HTTP ' + vr.status)), status: vr.status }));
+            return;
+          }
+          const item = models.keyItem(vendor);
+          const w = await models.vaultAdd(item, key, 'srvprice 扩展：用户自己粘贴的模型 key（已验证）');
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({
+            ok: w.ok, vendor: vendor.id, item: item.name, env: item.env,
+            masked: models.maskKey(key), model_count: vr.model_count, message: w.ok ? null : w.message
+          }));
+        } catch (e) {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: String(e.message || e) }));
+        }
+      }).catch(() => badBody(res));
+      return;
+    }
+    // 页面检测到 key、用户点「自动存入」后写 vault（token 必须匹配；不回显明文）
+    if (req.method === 'POST' && req.url === '/vault-secret') {
+      if (!safeEqual(req.headers['x-srvprice-token'] || '', token)) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+        return;
+      }
+      readBody(req, 16384).then(async (body) => {
+        let p = {};
+        try { p = JSON.parse(body); } catch (_) {}
+        const value = String(p.value || '');
+        if (!value) {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: '缺少值' }));
+          return;
+        }
+        try {
+          const target = modelKeyForUrl(p.url || '');
+          const w = await models.vaultAdd({ name: target.name, env: target.env }, value,
+            'srvprice 扩展：用户确认后存入页面检测到的 key');
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({
+            ok: w.ok, item: target.name, env: target.env,
+            masked: models.maskKey(value), message: w.ok ? null : w.message
+          }));
+        } catch (e) {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: String(e.message || e) }));
+        }
       }).catch(() => badBody(res));
       return;
     }
@@ -402,7 +596,8 @@ function createBridge(opts = {}) {
         }
         return;
       }
-      if (msg.type === 'tabs_result' || msg.type === 'use_tab_result') {
+      if (msg.type === 'tabs_result' || msg.type === 'use_tab_result' ||
+          msg.type === 'csdn-config_result' || msg.type === 'ext-disable_result') {
         const p = pendingMisc.get(String(msg.id));
         if (p) {
           pendingMisc.delete(String(msg.id));
@@ -518,29 +713,8 @@ function createBridge(opts = {}) {
   }
 
   // 把页面上的密钥值直接写进本地 vault（值只走 stdin，不落日志/不返回明文）
-  function vaultAdd(name, envName, value, reason) {
-    const vaultAddJs = process.env.SRVPRICE_VAULT_ADD ||
-      path.join('C:', 'project', 'srv-vault', 'srv-vault-bundle', 'vault-add.js');
-    return new Promise((resolve) => {
-      try {
-        const child = spawn(process.execPath, [vaultAddJs, name, '--env', envName,
-          '--escape', reason || 'srvprice client 按用户要求把厂商只读密钥存入 vault'],
-        { windowsHide: true });
-        let out = '';
-        let err = '';
-        child.stdout.on('data', (d) => { out += d; });
-        child.stderr.on('data', (d) => { err += d; });
-        child.on('error', (e) => resolve({ ok: false, message: e.message }));
-        child.on('close', (code) => resolve({
-          ok: code === 0,
-          message: (out || err || '').slice(0, 300)
-        }));
-        child.stdin.write(String(value == null ? '' : value));
-        child.stdin.end();
-      } catch (e) {
-        resolve({ ok: false, message: e.message });
-      }
-    });
+  function vaultAdd(name, envName, value, reason, localOnly) {
+    return require('./vault').vaultAdd(name, envName, value, { reason, localOnly });
   }
 
   function maskValue(v) {
@@ -556,8 +730,9 @@ function createBridge(opts = {}) {
       step_id: 'vault-capture',
       do: {
         action: payload.mode === 'regex' ? 'read_secret_text'
-          : payload.mode === 'text' ? 'read_labeled_text'
-            : (payload.mode === 'dialog' ? 'read_dialog_pair' : 'read_secret_values'),
+          : payload.mode === 'input_regex' ? 'read_input_regex'
+            : payload.mode === 'text' ? 'read_labeled_text'
+              : (payload.mode === 'dialog' ? 'read_dialog_pair' : 'read_secret_values'),
         fields: payload.fields || [],
         regex: payload.regex,
         ak_label: payload.ak_label,
@@ -578,6 +753,36 @@ function createBridge(opts = {}) {
       }
       const w = await vaultAdd(it.name, it.env, v, payload.reason);
       items.push({ name: it.name, ok: w.ok, masked: maskValue(v), message: w.ok ? null : w.message });
+    }
+    return { ok: items.every((x) => x.ok), items };
+  }
+
+  // 发布线凭据：固定 channel/fields 映射，值只写 vault，响应只回打码值。
+  async function releaseCapture(payload) {
+    const channel = String((payload && payload.channel) || '');
+    const f = (payload && payload.fields) || {};
+    const map = [];
+    if (channel === 'wecom') {
+      const url = String(f.url || '').trim();
+      if (!/^https:\/\/qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[A-Za-z0-9-]+$/.test(url)) {
+        return { ok: false, error: '企业微信 webhook 地址不合法（需 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...）' };
+      }
+      map.push({ name: 'WECOM_RELEASE_WEBHOOK_URL', env: 'WECOM_RELEASE_WEBHOOK_URL', value: url });
+    } else if (channel === 'feishu') {
+      const appId = String(f.app_id || '').trim();
+      const appSecret = String(f.app_secret || '').trim();
+      const chatId = String(f.chat_id || '').trim();
+      if (!appId || !appSecret) return { ok: false, error: '飞书 app_id / app_secret 不能为空' };
+      map.push({ name: 'FEISHU_RELEASE_APP_ID', env: 'FEISHU_RELEASE_APP_ID', value: appId });
+      map.push({ name: 'FEISHU_RELEASE_APP_SECRET', env: 'FEISHU_RELEASE_APP_SECRET', value: appSecret });
+      if (chatId) map.push({ name: 'FEISHU_RELEASE_CHAT_ID', env: 'FEISHU_RELEASE_CHAT_ID', value: chatId });
+    } else {
+      return { ok: false, error: '未知 channel（wecom|feishu）' };
+    }
+    const items = [];
+    for (const it of map) {
+      const r = await vaultAdd(it.name, it.env, it.value, 'srvprice release 凭据', true);
+      items.push({ name: it.name, ok: r.ok, masked: maskValue(it.value), message: r.ok ? null : r.message });
     }
     return { ok: items.every((x) => x.ok), items };
   }
@@ -675,4 +880,4 @@ function createBridge(opts = {}) {
   });
 }
 
-module.exports = { createBridge, DEFAULT_ORIGIN };
+module.exports = { createBridge, DEFAULT_ORIGIN, modelKeyForUrl };

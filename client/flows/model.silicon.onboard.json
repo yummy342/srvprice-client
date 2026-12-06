@@ -1,0 +1,53 @@
+{
+  "id": "model.silicon.onboard",
+  "version": 1,
+  "status": "draft",
+  "vendor": "silicon",
+  "title": "硅基流动：用运营方邀请链接注册/登录",
+  "entry": "{{invite_url}}",
+  "variables": {
+    "invite_url": {
+      "description": "运营方邀请链接（运行时从 invite-links.json 读取，不写入仓库）"
+    }
+  },
+  "note": "首次打开厂商时使用：打开运营方邀请链接，让用户从该链接注册/登录；邀请链接不进代码/包。",
+  "steps": [
+    {
+      "step_id": "open_invite",
+      "do": {
+        "action": "open",
+        "url": "{{invite_url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "硅基流动|登录|注册|邀请|API",
+        "timeout_ms": 25000
+      },
+      "fail_when": {},
+      "login_wall": {
+        "message": "请在浏览器里通过邀请链接完成 silicon 注册/登录；完成后自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "硅基流动|登录|注册|邀请|API",
+          "timeout_ms": 600000
+        }
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "settle",
+      "do": {
+        "action": "wait",
+        "ms": 800
+      },
+      "verify": {
+        "text": "硅基流动|登录|注册|邀请|API",
+        "timeout_ms": 8000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

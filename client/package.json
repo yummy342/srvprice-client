@@ -1,6 +1,6 @@
 {
   "name": "srvprice-client",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "srvprice 客户端（第一期骨架）：agent 宿主插件 + 浏览器扩展 + 本地桥 + 流程库",
   "type": "commonjs",
   "bin": {
@@ -8,7 +8,36 @@
   },
   "scripts": {
     "start": "node bin/srvprice-client.js start",
-    "test": "node --test test/flows.test.js test/bridge.test.js test/inventory.test.js test/voice.test.js test/recorder.test.js test/models.test.js test/site.test.js test/intent.test.js test/purchase.test.js"
+    "test": "node --test test/flows.test.js test/model-flows.test.js test/referrals.test.js test/freemodel.test.js test/tokenexchage.test.js test/freequota.test.js test/freepublish.test.js test/bridge.test.js test/inventory.test.js test/voice.test.js test/recorder.test.js test/models.test.js test/site.test.js test/intent.test.js test/purchase.test.js test/mcpworker.test.js test/stats.test.js test/platform-capabilities.test.js test/reminders.test.js test/notify.test.js test/platform-clis.test.js test/extension-platforms.test.js test/release-http.test.js test/release-oauth.test.js test/release-github.test.js test/release-wecom.test.js test/release-feishu.test.js test/release-npm.test.js test/release-ledger.test.js test/release-config.test.js test/extension-release.test.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "extension/",
+    "flows/",
+    "data/",
+    "docs/",
+    "README.md",
+    "LICENSE",
+    "tools/",
+    "scripts/"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yummy342/srvprice-client.git",
+    "directory": "client"
+  },
+  "homepage": "https://github.com/yummy342/srvprice-client/tree/main/client",
+  "keywords": [
+    "srvprice",
+    "browser-extension",
+    "agent",
+    "cloud-server",
+    "automation"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
   },
   "dependencies": {
     "ws": "^8.23.0"

@@ -76,6 +76,81 @@ node bin/srvprice-client.js model key status --id deepseek
 - **不内置价格**：目录里没有价格字段，只维护接入事实；定价展示方式待定（规格 §8 #7）。
 - 特殊形态已编码：百炼 `{WorkspaceId}.{region}` 模板（缺 WorkspaceId 不猜）、方舟三套地址按 key 类型选（Agent Plan 明确不支持 OpenAI 形态）、DeepSeek base_url 不带 `/v1`、MiniMax 不发 `temperature`/`top_p`。
 
+### 模型线 extension 第一期（二转 P0）
+
+见 `docs/model-extension-phase1.md`。扩展已到 **0.1.78**（含 `list_cards`、`net_start/net_dump` 等诊断动作），可移植包 `srvprice-node.zip`。`flows/model.*.json` 共 9 条：5 条 active（七牛 Key、硅基邀请/Key、DMX Key、Novita Key，已实跑），4 条 draft（Poixe 邀请/Key、AIHubmix、ModelVerse，受登录/网络/权限阻塞）。**推荐码不写入仓库**：首次打开跑 `<vendor>.onboard`，邀请链接从运行时配置 `%LOCALAPPDATA%\srvprice-client\invite-links.json`（或 `SRVPRICE_INVITE_CONFIG`）读取，配置不进 zip；示例见 `docs/invite-links.example.json`。回归：`npm test`（含 `test/model-flows.test.js`、`test/referrals.test.js`）。
+
+### freemodel extension 第一期（alli 控制台）
+
+见 `docs/freemodel-extension-phase1.md`。终端用户在 alli.website/console 取 `sk-fm-...` key + `https://alli.website/v1` base URL：
+
+```bash
+node bin/srvprice-client.js freemodel copy   # 复制 BASE_URL + API_KEY 到剪贴板（key 不打印）
+node bin/srvprice-client.js freemodel key    # 只显示掩码 + 模型数
+node bin/srvprice-client.js freemodel status # 只校验
+```
+
+key 只在内存中，不落盘、不进日志；flow：`flows/freemodel.alli.key.json`（active）。
+
+### tokenexchage 市场（只读）
+
+```bash
+node bin/srvprice-client.js tokenexchage market listings   # 公开在售列表
+node bin/srvprice-client.js tokenexchage market health     # 只读健康检查
+node bin/srvprice-client.js tokenexchage market subs       # 我的租用（需登录）
+node bin/srvprice-client.js tokenexchage market offerings  # 我的出租（需登录）
+```
+
+只读，不做 buy/deposit/settle；key 从浏览器 sessionStorage 读取，不打印。
+
+### 平台能力沉淀（五项字段）
+
+`data/platform-capabilities.json`（36 家）由 `tools/build-platform-capabilities.js` 从 model-vendors / free-quotas / flows + 二转定性数据生成，字段：key 位置、免费额度入口、Token Plan/套餐、邀请机制、价格口径（仅官方页链接 + 高/中/低）。
+
+```bash
+node bin/srvprice-client.js platforms list [--group official|relay]
+node bin/srvprice-client.js platforms show --id <id>
+node bin/srvprice-client.js platforms gaps
+```
+
+2026-12-04 缺口报告：`C:\Users\zhaowei\Downloads\platform-capabilities-gap-20261204.md`。
+
+### 平台 CLI 集成包
+
+有官方 CLI 的平台优先 CLI，扩展只做 CLI 覆盖不到的事。清单 `data/platform-clis.json` + 安装器 `tools/install-platform-clis.js`：
+
+```bash
+node bin/srvprice-client.js platforms clis                     # 列表 + 本机安装状态
+node bin/srvprice-client.js platforms clis install --dry-run   # 预演
+node bin/srvprice-client.js platforms clis install             # 安装缺失 npm/pip CLI
+node bin/srvprice-client.js platforms clis install --scripts   # 允许官方二进制安装脚本
+```
+
+便携包安装可加 `-InstallPlatformClis`。详见 `docs/platform-clis.md`。
+
+### 免费额度自动获取（优先批）
+
+见 `docs/free-quota-phase1.md`。目录 `data/free-quotas.json`：
+
+```bash
+node bin/srvprice-client.js quota claim --all --dry-run
+node bin/srvprice-client.js quota claim --vendor bailian
+node bin/srvprice-client.js quota claim --vendor qiniu
+node bin/srvprice-client.js quota models --vendor tokenhub --reuse   # 列出可勾选模型
+node bin/srvprice-client.js quota models --vendor poixe              # free_models 清单
+node bin/srvprice-client.js quota reminders --days 30                # 到期/领取倒计时提醒
+```
+
+登录/实名/验证码停人工门；只点配置里的领取按钮，不注册、不付款、不保存 key。首批 bailian 已记录免费额度，qiniu 邀请奖励判定企业账号不适用。
+
+`free_models` 类型只盘点免费模型清单、不领取：硅基（模型广场 Free/限时免费，11 个）、AIHubmix（官方博客 `-free` ID，25 个）、Poixe（价格表 `free` 行，82 个，调用 ID 加 `:free`）、OpenRouter（公开 API `/api/v1/models`，15 个免费变体）、Agnes（`static_models`，文本/图像/视频核心模型无限期免费）、智谱（`static_models`，GLM-4.7-Flash / GLM-4.6V-Flash 免费）。清单随 `quota claim --all` 每日记录，并写入 canonical 的 `free_models/free_model_count` 字段。`quota reminders` 会输出 30 天内的到期/已过期额度（含 claimed + `validity_days` 倒计时），每日同步写入 `free-quota-reminders.json`。`--notify` 会推送邮件/IM；当前用阿里云企业邮箱 SMTP（`smtp.qiye.aliyun.com:465`，配置见 `docs/reminder-channel.md`）。
+
+catalog 已覆盖宏观需求报告的全部免费平台（22 条）：新增千帆、讯飞、小米、Cohere、Mistral、API2D、Novita、ModelVerse（UCloud 星图）、DMX（research）、Claude（unsupported）。讯飞 10 亿 tokens 已领取（绑定 `srvprice-free` Key）；Cohere 已登录可用 free trial key；Novita 免费需绑卡领 $1 voucher，暂标 research。
+
+TokenHub 领取全走 bridge：`quota claim --vendor tokenhub --all-models` 会点「领取」开弹窗，按语言/视觉/多模态/向量/语音分类逐个全选，统一提交「立即领取」，并用「已领资源 N/M」计数校验（已领过为 no-op）。实测已领 62/66；每日同步会补领新上架的免费模型。
+
+七牛 **Conatus Free**（限时活动 2026-10-24—12-31）：`model=qiniu/conatus-free`，认证用户每日 1 亿 Token，单笔充值满 100 元升 10 亿；OpenAI Base `https://api.qnaigc.com/v1`，Anthropic Base `https://api.qnaigc.com`；仅活动额度，用完即停，不扣余额/资源包/积分。
+
 ## vault 物化（vault 是唯一真源）
 
 厂商 CLI 的配置只是物化缓存，凭据**不经过客户端进程**：
@@ -137,6 +212,29 @@ node bin/srvprice-client.js listen --file <16k-mono.wav> --lang zh   # 现成音
 | `listen --mic [--text]` | 麦克风录音 + whisper 识别（说一句自动停） |
 | `listen --devices` | 列麦克风 |
 | `listen --file <wav>` | 现成音频文件 → 文本 |
+| `release setup/login/plan/publish/status/ledger` | 软件发布：GitHub Release + npm(OIDC) + 企微/飞书；默认 dry-run，`--yes` 才执行 |
+| `release npm workflow/dispatch/verify/bootstrap` | npm 经 GitHub Actions OIDC 发布与校验（无需 NPM token） |
+| `release channels discover/test` | 企业微信/飞书通道发现与连通性测试 |
+
+软件发布的前置条件与分步说明见 [`docs/release.md`](docs/release.md)。
+
+## vault 同步（本机为主，43 只做服务器注入）
+
+本机 `~/.srv` 是唯一真源；43 的远程 vault 作为服务器侧注入端，不做长期分叉。
+
+```bash
+node bin/srvprice-client.js vault sync status                          # 只读差量（比 sha256，不显示值）
+node bin/srvprice-client.js vault sync push [--overwrite] [--yes]      # 本机 → 43；默认 dry-run
+node bin/srvprice-client.js vault sync pull [--name X|--all] [--yes]   # 43 → 本机；显式触发
+```
+
+口径：
+
+- **status**：按 secret 的 sha256 比对，只输出名称与状态，不输出值；`server` 类型（SSH 资料）不参与 env 哈希；空值/占位条目单独标 `local-empty`。
+- **push**：只推 `only-local`；同名不同值默认**保留 43**，加 `--overwrite` 才用本机覆盖；加 `--yes` 前一律 dry-run。
+- **pull**：走 `/api/vault/reveal`，服务端审计只记 name、不记值；默认只拉 `only-remote`。
+- 401/403 时检查 `~/.srv/remote.json` 的 token（vault 写操作需要 admin）。
+- 删除条目的约定：先删 43 再删本机，最后跑一次 `vault sync status` 确认归零。
 
 ## 测试
 
@@ -144,7 +242,7 @@ node bin/srvprice-client.js listen --file <16k-mono.wav> --lang zh   # 现成音
 npm test
 ```
 
-共 71 个用例。**71/71 是 2026-11-23 在 Windows 机器上实测的结果**；Linux/macOS 上 recorder 相关用例通过注入 `_spawn` 运行，不依赖本机存在 `stream.exe`。
+当前 188 个用例（2026-12-06 实测）；Linux/macOS 上 recorder 相关用例通过注入 `_spawn` 运行，不依赖本机存在 `stream.exe`。
 
 覆盖：流程 schema / 真实密钥形状拦截 / 人机门停止 / 桥 token 与来源校验 / state 白名单 / exec 回包 / 只读环境变量注入 / 语音静默规则 / 录音快照解析 / 幻听过滤 / wav 头修补 / 静默自动停。
 

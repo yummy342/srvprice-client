@@ -5,7 +5,7 @@
 //   —— 凭据只在 vault 子进程的 env 里，客户端进程不接触明文。
 
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 function vaultCli() {
   return process.env.SRVPRICE_VAULT_CLI ||
@@ -128,6 +128,41 @@ function materialize(vendor, profile, region) {
   };
 }
 
+function vaultAddPath() {
+  return process.env.SRVPRICE_VAULT_ADD ||
+    path.join('C:', 'project', 'srv-vault', 'srv-vault-bundle', 'vault-add.js');
+}
+
+// 发布线/模型 key 走 vault 的 local-only 正规通道；服务器类镜像条目仍走逃生口。
+function isLocalOnlyName(name) {
+  return /^(MODEL_|GITHUB_RELEASE_|WECOM_RELEASE_|FEISHU_RELEASE_)/i.test(String(name)) ||
+    /_RELEASE_/i.test(String(name));
+}
+
+// 把值写进本地 vault（值只走 stdin，不落日志、不进 argv、不返回明文）。
+function vaultAdd(name, envName, value, opts = {}) {
+  return new Promise((resolve) => {
+    try {
+      const localOnly = opts.localOnly === undefined ? isLocalOnlyName(name) : !!opts.localOnly;
+      const argv = [vaultAddPath(), String(name), '--env', String(envName || name)];
+      if (!localOnly) {
+        argv.push('--escape', opts.reason || 'srvprice client 按用户要求把凭据存入 vault');
+      }
+      const child = spawn(process.execPath, argv, { windowsHide: true });
+      let out = '';
+      let err = '';
+      child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { err += d; });
+      child.on('error', (e) => resolve({ ok: false, message: e.message }));
+      child.on('close', (code) => resolve({ ok: code === 0, message: (out || err || '').slice(0, 300) }));
+      child.stdin.write(String(value == null ? '' : value));
+      child.stdin.end();
+    } catch (e) {
+      resolve({ ok: false, message: e.message });
+    }
+  });
+}
+
 function purgeInfo(vendor) {
   const paths = {
     volcengine: ['~/.volcengine'],
@@ -148,4 +183,4 @@ function purgeInfo(vendor) {
   };
 }
 
-module.exports = { vaultCli, slug, items, listItems, status, materialize, purgeInfo };
+module.exports = { vaultCli, slug, items, listItems, status, materialize, purgeInfo, vaultAdd, vaultAddPath, isLocalOnlyName };

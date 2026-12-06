@@ -1,7 +1,7 @@
 {
-  "version": 1,
-  "verified_at": "2026-11-20",
-  "note": "来源：Downloads\\srvprice-model-vendors-spec-20261120.md（官方页直读）。UNVERIFIED 厂商只登记、不接入调用；不存任何密钥；不硬编码价格。",
+  "version": 2,
+  "verified_at": "2026-11-30",
+  "source_note": "来源：v0.3 官方直读 + model_snapshot.json（2026-11-29）+ srvprice v3.2 §2.1 改动清单。UNVERIFIED 厂商只登记、不接入调用；不存任何密钥；不硬编码价格。",
   "vendors": [
     {
       "id": "aliyun-bailian",
@@ -10,20 +10,25 @@
       "status": "verified",
       "openai_compatible": true,
       "base_url_template": "https://{workspace_id}.{region}.maas.aliyuncs.com/compatible-mode/v1",
-      "regions": ["cn-beijing", "us-east-1", "ap-southeast-1", "ap-northeast-1"],
       "legacy_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "regions": ["cn-beijing", "us-east-1", "ap-southeast-1", "ap-northeast-1"],
       "requires": ["workspace_id", "region"],
       "auth": "bearer",
       "env": "DASHSCOPE_API_KEY",
-      "key_page": null,
-      "pricing_url": null,
+      "key_page": "https://bailian.console.aliyun.com/",
+      "pricing_url": "https://help.aliyun.com/zh/model-studio/model-pricing",
       "cli": { "name": "bl", "full": true },
       "model_examples": ["qwen4-max"],
+      "key_location": "控制台 → 左侧导航「密钥管理」页 → 右上角「创建 API-Key」（选归属账号与业务空间，安全校验后生成；只显示一次，当场保存进 vault）",
+      "claim_url": null,
+      "plan_steps": "控制台首页「新手资源」横幅领取 → 「资源包／免费额度」页查各模型剩余额度与到期日；qwen4-max 免费额度 100 万 tokens／90 天（仅华北2北京）；Token Plan 订阅步骤以控制台显示为准",
+      "source": "阿里云帮助中心（官方文档）",
+      "source_date": "2026-11-30",
       "notes": [
-        "API Key 按地域绑定：地域、base_url、key 必须同地域；跨地域调用返回 401 invalid_api_key，不是 key 失效",
-        "缺 WorkspaceId 不猜默认值（交互方式待 §8 #1 定）",
-        "Qwen-Audio 仅支持 DashScope 协议，不走 OpenAI 兼容通道",
-        "旧域名仍可用，官方建议迁到 WorkspaceId 专属域名"
+        "key 按地域绑定：地域、base_url、key 必须同地域；跨地域返回 401 invalid_api_key，不是 key 失效",
+        "WorkspaceId 必填、缺省不猜——AAAA 第一项（默认旧域名／WorkspaceId 可选）仍待 zhao 回 AAAA，确认前维持必填",
+        "qwen4-max 免费额度 2026-11-30 证实：北京 100 万／90 天，非 Token Plan 专属；qwen4-max-preview 已于 2026-11-25 下线并自动路由到 qwen4-max",
+        "Qwen-Audio 仅支持 DashScope 协议，不走 OpenAI 兼容通道"
       ]
     },
     {
@@ -38,6 +43,7 @@
         "agent": null
       },
       "agent_anthropic_base_url": "https://ark.cn-beijing.volces.com/api/plan",
+      "agent_openai_base_url": "https://ark.cn-beijing.volces.com/api/plan/v3",
       "requires": ["key_type"],
       "key_types": ["paygo", "coding", "agent"],
       "auth": "bearer",
@@ -46,10 +52,16 @@
       "pricing_url": null,
       "cli": { "name": "arkcli", "full": true },
       "model_examples": ["doubao-seed-2-1-pro-260915"],
+      "key_location": "方舟控制台 → API Key 管理页（创建前先选 key 类型：按量／Coding Plan，类型决定地址）",
+      "claim_url": null,
+      "plan_steps": "注册实名 → 开通管理页看免费推理额度；安心体验开关（仅从未开通模型服务的账号，关了不能重开）；协作奖励当前只剩 Seed-Evolving；Agent Plan 邀约至 2026-12-31，Coding Plan 邀约窗口 2026-11-19 已结束",
+      "source": "火山方舟官方文档",
+      "source_date": "2026-11-30",
       "notes": [
-        "三套地址按 key 类型选：按量 /api/v3、Coding /api/coding/v3、Agent 只有 Anthropic 兼容地址",
-        "Agent Plan key 在只实现 OpenAI 形态时明确提示不支持，不静默降级（§8 #2 待定）",
-        "第一期只走 Chat Completions，Responses API 后续"
+        "三套地址按 key 类型选：按量 /api/v3、Coding /api/coding/v3、Agent /api/plan/v3（OpenAI）；第一期只接按量＋Coding，Agent Plan key 明确提示不支持、不替你换地址、不静默降级",
+        "11.11 活动包装 2026-11-30 到期；每模型 50 万基础额度（安心体验）本身无截止日，不随活动下线",
+        "协作奖励计划 2.1-pro 已于 2026-10-08 退出，当前入口只剩 Seed-Evolving；参加即授权调用数据用于模型优化，需先跟用户说清",
+        "新一代编程旗舰是 Doubao-Seed-Evolving，不是 2.1-pro；Responses API 第一期不走"
       ]
     },
     {
@@ -62,11 +74,21 @@
       "base_url_alt": { "international": "https://api.moonshot.ai/v1" },
       "auth": "bearer",
       "env": "MOONSHOT_API_KEY",
-      "key_page": null,
+      "key_page": "https://platform.kimi.com/console/api-keys",
       "pricing_url": null,
       "cli": { "name": "kimi", "full": false },
       "model_examples": ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"],
-      "notes": ["官方 CLI 是编程 Agent 型，不读平台账单"]
+      "key_location": "国际站 platform.kimi.ai → API Keys 页；国内站 platform.kimi.com → console/api-keys（建 key 前先充值解锁）",
+      "claim_url": null,
+      "plan_steps": "无 API 免费档；先充值解锁（国际满 1 美元／国内满 10 元）再建 key；会员与 API 是两套账，会员额度不能用于 API",
+      "source": "Kimi 官方文档 / 官网帮助中心",
+      "source_date": "2026-11-30",
+      "notes": [
+        "API 无免费档，旗舰模型充值成功后才解锁；累计充值决定账号等级与限速",
+        "国内与国际是两套平台、两套计价、key 不互通，bridge 先问用户走哪站",
+        "K2 全系计划 2026 年底退役（2026-10-31 起停新注册），具体下线日未给，12 月再核",
+        "官方 CLI 是编程 Agent 型，不读平台账单；temperature／top_p 固定，请求里不要传"
+      ]
     },
     {
       "id": "zhipu",
@@ -77,10 +99,21 @@
       "base_url": "https://open.bigmodel.cn/api/paas/v4/",
       "auth": "bearer",
       "env": "ZHIPUAI_API_KEY",
-      "key_page": null,
-      "pricing_url": null,
+      "key_page": "https://bigmodel.cn/apikey/platform",
+      "pricing_url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
       "cli": { "name": "zcode", "full": false, "install": "source-build" },
-      "notes": ["官方 ZCode CLI 需源码编译（无 npm 发行）；第三方 zcode-cli 非官方，不得使用"]
+      "model_examples": ["glm-5.3", "glm-5.4"],
+      "key_location": "登录 bigmodel.cn 控制台 → 「API Key 管理」页新建（key 只显示一次，当场保存；创建时渠道类型选「智谱专用」，选通用类型易调用失败）",
+      "claim_url": null,
+      "plan_steps": "免费模型直接调（上一档，非旗舰）；新人 2000 万体验包金额与有效期以控制台体验包页为准（待核实）；GLM Coding Plan 为纯订阅无免费档，glm-5.4 只走 Coding Plan 通道，订阅后在「个人 Coding Plan ＞ 套餐总览」建专用 key",
+      "source": "智谱官方文档 / ZCode 官方仓库",
+      "source_date": "2026-11-30",
+      "notes": [
+        "GLM-5.4（2026-11-23）只走 Coding Plan，独立按量 API 未开放（待安全评估），不得写进按量模型表",
+        "按量 key 与 Coding Plan 专用 key 是两把，调 glm-5.4 必须用后者；地址跟着 key 走，填错会扣错账",
+        "ZCode 需源码编译（无 npm 发行）；第三方 zcode-cli 非官方，不得使用",
+        "新人 2000 万体验包金额与有效期仍未在官方文档直读，标待核实，不要向用户承诺「永久」"
+      ]
     },
     {
       "id": "deepseek",
@@ -93,11 +126,21 @@
       "anthropic_base_url": "https://api.deepseek.com/anthropic",
       "auth": "bearer",
       "env": "DEEPSEEK_API_KEY",
-      "key_page": null,
+      "key_page": "https://platform.deepseek.com/api_keys",
       "pricing_url": null,
       "cli": null,
       "model_examples": ["deepseek-flash", "deepseek-v4-pro"],
-      "notes": ["base_url 不带 /v1，客户端不追加"]
+      "key_location": "platform.deepseek.com → 先「Top up」充值 → 「API keys」页创建新密钥（只显示一次，立刻复制）",
+      "claim_url": null,
+      "plan_steps": "无免费额度、无订阅套餐；先 Top up 充值，再建 key；官方页面有「赠送余额」但金额／有效期／资格未公布，不向用户承诺任何赠金数字",
+      "source": "DeepSeek 官方 API 文档",
+      "source_date": "2026-11-30",
+      "notes": [
+        "base_url 不带 /v1，客户端不追加",
+        "deepseek-flash = DeepSeek-V4.1-Flash-1017（2026-10-17）；deepseek-v4-pro = DeepSeek-V4-Pro-0813（2026-08-13）",
+        "Pro 纯文字不支持看图；Flash 是两档里唯一能看图的；两模型上下文均 1M、最大输出 384K",
+        "无免费档；赠送余额金额官方未公布，余额页以控制台为准"
+      ]
     },
     {
       "id": "minimax",
@@ -105,19 +148,30 @@
       "group": "domestic",
       "status": "verified",
       "openai_compatible": true,
-      "base_url": "https://api.minimax.io/v1",
-      "domestic_host": null,
+      "base_url": "https://api.minimax.cn/v1",
+      "endpoints": [
+        { "label": "国内文本", "url": "https://api.minimax.cn/v1", "note": "OpenAI/Anthropic SDK 路线" },
+        { "label": "国内 MCP/多模态", "url": "https://api.minimaxi.com", "note": "与文本 host 不同" },
+        { "label": "国际", "url": "https://api.minimax.io/v1", "note": "国际站；与国内 key 不互通" }
+      ],
+      "domestic_host": "https://api.minimax.cn/v1",
       "unsupported_params": ["temperature", "top_p"],
       "auth": "bearer",
       "env": null,
-      "key_page": null,
+      "key_page": "https://platform.minimax.cn/console/keys",
       "pricing_url": null,
-      "cli": { "name": "mcode", "full": false },
+      "cli": { "name": "mcode", "full": false, "also": ["mmx-cli"], "note": "mcode=编程 agent；mmx-cli=平台型认证/区域/用量，不是同一工具" },
       "model_examples": ["MiniMax-M3.1-Flash", "MiniMax-M3"],
+      "key_location": "按量 Key 在「账户管理 ＞ 接口密钥」；订阅 Key 在「订阅管理 ＞ M Plan」；只显示一次，国内/国际控制台 key 不互通",
+      "claim_url": null,
+      "plan_steps": "文本 API 无免费额度；走按量充值或订阅 M Plan（订阅入口 minimax.cn/m-plan；Token Plan 已于 2026-10 停止新购，升级 M Plan 单向）",
+      "source": "MiniMax 官方文档（国内/国际站）/ MiniMax-MCP 仓库",
+      "source_date": "2026-11-30",
       "notes": [
-        "不支持 temperature / top_p，客户端对该厂商不发送这两个参数",
-        "国内 host 三种说法并存，UNVERIFIED（§8 #3）；env 名未逐字核实（§8 #12）",
-        "M2.5 / M2.7 已于 2026-11-18 退役，不列出"
+        "不支持 temperature / top_p（M3/M3.1-Flash 固定 temperature 1、top_p 0.95），客户端对该厂商不发送这两个参数",
+        "国内 host 分通道：文本 api.minimax.cn、MCP/多模态 api.minimaxi.com；旧 api.minimax.chat 已废",
+        "env 无统一名：OpenAI SDK 用 OPENAI_*，Anthropic SDK 用 ANTHROPIC_*，MINIMAX_API_HOST 只是 MCP 变量",
+        "M2.5/M2.7 已于 2026-11-18 退役；M3.1-Flash 强制开启思考，传关闭会返回错误"
       ]
     },
     {
@@ -127,27 +181,42 @@
       "status": "verified",
       "openai_compatible": true,
       "base_url": "https://api.stepfun.com/v1",
+      "endpoint_note": "按量地址 /v1；Step Plan 另有 OpenAI 兼容 /step_plan/v1 与 Anthropic 兼容地址（v3 新增信息，待控制台确认）；接错会调不通或扣错账",
       "auth": "bearer",
       "env": "STEP_API_KEY",
-      "key_page": null,
+      "key_page": "https://platform.stepfun.com/interface-key",
       "pricing_url": null,
       "cli": null,
       "model_examples": ["step-5-preview", "step-3.7-flash", "step-3.5-flash"],
-      "notes": ["文生图模型已于 2026-10-10 退役"]
+      "key_location": "控制台创建 API Key（官方只写「在控制台创建一个新的 API Key」，菜单路径为第三方口径，待实测补全；key 只显示一次、最多 10 个）",
+      "claim_url": null,
+      "plan_steps": "Step Plan 订阅在控制台开通；按量与 Step Plan 是两条计费路线、地址不同；官方试用规则页截止日 2026-07-31 已过、是否延期未证实，以控制台显示为准",
+      "source": "StepFun 官方 OpenAI 兼容文档",
+      "source_date": "2026-11-30",
+      "notes": [
+        "两套地址：按量 /v1、Step Plan /step_plan/v1；国际站另有地址，与国内 key 是否互通未证实",
+        "官方试用规则页头写 2026-07-31 截止，页仍在展示但无延期说明，试用有效性未证实",
+        "Step Code 是官方终端编程智能体（Agent 型，不是 CLI），安装命令待补；文生图模型已于 2026-10-10 退役"
+      ]
     },
     {
       "id": "tencent-hunyuan",
-      "label": "腾讯混元",
+      "label": "腾讯混元（旧端点）",
       "group": "domestic",
-      "status": "verified",
-      "openai_compatible": true,
-      "base_url": "https://api.hunyuan.cloud.tencent.com/v1",
-      "auth": "bearer",
+      "status": "unverified",
+      "openai_compatible": null,
+      "base_url": null,
+      "auth": null,
       "env": "HUNYUAN_API_KEY",
-      "key_page": null,
+      "key_page": "https://console.cloud.tencent.com/hunyuan/start",
       "pricing_url": null,
       "cli": null,
-      "notes": ["默认 5 并发；混元正迁移 TokenHub（TokenHub endpoint 另算 UNVERIFIED）"]
+      "model_examples": [],
+      "notes": [
+        "旧端点 https://api.hunyuan.cloud.tencent.com/v1 不能再写为仍有效；官方迁移通知要求走 TokenHub",
+        "46 款混元旧模型 2026-06-22 停服，6 个旧版专项接口 2026-09-30 终止全量服务",
+        "现行入口是 TokenHub；本条目只作旧端点占位，不单独接入"
+      ]
     },
     {
       "id": "gemini",
@@ -160,10 +229,20 @@
       "auth": "bearer",
       "env": "GEMINI_API_KEY",
       "key_page": "https://aistudio.google.com/apikey",
-      "pricing_url": null,
-      "cli": { "name": "gemini", "full": false, "install": "npm @google/gemini-cli" },
-      "model_examples": ["gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-3-flash"],
-      "notes": ["免费个人路径已迁 Antigravity CLI（2026-06-18）；另有无状态 gemini-api CLI"]
+      "pricing_url": "https://ai.google.dev/gemini-api/docs/pricing",
+      "cli": { "name": "gemini", "full": false, "also": ["agy", "gemini-api"], "note": "三件套：企业/付费 key 走 gemini，免费个人走 agy(Antigravity)，只调 API 走 gemini-api(beta)" },
+      "model_examples": ["gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-3-flash-preview"],
+      "key_location": "Google AI Studio → API Keys 页；新用户接受条款后自动建默认项目与 key；已有项目先 Import projects（2026-05-28 起新建 key 默认是绑服务账号的授权 key，旧式标准 key 会被拒绝）",
+      "claim_url": null,
+      "plan_steps": "免费档不用另领，接受条款后直接可用、免绑卡；免费档内容会被用来改进产品；要更高速率/更高级模型需绑账单进付费档",
+      "source": "Google 官方 Gemini API 文档 / 模型页",
+      "source_date": "2026-11-30",
+      "notes": [
+        "2.5 系列 2026-12-01 起自动路由（2.5-pro→3.8-flash、2.5-flash→3.5-flash-lite）；2.5-flash-lite 不弃用、只限老用户",
+        "新建 key 默认是授权 key（绑服务账号），没加限制的旧式标准 key 会被拒绝；建 key 可能要项目权限，没权限按钮是灰的",
+        "Gemini 4 家族现为 Carbon、Neon、Hydrogen、Argon（均 1M 上下文）；免费个人接入已迁 agy",
+        "免费档每分钟/每天上限官方不按模型给数字，去 AI Studio 限速页按项目查看"
+      ]
     },
     {
       "id": "groq",
@@ -175,11 +254,20 @@
       "base_url": "https://api.groq.com/openai/v1",
       "auth": "bearer",
       "env": "GROQ_API_KEY",
-      "key_page": null,
-      "pricing_url": null,
+      "key_page": "https://console.groq.com/keys",
+      "pricing_url": "https://console.groq.com/docs/models",
       "cli": null,
-      "model_examples": ["llama-3.3-70b-versatile"],
-      "notes": []
+      "model_examples": ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
+      "key_location": "GroqCloud 控制台 → 先选好项目（key 按项目分）→ API Keys 页建 key（立刻复制保存）",
+      "claim_url": null,
+      "plan_steps": "注册即落免费计划，免费档直接可用、免绑卡；要把上限提高需绑支付方式进 Developer 计划",
+      "source": "Groq 官方文档（Overview/Quickstart/Changelog/Models）",
+      "source_date": "2026-11-30",
+      "notes": [
+        "免费档（Free 标签）三款聊天模型统一：30 RPM / 1,000 RPD / 8,000 TPM / 200,000 TPD，按组织算、多 key 不叠加；Developer 档是另一组数，写清是哪一档",
+        "llama-3.1-8b-instant / llama-3.3-70b-versatile 自 2026-08-16 起仅 Enterprise，免费/开发者层不可用；模型示例已换成 gpt-oss／qwen3.8",
+        "qwen/qwen3.8-27b 是 Preview，免费档里唯一能看图的聊天模型；上下文 131K（Groq 上的数）"
+      ]
     },
     {
       "id": "openrouter",
@@ -190,14 +278,21 @@
       "openai_compatible": true,
       "base_url": "https://openrouter.ai/api/v1",
       "auth": "bearer",
-      "env": null,
-      "key_page": null,
-      "pricing_url": null,
+      "env": "OPENROUTER_API_KEY",
+      "key_page": "https://openrouter.ai/settings/keys",
+      "pricing_url": "https://openrouter.ai/pricing",
       "cli": null,
+      "model_examples": [],
+      "key_location": "登录后 → Settings → Keys 页 → Create API Key（填名字、给每把 key 设消费上限；完整 key 只显示一次）",
+      "claim_url": null,
+      "plan_steps": "免费模型不用先充钱，注册即用免费变体；要把每天上限从 50 次提到 1,000 次，去 Credits 页买额度（累计购买达门槛即升档）",
+      "source": "OpenRouter 官方文档",
+      "source_date": "2026-11-30",
       "notes": [
         "聚合网关，不是模型厂商；同模型经它与原厂价格不同，展示要注明来源，不与原厂价混排",
-        "默认不填 HTTP-Referer / X-Title 归因头",
-        "env 名未逐字核实（§8 #12）"
+        "免费变体限速全账号通用：20 RPM；每天 50 次（未买过额度）／买过额度后 1,000 次；失败尝试也计入",
+        "模型 ID 须带作者前缀，以 /models 接口为准；本文件不列 OpenRouter 模型名表",
+        "2026-11-22 下线 3 家推理 provider、125 个端点移出 ZDR 资格；被下线名称官方未点名，端点 ZDR 资格须重核；默认不填归因头"
       ]
     },
     {
@@ -209,11 +304,22 @@
       "openai_compatible": true,
       "base_url": "https://api.mistral.ai/v1",
       "auth": "bearer",
-      "env": null,
-      "key_page": null,
-      "pricing_url": null,
-      "cli": { "name": null, "full": false, "detail_unread": true },
-      "notes": ["官方 CLI 只见于文档索引（工作流向），详情未读（§8 #11）；env 名未逐字核实（§8 #12）"]
+      "env": "MISTRAL_API_KEY",
+      "key_page": "https://console.mistral.ai/",
+      "pricing_url": "https://mistral.ai/pricing/api",
+      "cli": { "name": "mistral", "full": false, "also": ["vibe"], "note": "mistral=脚手架/本地运行/部署（半格，无 chat/模型管理）；vibe=真正的编程 agent 终端" },
+      "model_examples": ["mistral-large-4", "mistral-small-2603"],
+      "key_location": "Mistral Studio 控制台 → 先开通计费 → API Keys 页 → New key（填名字、过期日、连接器范围；完整 key 只显示一次）",
+      "claim_url": null,
+      "plan_steps": "API 无免费档；建 key 前先开通计费（加支付方式、开按量付费）；两种 key 别混：控制台按量 key（走 API）vs Vibe plan key（绑套餐预算）",
+      "source": "Mistral 官方文档（迁移指南/CLI/模型页）",
+      "source_date": "2026-11-30",
+      "notes": [
+        "API 没有免费档，建 key 要先开通计费；官方帮助中心/新闻稿仍有旧口径残留，控制台建 key 时再核对一次",
+        "mistral CLI 只做脚手架/部署/登录上下文，不是对话入口也不是模型管理入口；真正的编程 agent 是 vibe CLI（安装命令待重读官方页补上）",
+        "MISTRAL_CLIENT_API_KEY 仅为报错串内部名，env 用 MISTRAL_API_KEY",
+        "Mistral Large 4（v26.10，GA）／Small 4（v26.03）；Large 3 / Medium 3.5 退役日 2027-04-30，替代为 Large 4"
+      ]
     },
     {
       "id": "baichuan",
@@ -224,10 +330,14 @@
       "base_url": null,
       "auth": null,
       "env": null,
-      "key_page": null,
+      "key_page": "https://platform.baichuan-ai.com/console/apikey",
       "pricing_url": null,
       "cli": null,
-      "notes": ["官方文档页只返回营销壳，endpoint UNVERIFIED；核实前不接入（§8 #4）"]
+      "model_examples": [],
+      "notes": [
+        "官方文档页登出态只返回营销壳，endpoint/认证/模型未读到；核实前不接入",
+        "cc 核对清单见 v0.3 §6.7；登录控制台读 API 文档并实测一条调用返回 200 后再升级"
+      ]
     },
     {
       "id": "qianfan",
@@ -238,24 +348,44 @@
       "base_url": null,
       "auth": null,
       "env": null,
-      "key_page": null,
+      "key_page": "https://console.bce.baidu.com/qianfan/ais/console/applicationConsole/application",
       "pricing_url": null,
       "cli": null,
-      "notes": ["官方文档索引只返回导航壳，endpoint UNVERIFIED；核实前不接入（§8 #4）"]
+      "model_examples": [],
+      "notes": [
+        "官方文档索引只返回导航壳，endpoint/认证/模型未读到；核实前不接入",
+        "cc 核对清单见 v0.3 §5.3；以已登录控制台内文档页显示的 base_url 与认证头为准"
+      ]
     },
     {
       "id": "tencent-tokenhub",
       "label": "腾讯 TokenHub",
       "group": "domestic",
-      "status": "unverified",
-      "openai_compatible": null,
-      "base_url": null,
-      "auth": null,
+      "status": "verified",
+      "openai_compatible": true,
+      "base_url": "https://tokenhub.tencentmaas.com/v1",
+      "endpoints": [
+        { "label": "广州", "url": "https://tokenhub.tencentmaas.com/v1", "note": "国内站主入口" },
+        { "label": "新加坡", "url": "https://tokenhub-intl.tencentmaas.com/v1", "note": "与广州 key 不互通" }
+      ],
+      "endpoint_note": "OpenAI 兼容（另支持 Anthropic Messages API，第一期只走 OpenAI）；广州与新加坡 key 不互通（401002），地域须与 key 绑定保存",
+      "auth": "bearer",
       "env": null,
-      "key_page": null,
+      "key_page": "https://console.cloud.tencent.com/tokenhub/apikey/list",
       "pricing_url": null,
-      "cli": null,
-      "notes": ["只核实到迁移通知，TokenHub 自身 endpoint UNVERIFIED；key 入口待核实（§8 #4）"]
+      "cli": { "name": "thcli", "full": false, "grade": "agent" },
+      "model_examples": ["hy4", "hy4-flash", "hy3"],
+      "key_location": "TokenHub 控制台 → API Key 管理页，页面上方先选地域再创建（广州/新加坡 key 不互通；key 只显示一次，当场复制）",
+      "claim_url": null,
+      "plan_steps": "模型广场右上角「新用户福利免费体验」／开通管理页／首次调用自动领取；有效期 90 天 vs 1 年官方两处打架，以控制台为准；Token Plan 订阅地址分支待 cc 控制台核对",
+      "source": "腾讯云文档中心（产品 1823）",
+      "source_date": "2026-11-30",
+      "notes": [
+        "广州主入口＋新加坡双站；key 不互通（401002），地域须与 key 绑定",
+        "env 名官方未规定（只用 YOUR_API_KEY 占位），待 cc 确认",
+        "402 表示未开通模型、不是 key 失效；开通后付费会冻结 $10 押金，销毁退回",
+        "hy4-preview 下线日官方首次明确 2026-12-07；thcli 只是对话入口，无账单/用量能力"
+      ]
     }
   ]
 }

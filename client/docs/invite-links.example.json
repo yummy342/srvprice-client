@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "vendors": {
+    "poixe": {
+      "invite_url": "https://poixe.com/i/<YOUR_CODE>",
+      "invite_code": "<YOUR_CODE>"
+    },
+    "silicon": {
+      "invite_url": "https://cloud.siliconflow.cn/i/<YOUR_CODE>",
+      "invite_code": "<YOUR_CODE>"
+    }
+  }
+}

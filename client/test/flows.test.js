@@ -107,6 +107,47 @@ test('runFlow 遇到人机门就停，并发出 needs_human', async () => {
   assert.deepStrictEqual(events, [{ type: 'needs_human', step_id: 'a', index: 0 }]);
 });
 
+test('runFlow 人机门有 waitHuman 时能继续（不替人再执行 do）', async () => {
+  const f = baseFlow({
+    steps: [
+      { step_id: 'a', do: { action: 'click' }, verify: { text: 'x' }, fail_when: {}, human: true, sensitive: false },
+      { step_id: 'b', do: { action: 'click' }, verify: { text: 'x' }, fail_when: {}, human: false, sensitive: false }
+    ]
+  });
+  const events = [];
+  let calls = 0;
+  const res = await runFlow(f, {
+    bridge: { connected: () => true, exec: async () => { calls += 1; return { ok: true, detail: 'ok' }; } },
+    waitHuman: async () => ({ ok: true, via: 'auto' }),
+    onEvent: (e) => events.push(e)
+  });
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(calls, 1, '人机门那步已经由人完成，不应再自动执行');
+  assert.ok(events.some((e) => e.type === 'human_done' && e.via === 'auto'));
+});
+
+test('runFlow 登录墙：等人完成后重试同一步', async () => {
+  const f = baseFlow({
+    steps: [
+      { step_id: 'open', do: { action: 'open', url: 'https://x' }, verify: { text: '发布文章' },
+        fail_when: { text: '登录' }, human: false, sensitive: false, login_wall: {} }
+    ]
+  });
+  let n = 0;
+  const res = await runFlow(f, {
+    bridge: {
+      connected: () => true,
+      exec: async () => (++n === 1
+        ? { ok: false, error: 'fail_when 命中：登录' }
+        : { ok: true, detail: 'ok' })
+    },
+    waitHuman: async () => ({ ok: true, via: 'button' })
+  });
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(n, 2);
+  assert.strictEqual(res.results.length, 1);
+});
+
 test('变量替换：必填缺参、默认值、替换后无残留', () => {
   const f = baseFlow({
     variables: { name: { description: 'n' }, cidr: '1.2.3.4/32' },

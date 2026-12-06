@@ -3,6 +3,44 @@
 // 扩展后台：连本地桥（127.0.0.1:8790），做鉴权、转发 exec、回传 state、播报 voice。
 // 安全：只连 127.0.0.1；hello 带每次安装的 token + chrome-extension:// 来源；
 //       收到的 state 只含 {url,page,step_id,visible_text_hash}。
+//
+// 2026-12-06：内置 CSDN 多平台同步助手（原 csdn-sync-extension 1.2.1 的 dist 构建）。
+// 它作为经典脚本在同一个 service worker 里初始化，自己连 ws://127.0.0.1:3721。
+// 出问题时可先注释下面一行，srvprice 主链路不受影响。
+//
+// CSDN bundle 的 onMessage 是 catch-all 且返回 Promise。当前 Chrome 忽略 Promise 返回值，
+// 为防将来 Chrome 支持 Promise 回执后它抢答 srvprice:* 消息，加载期间给它包一层过滤。
+const __msgApi = chrome.runtime.onMessage;
+const __origAddMessageListener = __msgApi.addListener;
+try {
+  __msgApi.addListener = function (fn) {
+    if (typeof fn !== 'function') return __origAddMessageListener(fn);
+    return __origAddMessageListener(function (msg, sender, sendResponse) {
+      if (msg && typeof msg === 'object' && typeof msg.type === 'string' && msg.type.startsWith('srvprice:')) {
+        return undefined; // srvprice 的内部消息不归 CSDN 管
+      }
+      return fn(msg, sender, sendResponse);
+    });
+  };
+  self.__srvpriceCsdnMsgFilter = true; // 便于自检：过滤层是否挂上
+} catch (_) {}
+try {
+  importScripts('dist/background/index.js');
+} catch (e) {
+  console.warn('[srvprice] CSDN 同步模块加载失败：', e && e.message);
+}
+try { __msgApi.addListener = __origAddMessageListener; } catch (_) {}
+
+// 扩展热载/Service Worker 重启时，旧 WS 可能还没被 MCP 服务端释放，第一次连接会被
+// "Extension already connected" 拒绝。启动 5 秒后补一次重连提醒，让它自愈。
+setTimeout(async () => {
+  try {
+    const d = await chrome.storage.local.get(['mcpEnabled', 'mcpToken']);
+    if (d && d.mcpEnabled && d.mcpToken) {
+      chrome.alarms.create('mcp-reconnect', { when: Date.now() + 500, periodInMinutes: 1 });
+    }
+  } catch (_) { /* storage/alarms 不可用时忽略 */ }
+}, 5000);
 
 const DEFAULT_PORT = 8790;
 let ws = null;
@@ -84,6 +122,7 @@ async function connect() {
       token = await autoPair(port);
       if (!token) {
         scheduleReconnect();
+        connecting = false;   // ★ 防止 connecting 卡死：早期失败也要复位，否则后续 connect 全部早退
         return;
       }
     }
@@ -92,6 +131,7 @@ async function connect() {
       sock = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     } catch (_) {
       scheduleReconnect();
+      connecting = false;   // ★ 同上：构造 WebSocket 抛错时复位
       return;
     }
     ws = sock;
@@ -145,6 +185,54 @@ async function connect() {
         setTimeout(() => { try { chrome.runtime.reload(); } catch (_) {} }, 300);
         return;
       }
+      if (msg.type === 'csdn-config') {
+        // 一次性写入 CSDN MCP 配置（token 由本地桥从 vault 注入，不打印/不落日志）
+        const cfg = (msg && msg.config) || {};
+        const reply = { type: 'csdn-config_result', id: msg.id };
+        try {
+          const wantEnabled = cfg.enabled !== false;
+          const prev = await chrome.storage.local.get(['mcpToken']);
+          const tok = cfg.token ? String(cfg.token) : String(prev.mcpToken || '');
+          if (wantEnabled && !tok) {
+            reply.ok = false;
+            reply.error = '缺少 token';
+          } else {
+            const data = { mcpEnabled: wantEnabled };
+            if (tok) data.mcpToken = tok;
+            if (cfg.serverUrl) data.mcpServerUrl = String(cfg.serverUrl);
+            await chrome.storage.local.set(data);
+            // 注意：CSDN 自己用的是 1 分钟周期告警；这里必须带 periodInMinutes，
+            // 否则会把周期告警替换成一次性告警，破坏它每分钟的自愈。
+            try { chrome.alarms.create('mcp-reconnect', { when: Date.now() + 800, periodInMinutes: 1 }); } catch (_) {}
+            reply.ok = true;
+          }
+        } catch (e) {
+          reply.ok = false;
+          reply.error = String((e && e.message) || e);
+        }
+        if (sock.readyState === 1) sock.send(JSON.stringify(reply));
+        return;
+      }
+      if (msg.type === 'ext-disable') {
+        // 维护：启用/停用指定扩展（需要 management 权限；默认停用，用于把旧 CSDN 扩展下线，可回滚）
+        // extId 是目标扩展 ID，msg.id 必须留给 RPC 回执匹配。
+        const reply = { type: 'ext-disable_result', id: msg.id };
+        try {
+          await new Promise((resolve) => {
+            chrome.management.setEnabled(String(msg.extId || ''), msg.enabled === true, () => {
+              const err = chrome.runtime.lastError && chrome.runtime.lastError.message;
+              reply.ok = !err;
+              reply.error = err || null;
+              resolve();
+            });
+          });
+        } catch (e) {
+          reply.ok = false;
+          reply.error = String((e && e.message) || e);
+        }
+        if (sock.readyState === 1) sock.send(JSON.stringify(reply));
+        return;
+      }
       if (msg.type === 'tabs') {
         listVendorTabs().then((rows) => {
           if (sock.readyState === 1) {
@@ -158,6 +246,14 @@ async function connect() {
         if (sock.readyState === 1) {
           sock.send(JSON.stringify({ type: 'use_tab_result', id: msg.id, ok: !!targetTabId, tabId: targetTabId }));
         }
+        return;
+      }
+      if (msg.type === 'close-tabs') {
+        closeTabs(msg.ids).then((r) => {
+          if (sock.readyState === 1) {
+            sock.send(JSON.stringify({ type: 'close_tabs_result', id: msg.id, ok: r.ok, closed: r.closed }));
+          }
+        });
         return;
       }
       if (msg.type === 'screenshot') {
@@ -244,7 +340,7 @@ async function activeTab() {
 // 选一个厂商控制台标签页（优先 volcengine/aliyun/...，否则当前标签）
 let targetTabId = null;
 // ★ 2026-11-20：国外五家控制台也纳入（AWS / DigitalOcean / Hetzner / Vultr / Linode-Akamai）
-const VENDOR_RE = /volcengine\.com|aliyun\.com|tencent\.com|baidu\.com|ucloud|jdcloud|ctyun|west\.cn|aws\.amazon\.com|digitalocean\.com|hetzner\.(com|cloud)|vultr\.com|linode\.com|akamai\.com/i;
+const VENDOR_RE = /volcengine\.com|aliyun\.com|tencent\.com|tencentmaas\.com|baijiahao\.baidu\.com|baidu\.com|ucloud|jdcloud|ctyun|west\.cn|aws\.amazon\.com|digitalocean\.com|hetzner\.(com|cloud)|vultr\.com|linode\.com|akamai\.com|bigmodel\.cn|(^https?:\/\/|\.)z\.ai|deepseek\.com|minimax\.(cn|io)|moonshot\.(cn|ai)|kimi\.(ai|com)|stepfun\.com|aistudio\.google\.com|ai\.google\.dev|groq\.com|openrouter\.ai|mistral\.ai|baichuan-ai\.com|qiniu\.com|qnaigc\.com|poixe\.com|novita\.ai|siliconflow\.(cn|com)|aihubmix\.com|dmxapi\.cn|npmjs.com|github.com|csdn.net|zhihu.com|toutiao.com|weixin\.qq\.com|juejin\.cn|xiaohongshu\.com|douyin\.com|bilibili\.com|jianshu\.com|segmentfault\.com|oschina\.net|51cto\.com|cnblogs\.com|weibo\.com|netease\.com|sohu\.com/i;
 
 async function pickVendorTab() {
   try {
@@ -253,7 +349,9 @@ async function pickVendorTab() {
     if (targetTabId) {
       try {
         const t = await chrome.tabs.get(targetTabId);
-        if (t && t.url && VENDOR_RE.test(t.url)) return t;
+        // ★ 2026-12-01：显式选中的目标页一律信任（含加载中 url 为空、SSO 跳转到登录域）。
+        //   原来按 VENDOR_RE 复核会丢掉跳到 accounts.google.com 之类的目标，探针改去探别的页签。
+        if (t && t.id) return t;
       } catch (_) {}
       targetTabId = null;
     }
@@ -287,7 +385,85 @@ function listVendorTabs() {
   });
 }
 
+// 关闭流程跑完/跑废后残留的页面（用户要求：已完成页面要关掉）
+async function closeTabs(ids) {
+  const closed = [];
+  for (const raw of ids || []) {
+    const id = Number(raw);
+    if (!id) continue;
+    try {
+      await chrome.tabs.remove(id);
+      closed.push(id);
+      if (targetTabId === id) targetTabId = null;
+    } catch (_) { /* 已经关掉/不存在 */ }
+  }
+  return { ok: true, closed };
+}
+
 // CDP 真实点击（受信任事件）：先注入取元素中心坐标，再用 debugger 发鼠标按下/抬起
+// 只聚焦元素，不点击（给外部可信键盘输入用，不需要 debugger 权限）
+async function focusElement(step) {
+  const tab = await pickVendorTab();
+  if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
+  const match = (step.do && step.do.match) || {};
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [match],
+      func: (m) => {
+        const vis = (el) => {
+          try {
+            const r = el.getBoundingClientRect();
+            const s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+          } catch (_) { return false; }
+        };
+        const txt = (el) => ((el.innerText || el.textContent || '') + '').trim();
+        const lab = (el) => (txt(el) + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).trim();
+        const want = String(m.text || m.label || '');
+        // 穿透 shadow root（图标按钮常在组件 shadow DOM 里）
+        const roots = [document];
+        for (let i = 0; i < roots.length && roots.length < 50; i++) {
+          let els = [];
+          try { els = Array.from(roots[i].querySelectorAll('*')); } catch (_) {}
+          for (const el of els) { if (el.shadowRoot) roots.push(el.shadowRoot); }
+        }
+        const allIn = (sel) => {
+          const out = [];
+          for (const r of roots) { try { out.push(...r.querySelectorAll(sel)); } catch (_) {} }
+          return out;
+        };
+        const list = allIn('button,a,[role="button"],input,textarea,[aria-label],[title]').filter(vis);
+        const best = list.find((el) => lab(el) === want) || list.find((el) => lab(el).includes(want)) || null;
+        if (!best) {
+          const hints = [];
+          for (const el of allIn('[aria-label],[title]')) {
+            const a = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).trim();
+            if (/copy|clipboard|复制/i.test(a)) hints.push(a.slice(0, 60));
+            if (hints.length >= 8) break;
+          }
+          return { notFound: true, hints };
+        }
+        // aria-label 常挂在内层 span 上：向上找可聚焦的按钮/链接
+        let target = best;
+        for (let i = 0; i < 6 && target && target !== document.body; i++) {
+          const tag = target.tagName;
+          if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'TEXTAREA' ||
+              (target.getAttribute && target.getAttribute('role') === 'button')) break;
+          target = target.parentElement;
+        }
+        try { (target || best).focus(); } catch (_) {}
+        return { tag: (target || best).tagName, aria: best.getAttribute('aria-label') || '', id: (target || best).id || '' };
+      }
+    });
+    const r = results && results[0] && results[0].result;
+    if (r && r.notFound) return { ok: false, error: 'element not found', detail: r.hints || [] };
+    return r ? { ok: true, detail: r } : { ok: false, error: 'element not found' };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
 async function realClick(step) {
   const tab = await pickVendorTab();
   if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
@@ -306,21 +482,35 @@ async function realClick(step) {
           } catch (_) { return false; }
         };
         const txt = (el) => ((el.innerText || el.textContent || '') + '').trim();
+        // ★ 2026-12-01：图标按钮没有文本，用 aria-label/title 兜底（如 OpenRouter 的复制按钮）
+        const lab = (el) => (txt(el) + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).trim();
         const want = String(m.text || m.label || '');
         const cls = m.cls ? String(m.cls).toLowerCase() : '';
+        // 穿透 shadow root（图标按钮常在组件 shadow DOM 里）
+        const roots = [document];
+        for (let i = 0; i < roots.length && roots.length < 50; i++) {
+          let els = [];
+          try { els = Array.from(roots[i].querySelectorAll('*')); } catch (_) {}
+          for (const el of els) { if (el.shadowRoot) roots.push(el.shadowRoot); }
+        }
+        const allIn = (sel) => {
+          const out = [];
+          for (const r of roots) { try { out.push(...r.querySelectorAll(sel)); } catch (_) {} }
+          return out;
+        };
         // 优先按钮/链接（“下一步”这种文字可能在步骤条里也出现）
-        const prim = Array.from(document.querySelectorAll('button,a,[role="button"]'))
+        const prim = allIn('button,a,[role="button"]')
           .filter((el) => vis(el) && (!cls || String(el.className || '').toLowerCase().includes(cls)));
-        let best = prim.find((el) => txt(el).trim() === want) ||
-          prim.find((el) => txt(el).includes(want)) || null;
+        let best = prim.find((el) => lab(el) === want) ||
+          prim.find((el) => lab(el).includes(want)) || null;
         if (!best) {
-          const cands = Array.from(document.querySelectorAll('div,label,li,span,strong'));
+          const cands = allIn('div,label,li,span,strong');
           for (const el of cands) {
             if (!vis(el)) continue;
             if (cls && !String(el.className || '').toLowerCase().includes(cls)) continue;
-            const t = txt(el);
+            const t = lab(el);
             if (!t.includes(want)) continue;
-            if (!best || t.length < txt(best).length) best = el;
+            if (!best || t.length < lab(best).length) best = el;
           }
         }
         if (!best) return null;
@@ -338,6 +528,9 @@ async function realClick(step) {
   if (!pt) return { ok: false, error: 'element not found' };
   try {
     await dbgAttach(tab.id);
+    // 后台标签也能触发剪贴板写入：把页提到前台并模拟焦点
+    try { await dbgSend(tab.id, 'Page.bringToFront'); } catch (_) {}
+    try { await dbgSend(tab.id, 'Emulation.setFocusEmulationEnabled', { enabled: true }); } catch (_) {}
     await dbgSend(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: pt.x, y: pt.y });
     await dbgSend(tab.id, 'Input.dispatchMouseEvent', {
       type: 'mousePressed', x: pt.x, y: pt.y, button: 'left', clickCount: 1
@@ -551,21 +744,194 @@ async function clickAt(step) {
   }
 }
 
-// DOM 直接点击（按钮被视口/容器裁切时用；在页面上下文里调 .click()）
+// DOM 直接点击（在页面上下文里调 .click()；用 scripting，不需要 debugger 权限）
 async function domClick(step) {
   const tab = await pickVendorTab();
   if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
   const text = String((step.do && step.do.text) || '');
-  const expr = '(function(){var bs=document.querySelectorAll("button,a");' +
-    'for(var i=0;i<bs.length;i++){if((bs[i].textContent||"").trim()===' + JSON.stringify(text) + '){bs[i].click();return true;}}return false;})()';
   try {
-    await dbgAttach(tab.id);
-    const r = await dbgSend(tab.id, 'Runtime.evaluate', { expression: expr, returnByValue: true });
-    return { ok: !!(r && r.result && r.result.value), detail: { clicked: !!(r && r.result && r.result.value) } };
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [text],
+      func: (want) => {
+        const vis = (el) => {
+          try {
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+          } catch (_) { return false; }
+        };
+        const cands = Array.from(document.querySelectorAll('button,a,[role="button"],label,input[type="radio"],input[type="checkbox"]'));
+        for (const el of cands) {
+          if (!vis(el)) continue;
+          const t = ((el.innerText || el.textContent || el.value || '') + '').trim();
+          if (t === want) { el.click(); return true; }
+        }
+        // 兜底：任意可见元素精确文本（Juejin 的分类项是 div/span），取面积最小的那个
+        const deep = Array.from(document.querySelectorAll('div,span,li,strong,p'))
+          .filter(vis)
+          .filter((el) => ((el.innerText || el.textContent || '') + '').trim() === want)
+          .sort((a, b) => {
+            const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+            return ra.width * ra.height - rb.width * rb.height;
+          });
+        if (deep[0]) { deep[0].click(); return true; }
+        return false;
+      }
+    });
+    const clicked = !!(results && results[0] && results[0].result);
+    return { ok: clicked, detail: { clicked } };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
-  } finally {
-    await dbgDetach(tab.id);
+  }
+}
+
+// 页面内填值（原生 setter + input/change 事件），不需要 debugger 权限
+async function pointerClick(step) {
+  const tab = await pickVendorTab();
+  if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
+  const d = step.do || {};
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [String(d.selector || ''), String(d.text || (d.match || {}).text || '')],
+      func: (sel, want) => {
+        const vis = (el) => {
+          try {
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+          } catch (_) { return false; }
+        };
+        let el = null;
+        if (sel) {
+          try { el = Array.from(document.querySelectorAll(sel)).filter(vis)[0] || null; } catch (_) { el = null; }
+        }
+        if (!el && want) {
+          const cands = Array.from(document.querySelectorAll('button,a,[role="button"],label,li,div,span'))
+            .filter(vis)
+            .filter((x) => ((x.innerText || x.textContent || '') + '').trim() === want)
+            .sort((a, b) => {
+              const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+              return ra.width * ra.height - rb.width * rb.height;
+            });
+          el = cands[0] || null;
+        }
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const base = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+        try { el.dispatchEvent(new PointerEvent('pointerdown', Object.assign({ pointerId: 1, pointerType: 'mouse', isPrimary: true }, base))); } catch (_) {}
+        el.dispatchEvent(new MouseEvent('mousedown', base));
+        try { el.dispatchEvent(new PointerEvent('pointerup', Object.assign({ pointerId: 1, pointerType: 'mouse', isPrimary: true }, base))); } catch (_) {}
+        el.dispatchEvent(new MouseEvent('mouseup', base));
+        el.dispatchEvent(new MouseEvent('click', base));
+        return true;
+      },
+    });
+    const ok = !!(results && results[0] && results[0].result);
+    return { ok, detail: { clicked: ok } };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+async function hoverText(step) {
+  const tab = await pickVendorTab();
+  if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
+  const text = String((step.do && (step.do.text || (step.do.match || {}).text)) || '');
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [text],
+      func: (want) => {
+        const vis = (el) => {
+          try {
+            const r = el.getBoundingClientRect();
+            const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+          } catch (_) { return false; }
+        };
+        const cands = Array.from(document.querySelectorAll('button,a,[role="button"],label,li,div,span'))
+          .filter(vis)
+          .filter((el) => ((el.innerText || el.textContent || '') + '').trim() === want)
+          .sort((a, b) => {
+            const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+            return ra.width * ra.height - rb.width * rb.height;
+          });
+        const el = cands[0];
+        if (!el) return false;
+        const r = el.getBoundingClientRect();
+        const opts = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+        el.dispatchEvent(new MouseEvent('mouseover', opts));
+        el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false, cancelable: true, clientX: opts.clientX, clientY: opts.clientY }));
+        el.dispatchEvent(new MouseEvent('mousemove', opts));
+        return true;
+      },
+    });
+    const ok = !!(results && results[0] && results[0].result);
+    return { ok, detail: { hovered: ok } };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+}
+
+async function domType(step) {
+  const tab = await pickVendorTab();
+  if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
+  const d = step.do || {};
+  const value = String(d.value == null ? '' : d.value);
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      args: [d.match || {}, value],
+      func: (m, val) => {
+        const vis = (el) => {
+          try { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; } catch (_) { return false; }
+        };
+        const ins = Array.from(document.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]),textarea')).filter(vis);
+        let el = null;
+        if (m.placeholder) {
+          const p = String(m.placeholder).toLowerCase();
+          el = ins.find((x) => String(x.getAttribute('placeholder') || '').toLowerCase().includes(p)) || null;
+        }
+        if (!el && m.id_hint) {
+          const h = String(m.id_hint).toLowerCase();
+          el = ins.find((x) => String(x.id || '').toLowerCase().includes(h) || String(x.name || '').toLowerCase().includes(h)) || null;
+        }
+        if (!el && m.near_text) {
+          const all = Array.from(document.querySelectorAll('label,span,div,strong,th'));
+          let a = null;
+          for (const n of all) {
+            if (!vis(n)) continue;
+            if (!((n.innerText || n.textContent || '').trim().includes(String(m.near_text)))) continue;
+            if (!a || (n.innerText || '').length < (a.innerText || '').length) a = n;
+          }
+          if (a) {
+            for (const x of ins) {
+              if (a.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) { el = x; break; }
+            }
+          }
+        }
+        if (!el && m.selector) {
+          try {
+            const cand = Array.from(document.querySelectorAll(String(m.selector))).filter(vis);
+            el = cand[0] || null;
+          } catch (_) { el = null; }
+        }
+        if (!el) return false;
+        el.focus();
+        const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value');
+        if (setter && setter.set) setter.set.call(el, val); else el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }
+    });
+    return { ok: !!(results && results[0] && results[0].result), detail: { filled: !!(results && results[0] && results[0].result) } };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
   }
 }
 
@@ -668,17 +1034,351 @@ async function verifyTab(tabId, step) {
   };
 }
 
+// 导出登录态（Playwright storage_state 形状）
+//   cookie 优先走 chrome.cookies（含 HttpOnly，不依赖 debugger 可选权限；
+//   组织托管的浏览器可能拒绝授予 debugger，2026-11-24 实测遇到）；
+//   没有 cookies 权限时退回 CDP。localStorage 现取当前页。
+//   do = { action: 'storage_state', domain: 'csdn.net' }
+// 用 url 取“这个页面实际会带的 cookie”（含 .csdn.net 域 cookie），比 domain 过滤可靠
+function cookiesViaApi(filter) {
+  return new Promise((resolve, reject) => {
+    try {
+      chrome.cookies.getAll(filter, (list) => {
+        const e = chrome.runtime.lastError;
+        if (e) return reject(new Error(e.message));
+        resolve(list || []);
+      });
+    } catch (e) { reject(e); }
+  });
+}
+
+async function dumpStorageState(step) {
+  // 按 URL 片段找目标页（扩展重载会清掉 targetTabId，不能只靠它）
+  let tab = null;
+  const urlHint = String((step.do && step.do.url_contains) || '');
+  if (urlHint) {
+    const tabs = await chrome.tabs.query({});
+    tab = (tabs || []).find((t) => t.url && String(t.url).includes(urlHint)) || null;
+    if (tab) targetTabId = tab.id;
+  }
+  if (!tab) tab = await pickVendorTab();
+  if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
+  const domain = String((step.do && step.do.domain) || '');
+  // chrome.cookies 返回 'unspecified'（没设 SameSite）时 Playwright 不认，统一落 'Lax'
+  const SAME_SITE = {
+    no_restriction: 'None', none: 'None', lax: 'Lax', strict: 'Strict', unspecified: 'Lax'
+  };
+  let cookies = [];
+  const seen = new Map();
+  const addCookie = (c) => {
+    if (!c) return;
+    const key = [c.domain, c.path, c.name].join('|');
+    if (!seen.has(key)) seen.set(key, c);
+  };
+  const getOne = (name) => new Promise((resolve) => {
+    try {
+      chrome.cookies.get({ url: tab.url, name }, (c) => {
+        const e = chrome.runtime.lastError;
+        resolve(e ? null : c);
+      });
+    } catch (_) { resolve(null); }
+  });
+  try {
+    // ★ 托管 Chrome 里 chrome.cookies.getAll 会返回空/残缺（2026-11-24 CSDN 实测），
+    //   但 chrome.cookies.get 正常。所以按名字逐个取：
+    //   1) 页面 document.cookie 里能看到的全部名字（含非 HttpOnly 的登录信息）
+    //   2) 常见 HttpOnly 会话名（UserToken 等页面看不到）
+    let pageNames = [];
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => String(document.cookie || '')
+      });
+      const raw = (res && res[0] && res[0].result) || '';
+      pageNames = raw.split(';').map((s) => s.trim().split('=')[0]).filter(Boolean);
+    } catch (_) {}
+    const extra = Array.isArray(step.do && step.do.extra_names)
+      ? step.do.extra_names
+      : ['UserToken', 'SESSION', 'sessionid', 'csrftoken', 'auth_token', 'token'];
+    const names = [...new Set([...pageNames, ...extra])];
+    for (const name of names) addCookie(await getOne(name));
+    // 兜底：getAll 能返回什么就补什么（有的 Chrome 版本正常）
+    for (const q of [tab.url ? { url: tab.url } : null, domain ? { domain } : null]) {
+      if (!q) continue;
+      try { for (const c of await cookiesViaApi(q)) addCookie(c); } catch (_) {}
+    }
+  } catch (_) {}
+  if (!seen.size) {
+    // 没有 cookies 权限（或托管策略禁用）→ 退回 CDP
+    let raw = [];
+    try {
+      await dbgAttach(tab.id);
+      try {
+        await dbgSend(tab.id, 'Network.enable', {});
+        const r = await dbgSend(tab.id, 'Network.getAllCookies', {});
+        raw = (r && r.cookies) || [];
+      } finally {
+        await dbgDetach(tab.id);
+      }
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+    for (const c of raw) addCookie(c);
+  }
+  cookies = [...seen.values()]
+    .filter((c) => !domain || String(c.domain || '').includes(domain))
+    .map((c) => ({
+      name: c.name,
+      value: c.value,
+      domain: c.domain,
+      path: c.path || '/',
+      expires: typeof c.expirationDate === 'number' ? Math.floor(c.expirationDate)
+        : (typeof c.expires === 'number' ? c.expires : -1),
+      httpOnly: !!c.httpOnly,
+      secure: !!c.secure,
+      sameSite: SAME_SITE[String(c.sameSite || '').toLowerCase()] || 'Lax'
+    }));
+  const origins = [];
+  try {
+    const res = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const items = [];
+        try {
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            items.push({ name: k, value: localStorage.getItem(k) });
+          }
+        } catch (_) {}
+        return { origin: location.origin, items };
+      }
+    });
+    const rr = res && res[0] && res[0].result;
+    if (rr && rr.origin && rr.items && rr.items.length) {
+      origins.push({ origin: rr.origin, localStorage: rr.items });
+    }
+  } catch (_) {}
+  return { ok: true, detail: { cookies, origins } };
+}
+
 // 按需注入执行器：不依赖 content script，扩展重载后无需刷新页面；穿透 shadow root。
 async function execViaScripting(step) {
+  if (step && step.do && step.do.action === 'perm_check') {
+    const has = await new Promise((r) => chrome.permissions.contains(
+      { permissions: ['cookies', 'debugger'] }, (v) => { void chrome.runtime.lastError; r(v); }));
+    const all = await new Promise((r) => chrome.permissions.getAll((v) => { void chrome.runtime.lastError; r(v); }));
+    return { ok: true, detail: { has, all } };
+  }
+  if (step && step.do && step.do.action === 'cookie_probe') {
+    const q = async (f) => {
+      try { return await cookiesViaApi(f); } catch (e) { return []; }
+    };
+    const one = (f) => new Promise((r) => chrome.cookies.get(f, (c) => {
+      void chrome.runtime.lastError; r(c ? { name: c.name, domain: c.domain, storeId: c.storeId, partitioned: !!c.partitionKey } : null);
+    }));
+    const stores = await new Promise((r) => chrome.cookies.getAllCookieStores((s) => {
+      void chrome.runtime.lastError; r((s || []).map((x) => ({ id: x.id, tabs: (x.tabIds || []).slice(0, 8) })));
+    }));
+    const url = 'https://editor.csdn.net/md?articleId=171256281';
+    const allStore = await q({ url, storeId: '0' });
+    const allNoStore = await q({ url });
+    const domStore = await q({ domain: 'csdn.net', storeId: '0' });
+    const out = {
+      stores,
+      all_with_store: { n: allStore.length, names: allStore.map((c) => c.name).slice(0, 30) },
+      all_without_store: { n: allNoStore.length },
+      domain_with_store: { n: domStore.length, names: domStore.map((c) => c.name).slice(0, 30) },
+      get_user_name_editor: await one({ url, name: 'UserName' }),
+      get_user_token_editor: await one({ url, name: 'UserToken' }),
+      get_user_name_www: await one({ url: 'https://www.csdn.net/', name: 'UserName' })
+    };
+    return { ok: true, detail: out };
+  }
+  if (step && step.do && step.do.action === 'storage_state') {
+    return dumpStorageState(step);
+  }
+  // 2026-12-03 诊断：拦截 fetch/XHR 记录接口 URL/方法（仅内存）。
+  // 默认不记录请求体；body 可能含登录凭据/API key，必须显式 capture_bodies=true。
+  if (step && step.do && step.do.action === 'net_start') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const captureBodies = step.do.capture_bodies === true;
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id, allFrames: true },
+        world: 'MAIN',
+        args: [captureBodies],
+        func: (captureBodies) => {
+          try {
+            if (window.__srv_net_installed) return 'already';
+            window.__srv_net_installed = true;
+            window.__srv_net = [];
+            const redact = (s) => String(s || '')
+              .replace(/\b(sk-[A-Za-z0-9_-]{6,}|eyJ[A-Za-z0-9._-]{10,}|AKID[A-Za-z0-9]{6,}|AIza[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|LTAI[A-Za-z0-9]{12,}|AKLT[A-Za-z0-9]{12,})\b/g, '[redacted]')
+              .replace(/([?&](?:token|access_token|api_key|apikey|key|secret|signature|sig)=)[^&\s]+/gi, '$1[redacted]');
+            const bodyOf = (b) => {
+              if (!captureBodies || b === undefined || b === null) return '';
+              return redact(typeof b === 'string' ? b : '[non-string]').slice(0, 2000);
+            };
+            const push = (o) => { try { window.__srv_net.push(o); if (window.__srv_net.length > 300) window.__srv_net.shift(); } catch (_) {} };
+            const of = window.fetch;
+            window.fetch = function (input, init) {
+              try {
+                const url = typeof input === 'string' ? input : ((input && input.url) || '');
+                push({ kind: 'fetch', url: redact(url).slice(0, 1000), method: String((init && init.method) || 'GET'), body: bodyOf(init && init.body) });
+              } catch (_) {}
+              return of.apply(this, arguments);
+            };
+            const oo = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (method, url) {
+              try { this.__srv_u = String(url || ''); this.__srv_m = String(method || 'GET'); } catch (_) {}
+              return oo.apply(this, arguments);
+            };
+            const os = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.send = function (body) {
+              try { push({ kind: 'xhr', url: redact(this.__srv_u || '').slice(0, 1000), method: this.__srv_m || 'GET', body: bodyOf(body) }); } catch (_) {}
+              return os.apply(this, arguments);
+            };
+            return 'installed';
+          } catch (e) { return 'install_failed:' + String((e && e.message) || e); }
+        }
+      });
+      const frames = (res || []).map((r) => r.result);
+      const okAny = frames.some((x) => x === 'installed' || x === 'already');
+      if (!okAny) return { ok: false, error: 'net_start failed: ' + frames.filter(Boolean).join(' | ') };
+      return { ok: true, detail: { capture_bodies: captureBodies, frames } };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  if (step && step.do && step.do.action === 'net_dump') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const clear = step.do.clear !== false; // 默认读后清空，缩短敏感数据驻留
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id, allFrames: true },
+        world: 'MAIN',
+        args: [clear],
+        func: (clear) => {
+          const entries = (window.__srv_net || []).slice();
+          if (clear && window.__srv_net) window.__srv_net.length = 0;
+          return { url: location.href, installed: !!window.__srv_net_installed, entries };
+        }
+      });
+      return { ok: true, detail: (res || []).map((r) => Object.assign({ frameId: r.frameId }, r.result || {})) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 只读诊断：把每个 frame（含微前端 iframe）的地址/标题/正文取回来
+  if (step && step.do && step.do.action === 'frames_text') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    // 2026-12-03：可选 offset/limit，便于分页读取长列表（默认仍为前 20000 字符）
+    const from = Math.max(0, Number(step.do.from) || 0);
+    const limit = Math.max(1, Number(step.do.limit) || 20000);
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id, allFrames: true },
+        args: [from, limit],
+        func: (from, limit) => {
+          let full = ((document.body && document.body.innerText) || '');
+          // 2026-12-04：B站/小红书创作后台是 Web Components，正文在 shadow root 里，
+          // body.innerText 可能为空。为空时再深走一层 shadow DOM（限制节点/长度，避免卡死）。
+          if (!full) {
+            const cap = Math.min(40000, Math.max(limit * 2, 4000));
+            let out = '';
+            const seen = new Set();
+            // 只取文本节点并跳过 script/style，避免把内联 JS/CSS 当页面内容。
+            const textOf = (root) => {
+              let s = '';
+              try {
+                const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                let n;
+                while ((n = tw.nextNode())) {
+                  const p = n.parentElement;
+                  if (p && /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(p.tagName)) continue;
+                  s += ' ' + (n.nodeValue || '');
+                  if (s.length >= cap) break;
+                }
+              } catch (_) {}
+              return s;
+            };
+            const walk = (root) => {
+              if (!root || out.length >= cap) return;
+              out += textOf(root);
+              let els = [];
+              try { els = root.querySelectorAll ? root.querySelectorAll('*') : []; } catch (_) { els = []; }
+              for (const el of els) {
+                if (out.length >= cap) break;
+                if (el.shadowRoot && !seen.has(el.shadowRoot)) {
+                  seen.add(el.shadowRoot);
+                  walk(el.shadowRoot);
+                }
+              }
+            };
+            walk(document.body || document.documentElement);
+            full = out.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+          }
+          return {
+            url: location.href,
+            title: document.title,
+            total: full.length,
+            text: full.slice(from, from + limit)
+          };
+        }
+      });
+      return { ok: true, detail: (res || []).map((r) => Object.assign({ frameId: r.frameId }, r.result || {})) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 只读诊断：把每个 frame 已加载的资源 URL 取回来（找内部 API）
+  if (step && step.do && step.do.action === 'frames_perf') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id, allFrames: true },
+        func: () => ({
+          url: location.href,
+          urls: performance.getEntriesByType('resource').map((e) => String(e.name || '').slice(0, 400))
+        })
+      });
+      return { ok: true, detail: (res || []).map((r) => Object.assign({ frameId: r.frameId }, r.result || {})) };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 流程里的关闭动作：do = { action: 'close', tab_ids?: [...], match?: 'url片段' }
+  if (step && step.do && step.do.action === 'close') {
+    const ids = Array.isArray(step.do.tab_ids) ? step.do.tab_ids
+      : (step.do.tab_id ? [step.do.tab_id] : (targetTabId ? [targetTabId] : []));
+    const r = await closeTabs(ids);
+    return r.closed.length
+      ? { ok: true, detail: 'closed:' + r.closed.join(',') }
+      : { ok: false, error: 'no tab to close' };
+  }
   // ★ 2026-11-20：按需在**新标签**打开厂商控制台（不打断用户当前页）。
   //   do = { action: 'open', url, new_tab: true }
+  // ★ 2026-11-28：登录门/人工操作可指定 new_window:true，另开一个可见窗口
+  //   （同一 Chrome/profile，登录态与 MCP 校验共享）。
   if (step && step.do && (step.do.action === 'open' || step.do.action === 'navigate') &&
-      (step.do.new_tab || step.new_tab)) {
+      (step.do.new_window || (step.do.new_tab || step.new_tab))) {
     const url = step.do.url || step.entry || '';
     if (!url) return { ok: false, error: 'no url' };
-    const t = await chrome.tabs.create({ url, active: true });
+    let t = null;
+    let winId = null;
+    if (step.do.new_window) {
+      const w = await chrome.windows.create({ url, focused: true, type: 'normal' });
+      winId = w && w.id;
+      t = (w && w.tabs && w.tabs[0]) || null;
+      if (!t) return { ok: false, error: 'window created without tab' };
+    } else {
+      t = await chrome.tabs.create({ url, active: true });
+    }
     targetTabId = t.id;
-    return { ok: true, detail: 'new_tab:' + t.id + ' ' + url };
+    // 声明了 login_wall（或显式 verify_on_open）时，新标签也要等 verify：
+    // 否则开页即“成功”，登录墙根本不会被被发现（2026-11-24 CSDN 踩到）。
+    if (step.login_wall || step.do.verify_on_open) {
+      const v = await verifyTab(t.id, step);
+      if (!v.ok) return v;
+    }
+    return { ok: true, detail: (winId ? 'new_window:' + winId + ' ' : '') +
+      'new_tab:' + t.id + ' ' + url };
   }
   // 同一标签页内的 open/navigate：由扩展层跳转并等 verify，
   // 避免注入上下文在导航中被销毁导致下一步扑空（2026-11-21 E2E 踩到）。
@@ -688,7 +1388,7 @@ async function execViaScripting(step) {
     const tab = await pickVendorTab();
     if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
     const norm = (u) => String(u || '').replace(/\/+$/, '');
-    if (norm(tab.url) === norm(url)) return { ok: true, detail: 'already_open' };
+    if (norm(tab.url) === norm(url)) return { ok: true, detail: 'tab:' + tab.id + ' already_open' };
     await chrome.tabs.update(tab.id, { url });
     targetTabId = tab.id;
     // 先等 URL 到位：verify 文本可能在新旧页面都出现（如面包屑里的“用户管理”）
@@ -703,7 +1403,7 @@ async function execViaScripting(step) {
     }
     if (!arrived) return { ok: false, error: '导航未到达目标地址：' + url };
     const v = await verifyTab(tab.id, step);
-    return v.ok ? { ok: true, detail: 'navigated' } : v;
+    return v.ok ? { ok: true, detail: 'tab:' + tab.id + ' navigated' } : v;
   }
   if (step && step.do && step.do.action === 'dom_click') {
     const r = await domClick(step);
@@ -712,8 +1412,889 @@ async function execViaScripting(step) {
     const t = await pickVendorTab();
     return t ? verifyTab(t.id, step) : r;
   }
+  if (step && step.do && step.do.action === 'pointer_click') return pointerClick(step);
+  if (step && step.do && step.do.action === 'hover') return hoverText(step);
+  if (step && step.do && step.do.action === 'dom_type') return domType(step);
   if (step && step.do && step.do.action === 'row_click') return rowClick(step);
   if (step && step.do && step.do.action === 'click_at') return clickAt(step);
+  if (step && step.do && step.do.action === 'focus') return focusElement(step);
+  if (step && step.do && step.do.action === 'activate') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      await chrome.tabs.update(t.id, { active: true });
+      return { ok: true, detail: { tabId: t.id } };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  if (step && step.do && step.do.action === 'focus_window') {
+    const t = await pickVendorTab();
+    if (!t || !t.windowId) return { ok: false, error: 'no vendor window' };
+    try {
+      await chrome.windows.update(t.windowId, { focused: true, state: 'normal' });
+      return { ok: true, detail: { windowId: t.windowId } };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 真正重载当前目标标签（open 同一 URL 会被 already_open 短路）
+  if (step && step.do && step.do.action === 'reload_tab') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      await chrome.tabs.reload(t.id);
+      return { ok: true, detail: { tabId: t.id } };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 按坐标发完整按下序列（mousedown→mouseup→click），antd 等组件用 mousedown 打开下拉
+  if (step && step.do && step.do.action === 'dom_press_at') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const x = Number(step.do.x);
+    const y = Number(step.do.y);
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [x, y],
+        func: (x, y) => {
+          const el = document.elementFromPoint(x, y);
+          if (!el) return null;
+          for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+            try {
+              const Ev = (type.indexOf('pointer') === 0 && window.PointerEvent) ? PointerEvent : MouseEvent;
+              el.dispatchEvent(new Ev(type, { bubbles: true, cancelable: true, view: window, button: 0 }));
+            } catch (_) {}
+          }
+          return { tag: el.tagName, cls: String(el.className || '').slice(0, 60) };
+        }
+      });
+      return res && res[0] ? { ok: !!res[0].result, detail: res[0].result } : { ok: false, error: 'no element' };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 诊断：列出可见下拉选项（ant-select / listbox）
+  if (step && step.do && step.do.action === 'list_select_options') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          const vis = (el) => {
+            try { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+              return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; } catch (_) { return false; }
+          };
+          const out = [];
+          const opts = document.querySelectorAll('[role="option"],.ant-select-item-option,.el-select-dropdown__item,[class*="option"]');
+          for (const el of opts) {
+            if (!vis(el)) continue;
+            const r = el.getBoundingClientRect();
+            const t = String(el.innerText || el.textContent || '').trim().slice(0, 40);
+            if (!t) continue;
+            out.push({ text: t, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), cls: String(el.className || '').slice(0, 50) });
+            if (out.length >= 30) break;
+          }
+          return out;
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 兜底采集 4：按指定前缀采集（Mistral 的 mstrl_ 等）
+  if (step && step.do && step.do.action === 'capture_prefix_key') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const prefix = String(step.do.prefix || '');
+    if (!prefix) return { ok: false, error: 'no prefix' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [prefix, String(step.do.pick || '')],
+        func: (prefix, pick) => {
+          const ok = (v) => {
+            v = String(v || '').trim();
+            return v.indexOf(prefix) === 0 && v.length >= 20 && v.length <= 400 && !/\s/.test(v) &&
+              /^[A-Za-z0-9._:+/=-]+$/.test(v);
+          };
+          const roots = [document];
+          for (let i = 0; i < roots.length && roots.length < 50; i++) {
+            let els = [];
+            try { els = Array.from(roots[i].querySelectorAll('*')); } catch (_) {}
+            for (const el of els) { if (el.shadowRoot) roots.push(el.shadowRoot); }
+          }
+          const allIn = (sel) => {
+            const out = [];
+            for (const r of roots) { try { out.push(...r.querySelectorAll(sel)); } catch (_) {} }
+            return out;
+          };
+          const cands = [];
+          for (const el of allIn('input,textarea')) {
+            const v = String(el.value || '').trim();
+            if (ok(v)) cands.push(v);
+          }
+          try {
+            const bt = String(document.body && document.body.innerText || '');
+            for (const x of (bt.match(/[A-Za-z0-9._:+/=-]{20,400}/g) || [])) if (ok(x)) cands.push(x);
+          } catch (_) {}
+          for (const el of allIn('span,div,code,pre,p,strong,b,td,button,a,li')) {
+            const txt = String(el.textContent || '');
+            if (txt.length > 4000) continue;
+            for (const x of (txt.match(/[A-Za-z0-9._:+/=-]{20,400}/g) || [])) if (ok(x)) cands.push(x);
+          }
+          const uniq = Array.from(new Set(cands));
+          uniq.sort(String(pick) === 'short' ? (a, b) => a.length - b.length : (a, b) => b.length - a.length);
+          return uniq[0] || '';
+        }
+      });
+      const value = (res && res[0] && res[0].result) || '';
+      if (!value) return { ok: false, error: 'no key with prefix ' + prefix };
+      const { token, port } = await getConn();
+      const j = await fetch(`http://127.0.0.1:${port}/vault-secret`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-srvprice-token': token },
+        body: JSON.stringify({ value, url: t.url })
+      }).then((r) => r.json());
+      return { ok: !!j.ok, detail: { item: j.item, env: j.env, masked: j.masked, message: j.message || j.error || null } };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 兜底采集 3：全页扫描「key 形状」的瞬时文本（创建成功 toast / 一次性展示）
+  if (step && step.do && step.do.action === 'capture_any_key_text') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          const ok = (v) => {
+            v = String(v || '').trim();
+            if (!(v.length >= 20 && v.length <= 400)) return false;
+            if (/\s/.test(v) || !/^[A-Za-z0-9._:+/=-]+$/.test(v)) return false;
+            if (!/[A-Za-z]/.test(v)) return false;
+            if (/^(sk|AIza|gsk_)/i.test(v)) return true;   // 明确前缀：允许纯字母 key
+            if (!/[0-9]/.test(v)) return false;
+            return !/^(proj|project|org|team|app)[-_]/i.test(v);
+          };
+          const vis = (el) => {
+            try { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+              return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; } catch (_) { return false; }
+          };
+          const cands = [];
+          // 穿透 shadow root（有的组件把弹窗/key 放在 shadow DOM 里）
+          const roots = [document];
+          for (let i = 0; i < roots.length && roots.length < 50; i++) {
+            let els = [];
+            try { els = Array.from(roots[i].querySelectorAll('*')); } catch (_) {}
+            for (const el of els) { if (el.shadowRoot) roots.push(el.shadowRoot); }
+          }
+          const allIn = (sel) => {
+            const out = [];
+            for (const r of roots) { try { out.push(...r.querySelectorAll(sel)); } catch (_) {} }
+            return out;
+          };
+          for (const el of allIn('input,textarea')) {
+            const v = String(el.value || '').trim();
+            if (ok(v)) cands.push(v);
+          }
+          for (const el of allIn('span,div,code,pre,p,strong,b,td,button,a,li,label,section,article')) {
+            // 不要求可见/叶子：key 可能放在零尺寸的隐藏复制源里
+            const txt = String(el.textContent || '');
+            for (const t of (txt.match(/[A-Za-z0-9._:+/=-]{20,400}/g) || [])) {
+              if (ok(t)) cands.push(t);
+            }
+          }
+          // 整页文本兜底（含直接挂在 body 下的文本节点）
+          try {
+            const bodyText = String(document.body && document.body.innerText || '');
+            for (const t of (bodyText.match(/[A-Za-z0-9._:+/=-]{20,400}/g) || [])) {
+              if (ok(t)) cands.push(t);
+            }
+          } catch (_) {}
+          const uniq = Array.from(new Set(cands));
+          // 明确 key 前缀优先，避免被更长的区域/项目串抢走
+          const strong = uniq.filter((v) => /^(sk|AIza|gsk_)/i.test(v));
+          const pool = strong.length ? strong : uniq;
+          pool.sort((a, b) => b.length - a.length);
+          return pool[0] || '';
+        }
+      });
+      const value = (res && res[0] && res[0].result) || '';
+      if (!value) return { ok: false, error: 'no key-shaped text' };
+      const { token, port } = await getConn();
+      const j = await fetch(`http://127.0.0.1:${port}/vault-secret`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-srvprice-token': token },
+        body: JSON.stringify({ value, url: t.url })
+      }).then((r) => r.json());
+      return { ok: !!j.ok, detail: { item: j.item, env: j.env, masked: j.masked, message: j.message || j.error || null } };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 诊断：抓取页面上的邀请链接/邀请码（只读；输出在调用侧打码）
+  if (step && step.do && step.do.action === 'extract_invite') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          const out = { inputs: [], links: [] };
+          const RE = /邀请|推广|链接|邀请码|referral|invite|affiliate|ref=/i;
+          for (const el of document.querySelectorAll('input,textarea')) {
+            const hint = [el.getAttribute('placeholder'), el.getAttribute('aria-label'),
+              el.id, el.name, el.labels && el.labels.length ? el.labels[0].innerText : '']
+              .map((x) => String(x || '')).join(' ');
+            if (!RE.test(hint)) continue;
+            const v = String(el.value || '').trim();
+            if (v) out.inputs.push({ hint: hint.trim().slice(0, 50), value: v });
+          }
+          for (const a of document.querySelectorAll('a[href]')) {
+            const href = String(a.href || '');
+            if (!/invite|referral|affiliate|ref=|\/i\//i.test(href)) continue;
+            out.links.push({ text: String(a.innerText || '').trim().slice(0, 40), href });
+            if (out.links.length >= 20) break;
+          }
+          return out;
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 诊断：列出页面上的邀请/推广/联盟入口链接
+  if (step && step.do && step.do.action === 'list_links') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const kw = String(step.do.keyword || '邀请|推广|联盟|返佣|分销|affiliate|referral|partner|invite');
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [kw],
+        func: (kw) => {
+          const re = new RegExp(kw, 'i');
+          const out = [];
+          for (const a of document.querySelectorAll('a[href]')) {
+            const text = String(a.innerText || a.textContent || '').trim().replace(/\s+/g, ' ');
+            const href = String(a.href || '');
+            if (!href || href.startsWith('javascript:')) continue;
+            if (!re.test(text) && !re.test(href)) continue;
+            out.push({ text: text.slice(0, 60), href });
+            if (out.length >= 50) break;
+          }
+          return out;
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 诊断：在已登录控制台里带 cookie 同源 fetch（只回状态和 JSON 字段名，不回值）
+  if (step && step.do && step.do.action === 'console_fetch') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const paths = Array.isArray(step.do.paths) ? step.do.paths : [step.do.path];
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [paths],
+        func: async (paths) => {
+          const out = [];
+          for (const p of paths) {
+            const url = String(p).startsWith('http') ? String(p) : new URL(String(p), location.href).href;
+            try {
+              const r = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
+              const text = await r.text();
+              let top = null, dataKeys = null;
+              try {
+                const j = JSON.parse(text);
+                top = Object.keys(j);
+                if (j && typeof j.data === 'object' && j.data !== null && !Array.isArray(j.data)) dataKeys = Object.keys(j.data).slice(0, 30);
+              } catch (_) {}
+              out.push({ path: p, url, status: r.status, len: text.length, topKeys: top, dataKeys });
+            } catch (e) {
+              out.push({ path: p, url, status: 0, error: String((e && e.message) || e).slice(0, 100) });
+            }
+          }
+          return out;
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 诊断：查看按钮是否 disabled
+  if (step && step.do && step.do.action === 'button_state') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const want = String(step.do.text || '');
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [want],
+        func: (w) => {
+          const vis = (el) => { try { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (_) { return false; } };
+          const out = [];
+          for (const el of document.querySelectorAll('button,a,[role="button"]')) {
+            const tx = String(el.innerText || el.textContent || '').trim();
+            if (!tx.includes(w)) continue;
+            const r = el.getBoundingClientRect();
+            out.push({ text: tx.slice(0, 30), disabled: !!el.disabled, ariaDisabled: el.getAttribute('aria-disabled') || '',
+              x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), vis: vis(el) });
+            if (out.length >= 8) break;
+          }
+          return out;
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 诊断：定位包含某个前缀的元素（不回传完整值，只报位置/来源）
+  if (step && step.do && step.do.action === 'locate_prefix') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const prefix = String(step.do.prefix || '');
+    if (!prefix) return { ok: false, error: 'no prefix' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [prefix],
+        func: (prefix) => {
+          const roots = [document];
+          for (let i = 0; i < roots.length && roots.length < 50; i++) {
+            let els = [];
+            try { els = Array.from(roots[i].querySelectorAll('*')); } catch (_) {}
+            for (const el of els) { if (el.shadowRoot) roots.push(el.shadowRoot); }
+          }
+          const all = [];
+          for (const r of roots) { try { all.push(...r.querySelectorAll('*')); } catch (_) {} }
+          const out = [];
+          for (const el of all) {
+            let hit = null;
+            try { if (String(el.textContent || '').includes(prefix)) hit = 'text'; } catch (_) {}
+            try { if (!hit && /^(INPUT|TEXTAREA)$/.test(el.tagName) && String(el.value || '').includes(prefix)) hit = 'value'; } catch (_) {}
+            if (!hit) {
+              try {
+                for (const a of Array.from(el.attributes || [])) {
+                  if (String(a.value || '').includes(prefix)) { hit = 'attr:' + a.name; break; }
+                }
+              } catch (_) {}
+            }
+            if (!hit) continue;
+            const r = el.getBoundingClientRect();
+            let s = null; try { s = getComputedStyle(el); } catch (_) {}
+            let toks = [];
+            try {
+              toks = (String(el.textContent || '').match(/[A-Za-z0-9._:+/=-]{12,400}/g) || [])
+                .slice(0, 5).map((x) => x.slice(0, 4) + '…len' + x.length);
+            } catch (_) {}
+            out.push({ tag: el.tagName, cls: String(el.className || '').slice(0, 60), hit,
+              x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height),
+              vis: s ? (s.visibility !== 'hidden' && s.display !== 'none') : true,
+              childCount: el.children.length, toks });
+            if (out.length >= 12) break;
+          }
+          const bodyHas = String(document.body && document.body.innerText || '').includes(prefix);
+          return { bodyHas, out };
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 诊断：列出所有输入/可编辑控件（含隐藏的），用于定位自定义表单控件
+  if (step && step.do && step.do.action === 'list_all_inputs') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          const out = [];
+          const els = document.querySelectorAll('input,textarea,[contenteditable=""],[contenteditable="true"],[role="textbox"],[role="combobox"]');
+          for (const el of els) {
+            const r = el.getBoundingClientRect();
+            let s = null; try { s = getComputedStyle(el); } catch (_) {}
+            out.push({ tag: el.tagName, type: el.getAttribute('type') || '', id: el.id || '', name: el.name || '',
+              ph: el.getAttribute('placeholder') || '', cls: String(el.className || '').slice(0, 60),
+              ce: el.getAttribute('contenteditable') || '', role: el.getAttribute('role') || '',
+              w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top),
+              vis: s ? (s.visibility !== 'hidden' && s.display !== 'none') : true,
+              op: s ? s.opacity : '' });
+            if (out.length >= 60) break;
+          }
+          return out;
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 诊断：检查某个文字对应的控件结构（自定义输入/下拉）
+  if (step && step.do && step.do.action === 'probe_input_like') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const needle = String(step.do.text || '');
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [needle],
+        func: (n) => {
+          const vis = (el) => {
+            try { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+              return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; } catch (_) { return false; }
+          };
+          const roots = [document];
+          for (let i = 0; i < roots.length && roots.length < 30; i++) {
+            let els = [];
+            try { els = Array.from(roots[i].querySelectorAll('*')); } catch (_) {}
+            for (const el of els) { if (el.shadowRoot) roots.push(el.shadowRoot); }
+          }
+          const all = [];
+          for (const r of roots) { try { all.push(...r.querySelectorAll('*')); } catch (_) {} }
+          let host = null;
+          for (const el of all) {
+            if (!vis(el)) continue;
+            const tx = String(el.innerText || el.textContent || el.getAttribute('placeholder') || '').trim();
+            if (!tx.includes(n)) continue;
+            if (!host || tx.length < String(host.innerText || '').length) host = el;
+          }
+          if (!host) return { found: false };
+          const inputs = [];
+          for (const el of all) {
+            if (!/^(INPUT|TEXTAREA)$/.test(el.tagName)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) continue;
+            if (!host.contains(el) && el !== host) {
+              const hr = host.getBoundingClientRect();
+              if (!(r.left < hr.right && r.right > hr.left && r.top < hr.bottom && r.bottom > hr.top)) continue;
+            }
+            inputs.push({ tag: el.tagName, type: el.getAttribute('type') || '', id: el.id || '', name: el.name || '',
+              placeholder: el.getAttribute('placeholder') || '', cls: String(el.className || '').slice(0, 60),
+              contenteditable: el.getAttribute('contenteditable') || '' });
+          }
+          const hr = host.getBoundingClientRect();
+          return { found: true, host: { tag: host.tagName, cls: String(host.className || '').slice(0, 60),
+            contenteditable: host.getAttribute('contenteditable') || '', role: host.getAttribute('role') || '',
+            x: Math.round(hr.left + hr.width / 2), y: Math.round(hr.top + hr.height / 2), w: Math.round(hr.width), h: Math.round(hr.height) }, inputs };
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
+  // 按文字找元素坐标（用于点击下拉/自定义控件）
+  if (step && step.do && step.do.action === 'find_text_rect') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const needle = String(step.do.text || '');
+    if (!needle) return { ok: false, error: 'no text' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [needle],
+        func: (n) => {
+          const vis = (el) => {
+            try {
+              const r = el.getBoundingClientRect();
+              const s = getComputedStyle(el);
+              return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+            } catch (_) { return false; }
+          };
+          let best = null;
+          for (const el of document.querySelectorAll('span,div,label,p,a,button,input')) {
+            if (!vis(el)) continue;
+            const tx = String(el.innerText || el.textContent || el.getAttribute('placeholder') || '').trim();
+            if (!tx.includes(n)) continue;
+            const r = el.getBoundingClientRect();
+            if (!best || r.width * r.height < best.area) {
+              best = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), tag: el.tagName, cls: String(el.className || '').slice(0, 60), area: r.width * r.height };
+            }
+          }
+          return best;
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 在弹窗/抽屉内部按文字点击按钮（避免和页面顶部的同名按钮冲突）
+  if (step && step.do && step.do.action === 'click_in_dialog') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const want = String(step.do.text || '');
+    if (!want) return { ok: false, error: 'no text' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [want],
+        func: (wanted) => {
+          const vis = (el) => {
+            try {
+              const r = el.getBoundingClientRect();
+              const s = getComputedStyle(el);
+              return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+            } catch (_) { return false; }
+          };
+          const containers = Array.from(document.querySelectorAll('[role="dialog"],.el-dialog,.ant-modal,.modal,.dialog,.drawer'));
+          for (const c of containers) {
+            const list = Array.from(c.querySelectorAll('button,a,[role="button"]')).filter(vis);
+            let best = list.find((el) => ((el.innerText || el.textContent || '').trim() === wanted)) ||
+              list.find((el) => ((el.innerText || el.textContent || '').includes(wanted)));
+            if (best) {
+              try { best.click(); } catch (_) {}
+              return { chosen: (best.innerText || '').trim().slice(0, 30) };
+            }
+          }
+          return null;
+        }
+      });
+      const r = res && res[0] && res[0].result;
+      return r ? { ok: true, detail: r } : { ok: false, error: 'dialog button not found' };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 兜底采集 2：从「新建成功」弹窗里的文本/输入框读取 key（非输入框展示的站点）
+  if (step && step.do && step.do.action === 'capture_modal_key') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          const ok = (v) => {
+            v = String(v || '').trim();
+            if (!(v.length >= 20 && v.length <= 400)) return false;
+            if (/\s/.test(v) || !/^[A-Za-z0-9._:+/=-]+$/.test(v)) return false;
+            if (!/[A-Za-z]/.test(v)) return false;
+            if (/^(sk|AIza|gsk_)/i.test(v)) return true;   // 明确前缀：允许纯字母 key
+            return /[0-9]/.test(v);
+          };
+          const KW = /(保存|复制|仅.{0,6}一次|创建成功|新建成功|new key|created|密钥|API Key)/i;
+          const containers = Array.from(document.querySelectorAll('[role="dialog"],.el-dialog,.ant-modal,.modal,.dialog,.drawer'))
+            .filter((c) => KW.test(String(c.innerText || '')));
+          const roots = containers.length ? containers : [];
+          const cands = [];
+          for (const c of roots) {
+            for (const el of c.querySelectorAll('input,textarea')) {
+              const v = String(el.value || '').trim();
+              if (ok(v)) cands.push(v);
+            }
+            // 从弹窗整段文本里抽 key 形状 token（key 可能被复制按钮等子元素包着）
+            const allText = String(c.innerText || c.textContent || '');
+            for (const t of (allText.match(/[A-Za-z0-9._:+/=-]{20,400}/g) || [])) {
+              if (ok(t)) cands.push(t);
+            }
+            for (const el of c.querySelectorAll('div,span,code,pre,p,strong,b')) {
+              if (el.children.length) continue;
+              const v = String(el.textContent || '').trim();
+              if (ok(v)) cands.push(v);
+            }
+          }
+          const uniq = Array.from(new Set(cands));
+          // 明确 key 前缀优先，避免被更长的区域/项目串抢走
+          const strong = uniq.filter((v) => /^(sk|AIza|gsk_)/i.test(v));
+          const pool = strong.length ? strong : uniq;
+          pool.sort((a, b) => b.length - a.length);
+          return pool[0] || '';
+        }
+      });
+      const value = (res && res[0] && res[0].result) || '';
+      if (!value) return { ok: false, error: '弹窗里没有找到像 key 的值' };
+      const { token, port } = await getConn();
+      const j = await fetch(`http://127.0.0.1:${port}/vault-secret`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-srvprice-token': token },
+        body: JSON.stringify({ value, url: t.url })
+      }).then((r) => r.json());
+      return { ok: !!j.ok, detail: { item: j.item, env: j.env, masked: j.masked, message: j.message || j.error || null } };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 兜底采集：从页面上「仅明文展示一次」的输入框读取 key，直接写本机 vault
+  // （值经本地桥写 vault，不返回给调用方，只回打码结果）
+  if (step && step.do && step.do.action === 'capture_input_key') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          const cands = [];
+          for (const el of document.querySelectorAll('input,textarea')) {
+            const v = String(el.value || '').trim();
+            if (v.length < 20 || v.length > 400) continue;
+            if (/\s/.test(v)) continue;
+            if (!/^[A-Za-z0-9._:+/=-]+$/.test(v)) continue;
+            if (!/[A-Za-z]/.test(v) || !/[0-9]/.test(v)) continue;
+            cands.push(v);
+          }
+          cands.sort((a, b) => b.length - a.length);
+          return cands[0] || '';
+        }
+      });
+      const value = (res && res[0] && res[0].result) || '';
+      if (!value) return { ok: false, error: '页面上没有像 key 的输入值' };
+      const { token, port } = await getConn();
+      const j = await fetch(`http://127.0.0.1:${port}/vault-secret`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-srvprice-token': token },
+        body: JSON.stringify({ value, url: t.url })
+      }).then((r) => r.json());
+      return { ok: !!j.ok, detail: { item: j.item, env: j.env, masked: j.masked, message: j.message || j.error || null } };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 校准：对 key 行触发 hover，再找 hover 后才出现的复制图标
+  if (step && step.do && step.do.action === 'hover_hex') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          let cell = null;
+          for (const el of document.querySelectorAll('span,div,td,code,p')) {
+            if (el.children.length) continue;
+            if (/^[a-f0-9]{32}$/i.test((el.textContent || '').trim())) { cell = el; break; }
+          }
+          if (!cell) return { ok: false, error: 'no hex cell' };
+          const fire = (el) => {
+            for (const type of ['mouseover', 'mouseenter', 'mousemove']) {
+              try { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window })); } catch (_) {}
+            }
+          };
+          let n = cell;
+          for (let i = 0; i < 6 && n; i++) { fire(n); n = n.parentElement; }
+          await sleep(700);
+          const out = [];
+          for (const el of document.querySelectorAll('button,a,[role="button"],span,div,svg,i')) {
+            const r = el.getBoundingClientRect();
+            if (r.width < 10 || r.height < 10) continue;
+            let s = null;
+            try { s = getComputedStyle(el); } catch (_) {}
+            if (!s || s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) continue;
+            const cls = String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '');
+            const meta = (cls + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.id || '')).toLowerCase();
+            const hasSvg = !!el.querySelector('svg');
+            const clickable = s.cursor === 'pointer' || el.tagName === 'BUTTON' || el.tagName === 'A' || el.getAttribute('role') === 'button';
+            if (!(hasSvg || /copy|clipboard|复制/.test(meta))) continue;
+            if (!clickable) continue;
+            const text = (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+            if (text.length > 20) continue;
+            out.push({ tag: el.tagName, cls: cls.slice(0, 60), text,
+              x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+              w: Math.round(r.width), h: Math.round(r.height) });
+            if (out.length >= 20) break;
+          }
+          return { icons: out };
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 校准：隐藏 Element UI 之类的 loading 遮罩，让点击能落到页面内容上
+  if (step && step.do && step.do.action === 'hide_loading') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          let n = 0;
+          for (const el of document.querySelectorAll('.el-loading-mask,.el-loading-spinner,[class*="loading-mask"],[class*="loading-spinner"]')) {
+            try { el.style.display = 'none'; el.style.pointerEvents = 'none'; n++; } catch (_) {}
+          }
+          return n;
+        }
+      });
+      return { ok: true, detail: { hidden: res && res[0] && res[0].result } };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 诊断：检查 key 单元格的命中测试（不返回值）
+  if (step && step.do && step.do.action === 'probe_cell') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          let cell = null;
+          for (const el of document.querySelectorAll('span,div,td,code,p')) {
+            if (el.children.length) continue;
+            if (/^[a-f0-9]{32}$/i.test((el.textContent || '').trim())) { cell = el; break; }
+          }
+          if (!cell) return { ok: false, error: 'no hex cell' };
+          const r = cell.getBoundingClientRect();
+          const st = (el) => { try { return getComputedStyle(el); } catch (_) { return null; } };
+          const kids = Array.from(cell.querySelectorAll('*')).slice(0, 25).map((k) => {
+            const kr = k.getBoundingClientRect();
+            const ks = st(k) || {};
+            return { tag: k.tagName, cls: String(k.className || '').slice(0, 50),
+              x: Math.round(kr.left), y: Math.round(kr.top), w: Math.round(kr.width), h: Math.round(kr.height),
+              pe: ks.pointerEvents || '', op: ks.opacity || '', vis: ks.visibility || '' };
+          });
+          const pts = [[r.left + 4, r.top + r.height / 2], [r.left + r.width / 2, r.top + r.height / 2], [r.right - 6, r.top + r.height / 2]].map(([x, y]) => {
+            const h = document.elementFromPoint(x, y);
+            const hs = h ? st(h) : null;
+            return { x: Math.round(x), y: Math.round(y), tag: h && h.tagName,
+              cls: h ? String(h.className || '').slice(0, 50) : '', pe: hs ? hs.pointerEvents : '' };
+          });
+          const cs = st(cell) || {};
+          return { rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+            cellPE: cs.pointerEvents || '', cellOp: cs.opacity || '', dpr: devicePixelRatio,
+            scrollY: window.scrollY, innerH: window.innerHeight, kids, pts };
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 校准：列出页面上 32 位十六进制文本单元格的坐标（不返回值）
+  if (step && step.do && step.do.action === 'find_hex_cells') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          try { window.scrollTo(0, 0); } catch (_) {}
+          const out = [];
+          for (const el of document.querySelectorAll('span,div,td,code,p')) {
+            if (el.children.length) continue;
+            const s = (el.textContent || '').trim();
+            if (!/^[a-f0-9]{32}$/i.test(s)) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width < 20 || r.height < 8) continue;
+            out.push({ tag: el.tagName, cls: String(el.className || '').slice(0, 60),
+              x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+              w: Math.round(r.width), h: Math.round(r.height) });
+            if (out.length >= 20) break;
+          }
+          return { scrollY: window.scrollY, cells: out };
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 校准：列出可能的复制图标（含坐标），用于合成点击
+  if (step && step.do && step.do.action === 'find_copy_icons') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          const out = [];
+          const all = document.querySelectorAll('button,a,[role="button"],span,div,svg,i');
+          for (const el of all) {
+            const r = el.getBoundingClientRect();
+            if (r.width < 10 || r.height < 10) continue;
+            let s = null;
+            try { s = getComputedStyle(el); } catch (_) {}
+            if (s && (s.visibility === 'hidden' || s.display === 'none')) continue;
+            const cls = String(el.className && el.className.baseVal !== undefined ? el.className.baseVal : el.className || '');
+            const aria = el.getAttribute('aria-label') || '';
+            const title = el.getAttribute('title') || '';
+            const id = el.id || '';
+            const meta = (cls + ' ' + aria + ' ' + title + ' ' + id).toLowerCase();
+            const hasSvg = !!el.querySelector('svg');
+            const clickable = (s && s.cursor === 'pointer') || el.tagName === 'BUTTON' || el.tagName === 'A' || el.getAttribute('role') === 'button';
+            if (!(hasSvg || /copy|clipboard|复制/.test(meta))) continue;
+            if (!clickable) continue;
+            const text = (el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+            if (text.length > 20) continue;
+            out.push({ tag: el.tagName, cls: cls.slice(0, 70), aria, title, id: id.slice(0, 40), text,
+              x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2),
+              w: Math.round(r.width), h: Math.round(r.height) });
+            if (out.length >= 40) break;
+          }
+          return out;
+        }
+      });
+      return { ok: true, detail: res && res[0] && res[0].result };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 按坐标点击（elementFromPoint + click），配合 clipboard hook 捕获复制写入
+  if (step && step.do && step.do.action === 'dom_click_at') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    const x = Number(step.do.x);
+    const y = Number(step.do.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, error: 'bad x/y' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, args: [x, y],
+        func: (x, y) => {
+          const el = document.elementFromPoint(x, y);
+          if (!el) return null;
+          let target = el;
+          for (let i = 0; i < 8 && target; i++) {
+            const tag = target.tagName;
+            const role = target.getAttribute && target.getAttribute('role');
+            let cur = '';
+            try { cur = getComputedStyle(target).cursor; } catch (_) {}
+            if (tag === 'BUTTON' || tag === 'A' || role === 'button' || cur === 'pointer') break;
+            target = target.parentElement;
+          }
+          const clickTarget = target || el;
+          try { clickTarget.click(); } catch (_) {}
+          return { tag: clickTarget.tagName, cls: String(clickTarget.className || '').slice(0, 80), text: String(clickTarget.innerText || '').trim().slice(0, 30) };
+        }
+      });
+      return res && res[0] ? { ok: !!res[0].result, detail: res[0].result } : { ok: false, error: 'no element' };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 诊断：检查 MAIN hook 与 keyguard 是否已注入当前标签
+  if (step && step.do && step.do.action === 'hook_status') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const main = await chrome.scripting.executeScript({
+        target: { tabId: t.id }, world: 'MAIN',
+        func: () => ({
+          hook: !!window.__srvpriceClipHook,
+          patched: !!(navigator.clipboard && navigator.clipboard.writeText && navigator.clipboard.writeText.__srvprice)
+        })
+      });
+      const iso = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => ({ keyguard: !!window.__srvpriceKeyguard })
+      });
+      return { ok: true, detail: { url: t.url, main: main && main[0] && main[0].result, iso: iso && iso[0] && iso[0].result } };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 诊断：列出所有窗口与活动标签（排查焦点/窗口问题）
+  if (step && step.do && step.do.action === 'windows_info') {
+    try {
+      const wins = await chrome.windows.getAll({ populate: true });
+      return {
+        ok: true,
+        detail: wins.map((w) => ({
+          id: w.id, focused: w.focused, state: w.state,
+          left: w.left, top: w.top, width: w.width, height: w.height,
+          tabs: (w.tabs || []).map((t) => ({ id: t.id, active: t.active, url: String(t.url || '').slice(0, 90) }))
+        }))
+      };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
+  // 另开一个独立窗口（Muse 会抢回自己的窗口焦点时，用它隔离）
+  if (step && step.do && step.do.action === 'new_window') {
+    const url = step.do.url || '';
+    if (!url) return { ok: false, error: 'no url' };
+    try {
+      const w = await chrome.windows.create({ url, focused: true, type: 'normal' });
+      const t = w && w.tabs && w.tabs[0];
+      if (t) targetTabId = t.id;
+      return { ok: true, detail: { windowId: w && w.id, tabId: t && t.id } };
+    } catch (e) {
+      return { ok: false, error: String((e && e.message) || e) };
+    }
+  }
   if (step && step.do && step.do.action === 'real_click') return realClick(step);
   if (step && step.do && step.do.action === 'real_type') return realType(step);
   if (step && step.do && step.do.action === 'press_key') return pressKey(step);
@@ -904,6 +2485,13 @@ async function execViaScripting(step) {
         if (a === 'click') {
           // 导航后页面往往还没渲染完：等元素出现，而不是一次扑空就报错
           let el = findEl(d.match);
+          // 两段式发布：点“最后一个”同名按钮（发布设置面板里的那个）
+          if (d.match && d.match.last && d.match.text) {
+            const wants = String(d.match.text).split('|').map((s) => s.trim()).filter(Boolean);
+            const cands = Array.from(document.querySelectorAll('button,a,[role="button"],span,div'))
+              .filter((e) => vis(e) && wants.some((w) => txt(e) === w));
+            if (cands.length) el = cands[cands.length - 1];
+          }
           const findDeadline = Date.now() + Math.max(3000, Number(d.find_timeout_ms || 8000));
           while (!el && Date.now() < findDeadline) {
             await sleep(300);
@@ -914,7 +2502,7 @@ async function execViaScripting(step) {
             const rowAnchor = findEl({ text: d.match.row_text });
             let row = rowAnchor;
             for (let i = 0; i < 6 && row; i++) {
-              if (row.tagName === 'TR' || /row/i.test(String(row.className || ''))) break;
+              if (row.tagName === 'TR' || /row|item/i.test(String(row.className || ''))) break;
               row = row.parentElement;
             }
             if (row) {
@@ -931,7 +2519,7 @@ async function execViaScripting(step) {
               (el.parentElement && el.parentElement.parentElement) || el;
           }
           const beforeUrl = location.href;
-          if (d.match && d.match.container) {
+          if (d.match && (d.match.container || d.match.native)) {
             // 卡片/单选组常监听 mousedown/mouseup，单纯 .click() 不一定触发
             try {
               const r = el.getBoundingClientRect();
@@ -990,6 +2578,224 @@ async function execViaScripting(step) {
           }
           const v = await evalVerify();
           return v.ok ? { ok: true, detail: done } : v;
+        }
+        if (a === 'list_cards') {
+          // 2026-12-03：按选择器列卡片文本（模型广场/价目表共用），返回可视文本而非 HTML
+          const sel = String(d.selector || '');
+          if (!sel) return { ok: false, error: 'no selector' };
+          const out = [];
+          for (const el of all(sel)) {
+            if (!vis(el)) continue;
+            const t = txt(el).replace(/\s+/g, ' ');
+            if (!t) continue;
+            out.push({ cls: String(el.className || '').slice(0, 120), text: t.slice(0, Number(d.text_limit || 300)) });
+            if (out.length >= Number(d.max || 200)) break;
+          }
+          return { ok: true, detail: out };
+        }
+        if (a === 'dom_dump') {
+          // 校准用：按选择器列出可见元素的标签/类名/placeholder/value/文本
+          const sel = String(d.selector || 'body');
+          const rows = [];
+          const scan = (root) => {
+            try {
+              root.querySelectorAll(sel).forEach((el) => {
+                if (!vis(el) && !d.include_hidden) return;
+                rows.push({
+                  tag: el.tagName,
+                  cls: String(el.className || '').slice(0, 90),
+                  ph: String((el.getAttribute && el.getAttribute('placeholder')) || ''),
+                  value: String(el.value || '').slice(0, 60),
+                  text: txt(el).slice(0, 90),
+                  id: String(el.id || ''),
+                  name: String((el.getAttribute && el.getAttribute('name')) || ''),
+                  accept: String((el.getAttribute && el.getAttribute('accept')) || ''),
+                  src: String((el.getAttribute && el.getAttribute('src')) || '').slice(0, 120)
+                });
+              });
+            } catch (_) {}
+          };
+          scan(document);
+          for (const r of roots()) if (r !== document) scan(r);
+          return { ok: true, detail: rows.slice(0, Number(d.max || 40)) };
+        }
+        if (a === 'dom_click_contains') {
+          // 按可见文字“包含”点击（模型勾选项常带额度后缀，精确 text 匹配不到）
+          const want = String(d.text || '').toLowerCase();
+          if (!want) return { ok: false, error: 'no text' };
+          const cands = all('button,a,label,[role="button"],[role="checkbox"],[role="radio"],div,span')
+            .filter(vis)
+            .filter((el) => txt(el).toLowerCase().includes(want))
+            .map((el) => { const r = el.getBoundingClientRect(); return { el, area: r.width * r.height }; })
+            .sort((x, y) => x.area - y.area);
+          if (!cands.length) return { ok: false, error: 'not found contains: ' + want };
+          cands[0].el.click();
+          return { ok: true, detail: { clicked: true, text: txt(cands[0].el).slice(0, 100) } };
+        }
+        if (a === 'list_choice_labels') {
+          // 列出可见的勾选/单选模型标签
+          const out = [];
+          const seen = new Set();
+          for (const el of all('label,[role="checkbox"],[role="radio"],input[type="checkbox"],input[type="radio"]')) {
+            if (!vis(el)) continue;
+            const t = txt(el) || (el.labels && el.labels[0] ? txt(el.labels[0]) : '');
+            if (!t) continue;
+            const k = t.toLowerCase();
+            if (seen.has(k)) continue;
+            seen.add(k);
+            out.push(t.slice(0, 160));
+            if (out.length >= 200) break;
+          }
+          return { ok: true, detail: out };
+        }
+        if (a === 'list_model_cards') {
+          // 优先取领取弹窗里的模型名；没有则退回“赠 X 万 tokens”文本
+          const names = [];
+          const seen = new Set();
+          for (const el of all('.user-activity-modal-name,[class*="activity-modal-name"]')) {
+            if (!vis(el)) continue;
+            const t = txt(el).replace(/\s+/g, ' ');
+            if (!t || seen.has(t.toLowerCase())) continue;
+            seen.add(t.toLowerCase());
+            names.push(t.slice(0, 120));
+            if (names.length >= 100) break;
+          }
+          if (names.length) return { ok: true, detail: names };
+          const out = [];
+          for (const el of all('div,label,li')) {
+            if (!vis(el)) continue;
+            const t = txt(el).replace(/\s+/g, ' ');
+            if (!/赠\s*\d+\s*万\s*tokens/i.test(t) || t.length > 220) continue;
+            const key = t.slice(0, 160);
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push(t.slice(0, 220));
+            if (out.length >= 100) break;
+          }
+          return { ok: true, detail: out };
+        }
+        if (a === 'fill_title') {
+          // 通用标题填充：CSDN 新版标题是展示 div，点开后才是 input
+          const v = String(d.value || '');
+          const disp = document.querySelector('div.article-bar__title-display');
+          if (disp && vis(disp)) { disp.click(); await sleep(400); }
+          const sels = ["input[placeholder*='标题']", 'input.article-bar__title',
+            '.article-bar__title', "textarea[placeholder*='标题']"];
+          let el = null;
+          const dl = Date.now() + 8000;
+          while (!el && Date.now() < dl) {
+            for (const s of sels) {
+              const c = document.querySelector(s);
+              if (c && c.tagName !== 'DIV' && vis(c)) { el = c; break; }
+            }
+            if (!el) {
+              el = all('input,textarea').filter(vis)
+                .find((x) => /标题/.test(String(x.getAttribute('placeholder') || '')));
+            }
+            if (!el) await sleep(300);
+          }
+          if (!el) return { ok: false, error: 'title input not found' };
+          el.focus();
+          setVal(el, v);
+          try { el.blur(); } catch (_) {}
+          const vt = await evalVerify();
+          return vt.ok ? { ok: true, detail: 'title:' + v.length } : vt;
+        }
+        if (a === 'fill_body') {
+          // 正文填充：CodeMirror 隐藏 textarea → contenteditable（CSDN pre[contenteditable]）
+          const v = String(d.value || '');
+          const ta = document.querySelector('textarea#editor, .CodeMirror textarea');
+          if (ta) {
+            setVal(ta, v);
+            const vt = await evalVerify();
+            return vt.ok ? { ok: true, detail: 'textarea:' + v.length } : vt;
+          }
+          let ce = document.querySelector(
+            "pre[contenteditable='true'], .editor__inner, div[contenteditable='true']");
+          if (!ce) {
+            for (const r of roots()) {
+              try {
+                const c = r.querySelector && r.querySelector("[contenteditable='true']");
+                if (c && vis(c)) { ce = c; break; }
+              } catch (_) {}
+            }
+          }
+          if (!ce) return { ok: false, error: 'editor body not found' };
+          const lineCount = v.split('\n').length;
+          const nl = (t) => (String(t).match(/\n/g) || []).length;
+          const clear = () => {
+            ce.focus();
+            try {
+              const sel = window.getSelection();
+              const range = document.createRange();
+              range.selectNodeContents(ce);
+              sel.removeAllRanges();
+              sel.addRange(range);
+            } catch (_) {}
+            try { document.execCommand('delete', false, null); } catch (_) {}
+          };
+          clear();
+          // 1) 合成 paste 事件：CodeMirror 6 走自己的 paste 处理，换行最可靠
+          let mode = '';
+          try {
+            const dt = new DataTransfer();
+            dt.setData('text/plain', v);
+            ce.dispatchEvent(new ClipboardEvent('paste', {
+              bubbles: true, cancelable: true, clipboardData: dt
+            }));
+            await sleep(600);
+            if (nl(ce.innerText) >= Math.max(1, lineCount - 2)) mode = 'paste';
+          } catch (_) {}
+          // 2) 逐行输入 + 合成 Enter（paste 被编辑器忽略时）
+          if (!mode) {
+            clear();
+            const lines = v.split('\n');
+            for (let i = 0; i < lines.length; i++) {
+              if (lines[i]) {
+                try { document.execCommand('insertText', false, lines[i]); } catch (_) {}
+              }
+              if (i < lines.length - 1) {
+                const enter = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+                ce.dispatchEvent(new KeyboardEvent('keydown', enter));
+                ce.dispatchEvent(new KeyboardEvent('keypress', enter));
+                ce.dispatchEvent(new KeyboardEvent('keyup', enter));
+                await sleep(25);
+              }
+            }
+            await sleep(400);
+            mode = 'lines(' + nl(ce.innerText) + '/' + (lineCount - 1) + ')';
+          }
+          // 3) 最后兜底：直接写 textContent
+          if (nl(ce.innerText) < Math.max(1, lineCount - 2)) {
+            ce.textContent = v;
+            ce.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: v }));
+            mode = 'textContent';
+          }
+          ce.dispatchEvent(new Event('input', { bubbles: true }));
+          await sleep(800);
+          const vt = await evalVerify();
+          return vt.ok ? { ok: true, detail: mode + ':' + v.length } : vt;
+        }
+        if (a === 'publish_modal') {
+          // CSDN 两段发布：工具栏「发布文章」→ 设置面板里再点红色「发布文章」
+          const clickExact = (root, want) => {
+            const cands = Array.from((root || document).querySelectorAll('button,a,[role="button"],span,div'))
+              .filter((e) => vis(e) && txt(e) === want);
+            if (!cands.length) return false;
+            cands[cands.length - 1].click();
+            return true;
+          };
+          if (!clickExact(document, '发布文章')) return { ok: false, error: '发布文章 not found' };
+          await sleep(2500);
+          const dialogs = Array.from(document.querySelectorAll(
+            '[role="dialog"], .el-dialog, .ant-modal, .modal')).filter(vis);
+          if (!dialogs.length) return { ok: true, detail: 'no modal（可能已直接发布）' };
+          const dlg = dialogs[dialogs.length - 1];
+          if (clickExact(dlg, '发布文章')) {
+            await sleep(1200);
+            return { ok: true, detail: 'modal publish clicked' };
+          }
+          return { ok: false, error: 'modal 发布文章 not found' };
         }
         if (a === 'attach_policy') {
           const name = String(d.select || d.search || '');
@@ -1061,12 +2867,301 @@ async function execViaScripting(step) {
         if (a === 'report') {
           return { ok: true, detail: { url: location.href, title: document.title, step_id: step.step_id || '' } };
         }
+        if (a === 'click_in') {
+          // 在指定容器内按文字点击（多个弹窗叠加时，精确定位某个弹窗里的「确认」）
+          const contSel = String(d.container || '');
+          const want = String(d.text || '');
+          let conts = [];
+          try { conts = all(contSel).filter(vis); } catch (_) {}
+          for (const c of conts) {
+            const cands = Array.from(c.querySelectorAll('button,a,span,div,li'))
+              .filter((e) => vis(e) && txt(e) === want);
+            if (cands.length) {
+              const el = d.last ? cands[cands.length - 1] : cands[0];
+              el.click();
+              return { ok: true, detail: 'clicked [' + want + '] in ' + contSel };
+            }
+          }
+          return { ok: false, error: 'not found: ' + want + ' in ' + contSel };
+        }
+        if (a === 'set_file_input') {
+          // 给隐藏的 <input type=file> 塞 File 并触发 change（不需要原生文件选择器）
+          const sel = String(d.selector || 'input[type=file]');
+          let inputs = [];
+          try { inputs = all(sel); } catch (_) { inputs = []; }
+          if (!inputs.length) return { ok: false, error: 'no file input: ' + sel };
+          const inp = d.last ? inputs[inputs.length - 1] : inputs[0];
+          const fu = String(d.file_url || '');
+          if (!/^https?:\/\//i.test(fu)) return { ok: false, error: 'file_url must be http(s)' };
+          try {
+            const ir = await fetch(fu, { credentials: 'omit' });
+            if (!ir.ok) return { ok: false, error: 'file fetch HTTP ' + ir.status };
+            const blob = await ir.blob();
+            if (blob.size > 10 * 1024 * 1024) return { ok: false, error: 'file too large' };
+            const file = new File([blob], String(d.filename || 'cover.jpg'),
+              { type: String(d.content_type || 'image/jpeg') });
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            inp.files = dt.files;
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
+            return { ok: true, detail: 'set:' + blob.size };
+          } catch (e) {
+            return { ok: false, error: String((e && e.message) || e) };
+          }
+        }
+        if (a === 'drop_file') {
+          // 模拟拖拽文件到 drop 区域（DataTransfer + File，触发编辑器自己的上传逻辑）
+          const sel = String(d.selector || '');
+          let els = [];
+          try { els = all(sel).filter(vis); } catch (_) { els = []; }
+          if (!els.length) return { ok: false, error: 'drop target not found: ' + sel };
+          const fu = String(d.file_url || '');
+          if (!/^https?:\/\//i.test(fu)) return { ok: false, error: 'file_url must be http(s)' };
+          try {
+            const ir = await fetch(fu, { credentials: 'omit' });
+            if (!ir.ok) return { ok: false, error: 'file fetch HTTP ' + ir.status };
+            const blob = await ir.blob();
+            if (blob.size > 10 * 1024 * 1024) return { ok: false, error: 'file too large' };
+            const file = new File([blob], String(d.filename || 'cover.jpg'),
+              { type: String(d.content_type || 'image/jpeg') });
+            const dt = new DataTransfer();
+            dt.items.add(file);
+            const el = els[0];
+            for (const type of ['dragenter', 'dragover', 'drop']) {
+              el.dispatchEvent(new DragEvent(type, {
+                bubbles: true, cancelable: true, dataTransfer: dt
+              }));
+            }
+            return { ok: true, detail: 'dropped:' + blob.size };
+          } catch (e) {
+            return { ok: false, error: String((e && e.message) || e) };
+          }
+        }
+        if (a === 'multipart_upload_async') {
+          // 后台跑上传，结果写 localStorage，避免 8 秒注入超时把结果吞掉
+          const fileUrl = String(d.file_url || '');
+          const postUrl = String(d.url || '');
+          const field = String(d.file_field || 'file');
+          const filename = String(d.filename || 'cover.jpg');
+          const ctype = String(d.content_type || 'image/jpeg');
+          const extra = d.fields || {};
+          const key = String(d.key || 'srvprice_mupload');
+          try { localStorage.removeItem(key); } catch (_) {}
+          (async () => {
+            const save = (obj) => { try { localStorage.setItem(key, JSON.stringify(obj)); } catch (_) {} };
+            if (!/^https?:\/\//i.test(fileUrl) || !/^https?:\/\//i.test(postUrl)) {
+              return save({ error: 'file/url must be http(s)' });
+            }
+            try {
+              const ir = await fetch(fileUrl, { credentials: 'omit' });
+              if (!ir.ok) return save({ error: 'file fetch HTTP ' + ir.status });
+              const blob = await ir.blob();
+              if (blob.size > 10 * 1024 * 1024) return save({ error: 'file too large' });
+              const fd = new FormData();
+              for (const [k, v] of Object.entries(extra)) fd.append(k, String(v));
+              if (d.with_meta) {
+                fd.append('id', 'WU_FILE_0');
+                fd.append('name', filename);
+                fd.append('type', ctype);
+                fd.append('lastModifiedDate', new Date().toString());
+                fd.append('size', String(blob.size));
+              }
+              fd.append(field, blob, filename);
+              const resp = await fetch(postUrl, { method: 'POST', credentials: 'include', body: fd });
+              const t = await resp.text();
+              save({ status: resp.status, size: blob.size, text: t.slice(0, 3000) });
+            } catch (e) {
+              save({ error: String((e && e.message) || e) });
+            }
+          })();
+          return { ok: true, detail: 'started' };
+        }
+        if (a === 'read_local') {
+          let v = null;
+          try { v = localStorage.getItem(String(d.key || '')); } catch (_) {}
+          let parsed = null;
+          try { parsed = v ? JSON.parse(v) : null; } catch (_) { parsed = v; }
+          return { ok: true, detail: parsed };
+        }
+        if (a === 'multipart_upload') {
+          // 页面内 multipart 上传：取本地/远端图片 → Blob → FormData POST（用于公众号封面等）
+          const fileUrl = String(d.file_url || '');
+          const postUrl = String(d.url || '');
+          const field = String(d.file_field || 'file');
+          const filename = String(d.filename || 'cover.jpg');
+          const ctype = String(d.content_type || 'image/jpeg');
+          const extra = d.fields || {};
+          if (!/^https?:\/\//i.test(fileUrl) || !/^https?:\/\//i.test(postUrl)) {
+            return { ok: false, error: 'file/url must be http(s)' };
+          }
+          try {
+            const ir = await fetch(fileUrl, { credentials: 'omit' });
+            if (!ir.ok) return { ok: false, error: 'file fetch HTTP ' + ir.status };
+            const blob = await ir.blob();
+            if (blob.size > 10 * 1024 * 1024) return { ok: false, error: 'file too large' };
+            const fd = new FormData();
+            for (const [k, v] of Object.entries(extra)) fd.append(k, String(v));
+            if (d.with_meta) {
+              fd.append('id', 'WU_FILE_0');
+              fd.append('name', filename);
+              fd.append('type', ctype);
+              fd.append('lastModifiedDate', new Date().toString());
+              fd.append('size', String(blob.size));
+            }
+            fd.append(field, blob, filename);
+            const resp = await fetch(postUrl, { method: 'POST', credentials: 'include', body: fd });
+            const t = await resp.text();
+            return { ok: true, detail: { status: resp.status, size: blob.size, text: t.slice(0, Number(d.limit || 2000)) } };
+          } catch (e) {
+            return { ok: false, error: String((e && e.message) || e) };
+          }
+        }
+        if (a === 'click_selector') {
+          // 按 CSS 选择器点击（校准用；没有文字的无障碍元素如关闭图标）
+          const sel = String(d.selector || '');
+          let els = [];
+          try { els = all(sel).filter(vis); } catch (_) { els = []; }
+          if (!els.length) return { ok: false, error: 'selector not found: ' + sel };
+          const el = d.last ? els[els.length - 1] : els[0];
+          if (d.native) {
+            try {
+              const r = el.getBoundingClientRect();
+              const opts = {
+                bubbles: true, cancelable: true, view: window,
+                clientX: r.left + r.width / 2, clientY: r.top + r.height / 2
+              };
+              el.dispatchEvent(new MouseEvent('mousedown', opts));
+              el.dispatchEvent(new MouseEvent('mouseup', opts));
+              el.dispatchEvent(new MouseEvent('click', opts));
+            } catch (_) { el.click(); }
+          } else {
+            el.click();
+          }
+          return { ok: true, detail: 'clicked ' + sel };
+        }
+        if (a === 'outer_chain') {
+          // 从指定文字元素向上展开祖先 HTML，用于摸清列表行/操作按钮结构
+          let el = findEl({ text: String(d.text || '') });
+          const out = [];
+          for (let i = 0; i < Number(d.levels || 6) && el; i++) {
+            out.push({
+              tag: el.tagName,
+              cls: String(el.className || '').slice(0, 90),
+              html: String(el.outerHTML || '').slice(0, Number(d.limit || 1200))
+            });
+            el = el.parentElement;
+          }
+          return { ok: true, detail: out };
+        }
+        if (a === 'share_modal') {
+          // 火山活动页的分享弹窗由宿主页面事件驱动；只读探测+可显式触发
+          const before = !!window.VOLCFE_SHARE_MODAL_ENABLED;
+          if (d.enable && !before) window.VOLCFE_SHARE_MODAL_ENABLED = true;
+          if (d.dispatch) {
+            try {
+              window.dispatchEvent(new CustomEvent('volcfe-share-modal-open', {
+                detail: d.detail || { activityConfigKey: 'agentplanActivity', activityName: 'agentplan' }
+              }));
+            } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+          }
+          return { ok: true, detail: { enabled_before: before, dispatched: !!d.dispatch } };
+        }
+        if (a === 'page_fetch') {
+          // 页面同源 fetch（带 cookie），用于平台网页端接口的探查/调用。
+          // 默认拒绝跨源，避免把页面 cookie/CSRF 带到任意站点；确有需要时显式 allow_cross_origin。
+          const method = String(d.method || 'GET').toUpperCase();
+          let url = String(d.url || '');
+          try {
+            const target = new URL(url, location.href);
+            if (target.origin !== location.origin && !d.allow_cross_origin) {
+              return { ok: false, error: 'cross-origin blocked: ' + target.origin };
+            }
+            url = target.href;
+          } catch (_) {
+            return { ok: false, error: 'bad url' };
+          }
+          const headers = Object.assign({}, d.headers || {});
+          // 火山 BFF 需要 CSRF 与版本头；有 cookie 就自动带上（不影响其他站点）
+          try {
+            const m = String(document.cookie || '').match(/(?:^|;\s*)csrfToken=([^;]+)/);
+            if (m && !headers['x-csrf-token']) headers['x-csrf-token'] = decodeURIComponent(m[1]);
+            if (!headers['x-use-bff-version']) headers['x-use-bff-version'] = '1';
+            if (!headers['x-requested-with']) headers['x-requested-with'] = 'XMLHttpRequest';
+          } catch (_) {}
+          let body;
+          if (d.json !== undefined) {
+            headers['content-type'] = 'application/json';
+            body = JSON.stringify(d.json);
+          } else if (d.form !== undefined) {
+            headers['content-type'] = 'application/x-www-form-urlencoded';
+            body = new URLSearchParams(d.form).toString();
+          } else if (typeof d.body === 'string') {
+            body = d.body;
+          }
+          try {
+            const r = await fetch(url, { method, credentials: 'include', headers, body });
+            const t = await r.text();
+            return { ok: true, detail: { status: r.status, text: t.slice(0, Number(d.limit || 2000)) } };
+          } catch (e) {
+            return { ok: false, error: String((e && e.message) || e) };
+          }
+        }
+        if (a === 'local_storage') {
+          // 只读：localStorage / sessionStorage 键与值（默认只回长度+前缀，raw=true 才回完整值）
+          const dump = (store) => {
+            const out = [];
+            try {
+              for (let i = 0; i < store.length; i++) {
+                const k = store.key(i);
+                const v = String(store.getItem(k) || '');
+                out.push(d.raw ? { name: k, value: v, len: v.length }
+                  : { name: k, prefix: v.slice(0, 6), len: v.length });
+              }
+            } catch (_) {}
+            return out;
+          };
+          return { ok: true, detail: { url: location.href, local: dump(localStorage), session: dump(sessionStorage) } };
+        }
+        if (a === 'page_diag') {
+          // 页面自证：是否登录、document.cookie 里有哪些名字、localStorage 键名（只回名字，不回值）
+          const body = (document.body && document.body.innerText) || '';
+          const keys = [];
+          try { for (let i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i)); } catch (_) {}
+          return { ok: true, detail: {
+            url: location.href,
+            has_login_word: /登录|扫码登录|立即登录/.test(body),
+            has_logged_in_ui: /我的博客|创作中心|写文章|个人中心|退出/.test(body),
+            doc_cookie_names: String(document.cookie || '').split(';').map((s) => s.split('=')[0].trim()).filter(Boolean),
+            local_storage_keys: keys.slice(0, 60)
+          } };
+        }
+        if (a === 'perf_urls') {
+          // 只读诊断：列出页面已加载的资源/接口 URL（找平台内部 API 用）
+          const cap = Math.min(1000, Math.max(100, Number(d.max_len || 300) || 300));
+          const redact = (u) => String(u || '').replace(/([?&](?:token|access_token|api_key|apikey|key|secret|signature|sig)=)[^&\s]+/gi, '$1[redacted]');
+          const rows = [];
+          try {
+            for (const e of performance.getEntriesByType('resource')) {
+              rows.push({ name: redact(String(e.name || '').slice(0, cap)), type: e.initiatorType || '' });
+            }
+          } catch (_) {}
+          const kw = String(d.keyword || '');
+          const out = kw ? rows.filter((r) => new RegExp(kw, 'i').test(r.name)) : rows;
+          return { ok: true, detail: out.slice(-Number(d.max || 300)) };
+        }
         if (a === 'prompt' || a === 'ack_status') {
           // 页面内人工门：右下角卡片 + 「我完成了」按钮；ack 写 localStorage 供 CLI 轮询
           const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
           }[c]));
           const id = String(d.id || 'gate');
+          // 人工门结束后收起卡片（自动检测到登录完成时也会走到这里）
+          if (d.dismiss) {
+            const h = document.getElementById('srvprice-gate-host');
+            if (h) { try { h.remove(); } catch (_) {} }
+            return { ok: true, detail: 'dismissed' };
+          }
           const key = 'srvprice_ack_' + id;
           if (a === 'ack_status') {
             const v = Number(localStorage.getItem(key) || 0);
@@ -1106,7 +3201,10 @@ async function execViaScripting(step) {
         }
         if (a === 'outer_html') {
           let el = findEl({ text: String(d.text || ''), cls: d.cls || '' });
+          if (el && d.container_sel && el.closest) el = el.closest(String(d.container_sel)) || el;
           if (el && d.container && el.closest) el = el.closest('div.item,label,li') || el;
+          // 2026-12-03：up=N 逐级上溯到卡片容器（模型卡片常无稳定 class）
+          for (let i = 0; el && i < Number(d.up || 0); i++) el = el.parentElement;
           if (!el) return { ok: false, error: 'element not found' };
           return { ok: true, detail: String(el.outerHTML || '').slice(0, Number(d.limit || 1500)) };
         }
@@ -1196,16 +3294,49 @@ async function execViaScripting(step) {
           return { ok: true, detail: out };
         }
         if (a === 'links') {
+          // 排障用：返回页面链接（绝对 href + 文案，可用 d.q 过滤），不读输入框、不发请求。
           const kw = String(d.q || '').toLowerCase();
           const out = [];
           for (const el of all('a')) {
-            const href = String(el.getAttribute('href') || '');
+            let href = '';
+            try { href = el.href || String(el.getAttribute('href') || ''); } catch (_) {
+              href = String(el.getAttribute('href') || '');
+            }
+            if (!href) continue;
             const t = txt(el).replace(/\s+/g, ' ').slice(0, 40);
             if (kw && !(href.toLowerCase().includes(kw) || t.toLowerCase().includes(kw))) continue;
             out.push({ href, text: t });
-            if (out.length >= 80) break;
+            if (out.length >= 300) break;
           }
           return { ok: true, detail: out };
+        }
+        if (a === 'probe_inputs') {
+          let re = null; try { re = new RegExp(String(d.regex || '')); } catch (_) { re = null; }
+          const arr = Array.from(document.querySelectorAll('input,textarea')).map((el) => {
+            let label = '';
+            try {
+              if (el.labels && el.labels[0]) label = String(el.labels[0].innerText || '').trim().slice(0, 40);
+              else if (el.closest && el.closest('label')) label = String(el.closest('label').innerText || '').trim().slice(0, 40);
+            } catch (_) {}
+            return {
+              id: el.id || '', type: el.type || '', len: String(el.value || '').length,
+              hit: re ? re.test(String(el.value || '')) : false,
+              checked: !!el.checked, disabled: !!el.disabled, label,
+            };
+          });
+          return { ok: true, detail: arr.slice(0, 40) };
+        }
+        if (a === 'read_input_regex') {
+          // 从输入框/文本域的值里按正则取一次性密钥；只回给本地桥写 vault，不进日志
+          let re = null;
+          try { re = new RegExp(String(d.regex || '')); } catch (_) { re = null; }
+          if (!re) return { ok: false, error: 'bad regex' };
+          const ins = Array.from(document.querySelectorAll('input,textarea'));
+          for (const el of ins) {
+            const m = String(el.value || '').match(re);
+            if (m) return { ok: true, detail: { token: m[0] } };
+          }
+          return { ok: false, error: 'pattern not found in inputs' };
         }
         if (a === 'check_by_label') {
           const anchor = findEl({ text: String(d.label || '') });
@@ -1485,7 +3616,8 @@ async function probeActiveTab() {
           }
         }
         const body = document.body ? (document.body.innerText || '') : '';
-        const sample = (body + ' ' + shadowText).replace(/\s+/g, ' ').slice(0, 3000);
+        // 采集要在一整页文章里按标题定位，3000 字只够前一两行；放宽到 20000。
+        const sample = (body + ' ' + shadowText).replace(/\s+/g, ' ').slice(0, 20000);
         const iframes = Array.from(document.querySelectorAll('iframe'))
           .map((f) => f.src).filter(Boolean).slice(0, 20);
         const inputs = [];
@@ -1500,7 +3632,8 @@ async function probeActiveTab() {
             aria: el.getAttribute('aria-label') || '',
             name: el.getAttribute('name') || '',
             id: el.id || '',
-            label: el.labels && el.labels.length ? el.labels[0].innerText : ''
+            label: el.labels && el.labels.length ? el.labels[0].innerText : '',
+            len: String(el.value || '').length
           });
           if (inputs.length >= 80) break;
         }
@@ -1517,6 +3650,35 @@ async function probeActiveTab() {
           });
           if (interesting.length >= 30) break;
         }
+        // 图片探针：区分“已加载 / 破图 / data URI / blob / 远程”
+        const images = [];
+        for (const el of nodes) {
+          if (el.tagName !== 'IMG') continue;
+          if (!vis(el)) continue;
+          const src = String(el.currentSrc || el.src || '');
+          images.push({
+            kind: /^data:image\//i.test(src) ? 'data'
+              : /^blob:/i.test(src) ? 'blob'
+              : /^https?:/i.test(src) ? 'remote' : 'other',
+            src: src.slice(0, 140),
+            w: el.naturalWidth || 0,
+            h: el.naturalHeight || 0,
+            ok: !!el.complete && el.naturalWidth > 0,
+            cls: String(el.className || '').slice(0, 80),
+          });
+          if (images.length >= 40) break;
+        }
+        // 背景图（封面常是 CSS background）
+        const bgImages = [];
+        for (const el of nodes) {
+          if (bgImages.length >= 20) break;
+          if (!vis(el)) continue;
+          try {
+            const bg = window.getComputedStyle(el).backgroundImage || '';
+            const m = /url\(["']?([^"')]+)["']?\)/.exec(bg);
+            if (m) bgImages.push({ src: m[1].slice(0, 140), cls: String(el.className || '').slice(0, 80) });
+          } catch (_) {}
+        }
         return {
           url: location.href,
           title: document.title,
@@ -1525,6 +3687,8 @@ async function probeActiveTab() {
           iframes,
           interesting,
           inputs,
+          images,
+          bg_images: bgImages,
           has_new_user: sample.includes('新建用户') || sample.includes('创建用户'),
           node_count: nodes.length
         };
@@ -1574,6 +3738,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
     }
     sendResponse({ ok: true });
+    return true;
+  }
+  if (msg.type === 'srvprice:vault-secret') {
+    (async () => {
+      try {
+        const { token, port } = await getConn();
+        const j = await fetch(`http://127.0.0.1:${port}/vault-secret`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-srvprice-token': token },
+          body: JSON.stringify({ value: msg.value, url: msg.url })
+        }).then((r) => r.json());
+        sendResponse(j);
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
+    })();
     return true;
   }
   if (msg.type === 'srvprice:autopair') {

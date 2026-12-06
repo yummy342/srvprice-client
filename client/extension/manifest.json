@@ -1,20 +1,35 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "116",
   "name": "srvprice client bridge",
-  "version": "0.1.24",
-  "description": "srvprice 客户端浏览器桥（第一期骨架）：把页面状态回传给本地客户端，并按 steps 执行浏览器动作；密钥/验证码字段永不回传。",
+  "version": "0.1.82",
+  "description": "srvprice 客户端浏览器桥：把页面状态回传给本地客户端，并按 steps 执行浏览器动作；内置 CSDN 多平台同步助手（MCP 草稿同步），一个扩展即可。",
   "permissions": [
     "storage",
+    "unlimitedStorage",
     "tabs",
     "activeTab",
     "scripting",
     "alarms",
-    "tts"
+    "tts",
+    "cookies",
+    "clipboardRead",
+    "offscreen",
+    "declarativeNetRequest",
+    "declarativeNetRequestWithHostAccess",
+    "downloads"
   ],
-  "optional_permissions": ["debugger"],
+  "optional_permissions": [
+    "debugger"
+  ],
   "host_permissions": [
     "http://127.0.0.1/*",
     "http://localhost/*",
+    "https://alli.website/*",
+    "https://*.alli.website/*",
+    "https://freemodel.online/*",
+    "https://tokenexchage.com/*",
+    "https://*.tokenexchage.com/*",
     "https://*.aliyun.com/*",
     "https://*.alibabacloud.com/*",
     "https://*.volcengine.com/*",
@@ -31,7 +46,32 @@
     "https://*.hetzner.com/*",
     "https://*.hetzner.cloud/*",
     "https://*.linode.com/*",
-    "https://*.akamai.com/*"
+    "https://*.akamai.com/*",
+    "https://www.npmjs.com/*",
+    "https://registry.npmjs.org/*",
+    "https://github.com/*",
+    "https://api.github.com/*",
+    "https://*.csdn.net/*",
+    "https://*.zhihu.com/*",
+    "https://*.toutiao.com/*",
+    "https://mp.toutiao.com/*",
+    "https://baijiahao.baidu.com/*",
+    "https://mp.weixin.qq.com/*",
+    "https://*.cnblogs.com/*",
+    "https://*.weibo.com/*",
+    "https://*.weibo.cn/*",
+    "https://*.sohu.com/*",
+    "https://juejin.cn/*",
+    "https://*.juejin.cn/*",
+    "https://*.xiaohongshu.com/*",
+    "https://*.douyin.com/*",
+    "https://*.bilibili.com/*",
+    "https://*.163.com/*",
+    "https://*.51cto.com/*",
+    "https://*.jianshu.com/*",
+    "https://*.segmentfault.com/*",
+    "https://*.oschina.net/*",
+    "<all_urls>"
   ],
   "background": {
     "service_worker": "background.js"
@@ -39,6 +79,10 @@
   "action": {
     "default_title": "srvprice client",
     "default_popup": "popup.html"
+  },
+  "options_ui": {
+    "page": "platforms.html",
+    "open_in_tab": true
   },
   "content_scripts": [
     {
@@ -70,13 +114,132 @@
         "https://*.hetzner.com/*",
         "https://*.hetzner.cloud/*",
         "https://*.linode.com/*",
-        "https://*.akamai.com/*"
+        "https://*.akamai.com/*",
+        "https://*.bigmodel.cn/*",
+        "https://*.z.ai/*",
+        "https://*.deepseek.com/*",
+        "https://*.minimax.cn/*",
+        "https://*.minimax.io/*",
+        "https://*.moonshot.cn/*",
+        "https://*.moonshot.ai/*",
+        "https://*.kimi.ai/*",
+        "https://*.kimi.com/*",
+        "https://*.stepfun.com/*",
+        "https://aistudio.google.com/*",
+        "https://ai.google.dev/*",
+        "https://*.groq.com/*",
+        "https://*.openrouter.ai/*",
+        "https://*.mistral.ai/*",
+        "https://*.tencentmaas.com/*",
+        "https://*.baichuan-ai.com/*",
+        "https://*.qiniu.com/*",
+        "https://*.qnaigc.com/*",
+        "https://*.poixe.com/*",
+        "https://*.novita.ai/*",
+        "https://*.siliconflow.cn/*",
+        "https://*.siliconflow.com/*",
+        "https://*.aihubmix.com/*",
+        "https://*.dmxapi.cn/*"
       ],
       "js": [
-        "content.js"
+        "content.js",
+        "keyguard.js"
       ],
       "run_at": "document_idle",
       "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*.aliyun.com/*",
+        "https://*.alibabacloud.com/*",
+        "https://*.volcengine.com/*",
+        "https://console.cloud.tencent.com/*",
+        "https://console.bce.baidu.com/*",
+        "https://*.ucloud.cn/*",
+        "https://*.jdcloud.com/*",
+        "https://*.ctyun.cn/*",
+        "https://*.west.cn/*",
+        "https://aws.amazon.com/*",
+        "https://*.aws.amazon.com/*",
+        "https://*.digitalocean.com/*",
+        "https://*.vultr.com/*",
+        "https://*.hetzner.com/*",
+        "https://*.hetzner.cloud/*",
+        "https://*.linode.com/*",
+        "https://*.akamai.com/*",
+        "https://*.bigmodel.cn/*",
+        "https://*.z.ai/*",
+        "https://*.deepseek.com/*",
+        "https://*.minimax.cn/*",
+        "https://*.minimax.io/*",
+        "https://*.moonshot.cn/*",
+        "https://*.moonshot.ai/*",
+        "https://*.kimi.ai/*",
+        "https://*.kimi.com/*",
+        "https://*.stepfun.com/*",
+        "https://aistudio.google.com/*",
+        "https://ai.google.dev/*",
+        "https://*.groq.com/*",
+        "https://*.openrouter.ai/*",
+        "https://*.mistral.ai/*",
+        "https://*.tencentmaas.com/*",
+        "https://*.baichuan-ai.com/*",
+        "https://*.qiniu.com/*",
+        "https://*.qnaigc.com/*",
+        "https://*.poixe.com/*",
+        "https://*.novita.ai/*",
+        "https://*.siliconflow.cn/*",
+        "https://*.siliconflow.com/*",
+        "https://*.aihubmix.com/*",
+        "https://*.dmxapi.cn/*"
+      ],
+      "js": [
+        "clipboard-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "http://*.csdn.net/*",
+        "https://*.csdn.net/*"
+      ],
+      "js": [
+        "dist/content/web-api.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "dist/contentScripts/index.global.js"
+      ],
+      "run_at": "document_end"
     }
-  ]
+  ],
+  "externally_connectable": {
+    "matches": [
+      "*://*.csdn.net/*",
+      "*://csdn.net/*"
+    ]
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "dist/contentScripts/style.css",
+        "assets/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
 }

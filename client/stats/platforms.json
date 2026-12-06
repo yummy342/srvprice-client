@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-04",
+  "notes": "节点侧发布数据采集：enabled 的平台会打开创作后台，按标题定位片段后抽取审核/阅读/违规。选择器/文案变化时只改这里，不改代码。enabled=false 的平台保持 unknown。",
+  "platforms": {
+    "sohu": {
+      "enabled": true,
+      "url": "https://mp.sohu.com/mpfe/v4/contentManagement/first/page",
+      "note": "搜狐号后台「我的内容」；行内带 已发布/审核中/未通过/草稿 标签（v3 URL 会跳到这里）",
+      "audit": [
+        {
+          "re": "审核不通过|未通过",
+          "status": "rejected"
+        },
+        {
+          "re": "审核中",
+          "status": "under_review"
+        },
+        {
+          "re": "已发布",
+          "status": "passed"
+        }
+      ],
+      "view_re": "阅读[^0-9]{0,8}([0-9]+)",
+      "audit_chars": 150
+    },
+    "baijiahao": {
+      "enabled": true,
+      "url": "https://baijiahao.baidu.com/builder/rc/home",
+      "audit": [
+        {
+          "re": "未通过|审核未通过|不予推荐",
+          "status": "rejected"
+        },
+        {
+          "re": "审核中",
+          "status": "under_review"
+        },
+        {
+          "re": "已发布",
+          "status": "passed"
+        }
+      ],
+      "view_re": "阅读量?\\s*([0-9]+)",
+      "violation_re": "(?:未通过|不予推荐)[:：]?\\s*([^\\n]{0,80})",
+      "audit_chars": 150
+    },
+    "toutiao": {
+      "enabled": true,
+      "url": "https://mp.toutiao.com/profile_v4/index",
+      "audit": [
+        {
+          "re": "未通过|审核未通过|不予推荐",
+          "status": "rejected"
+        },
+        {
+          "re": "审核中",
+          "status": "under_review"
+        },
+        {
+          "re": "发布了文章|已发布",
+          "status": "passed"
+        }
+      ],
+      "view_re": "([0-9]+)\\s*阅读量",
+      "violation_re": "(?:未通过|违规|不予推荐)[:：]?\\s*([^\\n]{0,80})",
+      "audit_chars": 150
+    },
+    "zhihu": {
+      "enabled": true,
+      "url": "https://www.zhihu.com/creator/manage/creation/all",
+      "scroll_rounds": 5,
+      "scroll_y": 1200,
+      "audit": [
+        {
+          "re": "未通过|驳回",
+          "status": "rejected"
+        },
+        {
+          "re": "审核中",
+          "status": "under_review"
+        },
+        {
+          "re": "发布于",
+          "status": "passed"
+        }
+      ],
+      "view_re": "([0-9]+)\\s*阅读",
+      "violation_re": "(?:未通过|驳回)[:：]?\\s*([^\\n]{0,80})",
+      "row_end_re": "编辑"
+    },
+    "weibo": {
+      "enabled": true,
+      "url": "https://card.weibo.com/article/v5/editor",
+      "clicks": [
+        "发布历史"
+      ],
+      "note": "头条文章 → 发布历史；列表只有标题/时间，没有阅读数（阅读数需另找创作中心）；台账暂无微博记录",
+      "audit_default": "passed"
+    },
+    "wechat_draft": {
+      "enabled": true,
+      "url": "https://mp.weixin.qq.com/",
+      "clicks": [
+        "全部发表记录"
+      ],
+      "click_delay": 8000,
+      "note": "后台首页点「全部发表记录」（2026-12 版首页没有独立的「发表记录」，精确匹配会点空）；每篇已发表文章的六个数字依次是 阅读/赞/分享/在看/留言/其他",
+      "audit_default": "passed",
+      "view_re": "([0-9]+)\\s+[0-9]+\\s+[0-9]+\\s+[0-9]+\\s+[0-9]+\\s+[0-9]+",
+      "audit_chars": 150
+    },
+    "csdn": {
+      "enabled": true,
+      "url": "https://mp.csdn.net/mp_blog/manage/article",
+      "url_from_record": true,
+      "note": "当前浏览器账号创作中心是 0 篇；已发布文章走台账 URL 直接开文章页取「N 阅读」",
+      "audit_default": "passed",
+      "view_re": "([0-9]+)\\s*阅读"
+    },
+    "cnblogs": {
+      "enabled": false,
+      "url": "https://i.cnblogs.com/posts",
+      "note": "浏览器未登录（i.cnblogs.com 跳 account.cnblogs.com/signin）；登录后文章列表有阅读/评论，待校准",
+      "audit_default": "passed"
+    },
+    "hashnode": {
+      "enabled": false,
+      "url": "https://hashnode.com/",
+      "note": "官方 GraphQL API 2026-05-13 起改为 Pro 付费，免费 token 已失效；台账也无记录，等有文章后用浏览器看板校准"
+    },
+    "smzdm": {
+      "enabled": true,
+      "url": "https://www.smzdm.com/user/?tab=article",
+      "note": "已登录（值友9807537718）：我的 → 文章 tab。当前账号原创 0 篇（发布适配器只存草稿）；等有已发布文章后再校准阅读/收藏列",
+      "audit_default": "passed",
+      "audit_chars": 150
+    },
+    "51cto": {
+      "enabled": true,
+      "url": "https://blog.51cto.com/creative-center/manager",
+      "note": "创作中心 → 文章管理；默认只渲染待审核，未通过/公开要点筛选 tab；行内有 待审核/审核未通过/公开 标签",
+      "tabs": [
+        "未通过",
+        "公开"
+      ],
+      "audit": [
+        {
+          "re": "未通过",
+          "status": "rejected"
+        },
+        {
+          "re": "待审核|审核中",
+          "status": "under_review"
+        },
+        {
+          "re": "公开|已发布",
+          "status": "passed"
+        }
+      ],
+      "view_re": "阅读([0-9]+)",
+      "violation_re": "未通过[:：\\s]*([^\\s：:]{1,30})",
+      "audit_chars": 150
+    },
+    "jianshu": {
+      "enabled": true,
+      "url": "https://www.jianshu.com/u/2ff94f2c539f",
+      "note": "个人主页文章列表（/writer 只有草稿）；行尾「阅读 点赞 评论 11.25」",
+      "audit_default": "passed",
+      "view_re": "([0-9]+)\\s+[0-9]+\\s+[0-9]+\\s+[0-9]{1,2}\\.[0-9]{1,2}",
+      "audit_chars": 150
+    },
+    "juejin": {
+      "enabled": true,
+      "url": "https://juejin.cn/creator/content/article/essays?status=all",
+      "note": "/articles 只出外壳；已发布列表在 /essays?status=all（点「文章」tab 后的真实路由）",
+      "audit": [
+        {
+          "re": "未通过|驳回",
+          "status": "rejected"
+        },
+        {
+          "re": "审核中",
+          "status": "under_review"
+        }
+      ],
+      "audit_default": "passed",
+      "view_re": "([0-9]+)\\s*阅读",
+      "violation_re": "(?:未通过|驳回)[:：]?\\s*([^\\n]{0,80})",
+      "audit_chars": 150
+    },
+    "segmentfault": {
+      "enabled": true,
+      "url": "https://segmentfault.com/u/kuanrongdemifan/articles",
+      "note": "个人主页文章 tab（/user/articles 是 404）；行尾是「月 日 阅读数」",
+      "audit": [
+        {
+          "re": "未通过|驳回",
+          "status": "rejected"
+        },
+        {
+          "re": "审核中",
+          "status": "under_review"
+        }
+      ],
+      "audit_default": "passed",
+      "view_re": "月\\s*[0-9]{1,2}\\s*日\\s+([0-9]+)",
+      "violation_re": "(?:未通过|驳回)[:：]?\\s*([^\\n]{0,80})",
+      "audit_chars": 150
+    },
+    "oschina": {
+      "enabled": true,
+      "url": "https://my.oschina.net/u/9769694/blog",
+      "note": "老版个人空间博客列表（新站首页 → 切换老版本 → 个人主页）。当前账号 0 篇博文，等以后发文再校准阅读数格式",
+      "audit_default": "passed",
+      "audit_chars": 150
+    },
+    "aliyun": {
+      "enabled": true,
+      "url": "https://developer.aliyun.com/my#/article",
+      "url_from_record": true,
+      "note": "当前登录号 nick6613010491 的「我的文章」是空的；已发布文章在台账里带 url，逐篇打开文章页取数（日期后即阅读数）",
+      "audit_default": "passed",
+      "view_re": "\\d{4}-\\d{2}-\\d{2}\\s+([0-9]+)"
+    },
+    "tencentcloud": {
+      "enabled": true,
+      "url": "https://cloud.tencent.com/developer/user/12924869/articles",
+      "note": "个人主页 → 文章 tab；列表即已发布，无审核标签，页面上没有阅读数",
+      "audit_default": "passed",
+      "audit_chars": 150
+    },
+    "xiaohongshu": {
+      "enabled": true,
+      "url": "https://creator.xiaohongshu.com/new/note-manager",
+      "clicks": [],
+      "note": "直达笔记管理页（原发布页侧边栏文案不稳定，改为直达 /new/note-manager）",
+      "audit": [
+        {
+          "re": "未通过",
+          "status": "rejected"
+        },
+        {
+          "re": "审核中",
+          "status": "under_review"
+        }
+      ],
+      "audit_default": "passed",
+      "view_re": "\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s+([0-9]+)",
+      "violation_re": "未通过[:：]?\\s*([^\\n]{0,80})",
+      "audit_chars": 150
+    },
+    "devto": {
+      "enabled": true,
+      "api": "devto",
+      "url": "https://dev.to/api/articles/me",
+      "note": "官方 API /api/articles/me（api-key 头），含 page_views_count；凭据走 vault DEVTO_API_KEY"
+    },
+    "freemodel_blog": {
+      "enabled": true,
+      "api": "freemodel_blog",
+      "url": "https://freemodel.online/blog/",
+      "origin_host": "118.194.233.113",
+      "note": "静态博客没有阅读统计；直连源站校验页面 200 且标题对得上，记 passed"
+    },
+    "bilibili": {
+      "enabled": true,
+      "url": "https://member.bilibili.com/platform/upload-manager/article",
+      "clicks": [
+        "图文管理"
+      ],
+      "click_delay": 12000,
+      "note": "默认落在视频管理，点「图文管理」切换；页面重，5s 点击延迟会扑空，12s 实测稳定。列表含正文摘要，驳回原因不单独展示，故不抓 violation_re（否则会把正文误当原因）",
+      "row_end_re": "编辑",
+      "audit": [
+        {
+          "re": "未通过|不予推荐",
+          "status": "rejected"
+        },
+        {
+          "re": "审核中|进行中",
+          "status": "under_review"
+        }
+      ],
+      "audit_default": "passed",
+      "view_re": "\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s+([0-9]+)"
+    }
+  }
+}

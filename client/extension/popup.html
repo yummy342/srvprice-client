@@ -9,11 +9,34 @@
   .wait { color: #8a6d00; }
   button { padding: 6px 12px; cursor: pointer; margin-right: 6px; }
   p.hint { color: #888; margin: 10px 0 0; }
+  .cap { margin-top: 12px; padding-top: 10px; border-top: 1px solid #eee; }
+  .cap-title { font-weight: 600; margin-bottom: 6px; }
 </style>
 <div id="status">检查中…</div>
 <button id="pair">一键配对</button>
 <button id="check">重新检查</button>
 <button id="perm" style="display:none">启用高级操作</button>
+<div class="cap">
+  <div class="cap-title">平台与 CLI</div>
+  <button id="platforms">打开平台一览</button>
+  <p class="hint">有官方 CLI 的平台优先用 CLI；扩展只做领取与网页控制台。页面只展示/复制命令，不执行。</p>
+</div>
+<div class="cap">
+  <div class="cap-title">模型 Key（剪贴板）</div>
+  <button id="clip">从剪贴板存入 vault</button>
+  <p class="hint" id="clipHint">在厂商控制台点「复制」key 后，停在该页面再点这里；只在你点击时读一次剪贴板，不会自动读取。</p>
+</div>
+<div class="cap">
+  <div class="cap-title">CSDN 多平台同步</div>
+  <div id="csdnStatus" class="hint">检查中…</div>
+  <button id="csdn">打开 CSDN 设置与登录状态</button>
+  <p class="hint">已内置 CSDN 同步助手。在打开的页面里进入「MCP 连接」，填入与客户端 vault 的 <code>CSDN_PUBLISH_MCP_TOKEN</code> 相同的 Token 并启用即可；不再需要单独安装 CSDN 扩展。</p>
+</div>
+<div class="cap">
+  <div class="cap-title">软件发布</div>
+  <button id="release">打开发布设置</button>
+  <p class="hint">GitHub 授权、企业微信/飞书机器人凭据都从这里配置；凭据只写入本机 vault。</p>
+</div>
 <p class="hint">客户端运行 <code>start --pair</code> 后点「一键配对」即可，不用复制 token。扩展也会在检测到本地桥时自动配对。</p>
 <p class="hint" id="installHint" style="display:none">还没装客户端？<a href="https://www.srvprice.com/download/" target="_blank" rel="noopener">下载客户端</a>，解压后按包内 README 运行 <code>npm install</code> 和 <code>node bin/srvprice-client.js start --pair</code>。</p>
 <p class="hint" id="ver"></p>

@@ -1,0 +1,1470 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-04",
+  "note": "§3.4 五项 bridge 沉淀字段：key 位置 / 免费额度入口 / Token Plan·套餐 / 邀请机制 / 价格口径。价格只存官方页链接与高/中/低定性，不内置价格表；二转数据仅用报告附录 A 的定性结论。",
+  "fields": [
+    "key",
+    "free",
+    "plans",
+    "invite",
+    "pricing"
+  ],
+  "platforms": [
+    {
+      "id": "ali",
+      "label": "阿里云百炼",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://bailian.console.aliyun.com/",
+        "steps": "控制台 → 左侧导航「密钥管理」页 → 右上角「创建 API-Key」（选归属账号与业务空间，安全校验后生成；只显示一次，当场保存进 vault）",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://bailian.console.aliyun.com/cn-beijing/costing-balance/free-quota",
+        "steps": "控制台「免费额度」页；新用户额度自动发放，无领取按钮；记录有额度模型数/到期时间。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "控制台首页「新手资源」横幅领取 → 「资源包／免费额度」页查各模型剩余额度与到期日；qwen4-max 免费额度 100 万 tokens／90 天（仅华北2北京）；Token Plan 订阅步骤以控制台显示为准",
+        "source": "model-vendors"
+      },
+      "invite": {
+        "status": "has",
+        "form": "阿里云大使",
+        "rewards": "现金返利",
+        "validity": "长期（以官网为准）",
+        "cashout": null
+      },
+      "pricing": {
+        "url": "https://help.aliyun.com/zh/model-studio/model-pricing",
+        "tier": null,
+        "source": "model-vendors"
+      },
+      "cli": {
+        "status": "official",
+        "command": "aliyun",
+        "install": null,
+        "verify": "aliyun version",
+        "notes": "阿里云通用 CLI；百炼另可用 bl/bailian-cli",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "huoshan",
+      "label": "火山方舟",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://ark.volcengine.com/region:cn-beijing/apikey",
+        "steps": "方舟控制台 → API Key 管理页（创建前先选 key 类型：按量／Coding Plan，类型决定地址）",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://console.volcengine.com/ark/region:ark+cn-beijing/openManagement",
+        "steps": "新用户免费推理额度自动发放，控制台「开通管理」查看/开启；协作奖励计划在开通管理或模型广场「立即参与」，需实名并关闭安心体验。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "注册实名 → 开通管理页看免费推理额度；安心体验开关（仅从未开通模型服务的账号，关了不能重开）；协作奖励当前只剩 Seed-Evolving；Agent Plan 邀约至 2026-12-31，Coding Plan 邀约窗口 2026-11-19 已结束",
+        "source": "model-vendors"
+      },
+      "invite": {
+        "status": "has",
+        "form": "邀约活动",
+        "rewards": "Agent/Coding Plan 邀约",
+        "validity": "Agent 邀约至 2026-12-31；Coding 邀约已结束",
+        "cashout": null
+      },
+      "pricing": {
+        "url": "https://www.volcengine.com/pricing?product=ark",
+        "tier": "mid",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "arkcli",
+        "install": {
+          "manager": "npm",
+          "name": "@volcengine/ark-cli"
+        },
+        "verify": "arkcli --version",
+        "notes": "",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "kimi",
+      "label": "Kimi",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://platform.kimi.com/console/api-keys",
+        "steps": "国际站 platform.kimi.ai → API Keys 页；国内站 platform.kimi.com → console/api-keys（建 key 前先充值解锁）",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "none"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "无 API 免费档；先充值解锁（国际满 1 美元／国内满 10 元）再建 key；会员与 API 是两套账，会员额度不能用于 API",
+        "source": "model-vendors"
+      },
+      "invite": {
+        "status": "has",
+        "form": "会员额度（v0.3 确认）",
+        "rewards": "会员额度",
+        "validity": null,
+        "cashout": null
+      },
+      "pricing": {
+        "url": "https://platform.kimi.com/docs/pricing/chat",
+        "tier": "mid-high",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "kimi",
+        "install": {
+          "manager": "npm",
+          "name": "@moonshot-ai/kimi-code"
+        },
+        "verify": "kimi --version",
+        "notes": "npm 包要求 Node >=22.19；安装器在 Node<22.19 时会把 shim 自动指向 npx node@22",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "zhipu",
+      "label": "智谱 BigModel",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://bigmodel.cn/apikey/platform",
+        "steps": "登录 bigmodel.cn 控制台 → 「API Key 管理」页新建（key 只显示一次，当场保存；创建时渠道类型选「智谱专用」，选通用类型易调用失败）",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://bigmodel.cn/console/overview",
+        "steps": "新用户 2000 万 Tokens 通常注册/实名后自动发放，无独立领取按钮；控制台「财务→资源包」查看额度与到期。邀请好友活动在特惠区，另见 GLM Coding Plan。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "免费模型直接调（上一档，非旗舰）；新人 2000 万体验包金额与有效期以控制台体验包页为准（待核实）；GLM Coding Plan 为纯订阅无免费档，glm-5.4 只走 Coding Plan 通道，订阅后在「个人 Coding Plan ＞ 套餐总览」建专用 key",
+        "source": "model-vendors"
+      },
+      "invite": {
+        "status": "has",
+        "form": "拼好模",
+        "rewards": "10% 基础 + 满 30 人额外 10%",
+        "validity": null,
+        "cashout": null
+      },
+      "pricing": {
+        "url": "https://docs.bigmodel.cn/cn/guide/start/pricing",
+        "tier": null,
+        "source": "model-vendors"
+      },
+      "cli": {
+        "status": "official",
+        "command": "chelper",
+        "install": {
+          "manager": "npm",
+          "name": "@z_ai/coding-helper"
+        },
+        "verify": "chelper --version",
+        "notes": "Coding Tool Helper；ZCode 为官方终端 Agent（源码构建，较重）",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://platform.deepseek.com/api_keys",
+        "steps": "platform.deepseek.com → 先「Top up」充值 → 「API keys」页创建新密钥（只显示一次，立刻复制）",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "none"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "无免费额度、无订阅套餐；先 Top up 充值，再建 key；官方页面有「赠送余额」但金额／有效期／资格未公布，不向用户承诺任何赠金数字",
+        "source": "model-vendors"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://api-docs.deepseek.com/quick_start/pricing",
+        "tier": "low",
+        "source": "public"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "仅官方 SDK/API，无 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "minimax",
+      "label": "MiniMax",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://platform.minimax.cn/console/keys",
+        "steps": "按量 Key 在「账户管理 ＞ 接口密钥」；订阅 Key 在「订阅管理 ＞ M Plan」；只显示一次，国内/国际控制台 key 不互通",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "none"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "文本 API 无免费额度；走按量充值或订阅 M Plan（订阅入口 minimax.cn/m-plan；Token Plan 已于 2026-10 停止新购，升级 M Plan 单向）",
+        "source": "model-vendors"
+      },
+      "invite": {
+        "status": "has",
+        "form": "Token Plan 好友邀请",
+        "rewards": "活动规则存在但已过有效期（需重核）",
+        "validity": "2026-07-31 已过",
+        "cashout": null
+      },
+      "pricing": {
+        "url": "https://www.minimaxi.com/price",
+        "tier": "mid-high",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "mmx",
+        "install": {
+          "manager": "npm",
+          "name": "mmx-cli"
+        },
+        "verify": "mmx --version",
+        "notes": "多模态/搜索 CLI；另有 mcode 编程 Agent",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "stepfun",
+      "label": "阶跃星辰",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://platform.stepfun.com/interface-key",
+        "steps": "控制台创建 API Key（官方只写「在控制台创建一个新的 API Key」，菜单路径为第三方口径，待实测补全；key 只显示一次、最多 10 个）",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "none",
+        "mode": "unsupported",
+        "claim_url": "https://platform.stepfun.com/",
+        "steps": "15 天体验为邀请制，无自助领取页。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "Step Plan 订阅在控制台开通；按量与 Step Plan 是两条计费路线、地址不同；官方试用规则页截止日 2026-07-31 已过、是否延期未证实，以控制台显示为准",
+        "source": "model-vendors"
+      },
+      "invite": {
+        "status": "has",
+        "form": "邀 1 人得 15 天",
+        "rewards": "体验时长",
+        "validity": "上限 90 天",
+        "cashout": null
+      },
+      "pricing": {
+        "url": "https://platform.stepfun.com/docs/zh/pricing/details",
+        "tier": "mid",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "stepfun",
+        "install": {
+          "manager": "npm",
+          "name": "@stepfun-ai/cli"
+        },
+        "verify": "stepfun --version",
+        "notes": "另有 platform-cli（账号/用量）与 step（Step Code）",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "mimo",
+      "label": "小米 MiMo",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://mimo.mi.com/",
+        "steps": "MiMo 开放平台控制台 → API Key（登录后创建）",
+        "source": "public"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://mimo.mi.com/pricing",
+        "steps": "TTS 系列限时免费（不扣套餐 Credits，无固定截止）；大陆新用户实名后另有 ¥5 体验金/40 天（第三方口径，需重核）；语言模型无免费层。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://platform.xiaomimimo.com/token-plan",
+        "steps": "Token Plan：Pro / Max / Team（限时 UltraSpeed，以页面为准）",
+        "source": "live"
+      },
+      "invite": {
+        "status": "none",
+        "note": "仅 MiMo Desktop 邀请入口，无 API 返利"
+      },
+      "pricing": {
+        "url": "https://mimo.mi.com/pricing",
+        "tier": "low",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "mimo",
+        "install": {
+          "manager": "npm",
+          "name": "@mimo-ai/cli"
+        },
+        "verify": "mimo --version",
+        "notes": "MiMo Code 终端 Agent",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "xunfei",
+      "label": "讯飞星辰 MaaS",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://console.xfyun.cn/",
+        "steps": "讯飞开放平台控制台 → API Key 管理",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://maas.xfyun.cn/",
+        "steps": "Spark-X2.6 10 亿 tokens（31 天，每账号一次）：模型服务→领取免费额度，选 API Key + 勾选阅读须知后确认；仅绑定的 Key 可用，额度用完即停，不转按量。已实测领取成功。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://maas.xfyun.cn/tokenPlan/subscription",
+        "steps": "Token Plan 团队版：标准 ¥200/席/月（20,000 Credits、200 万 TPM）、高级 ¥600、尊享 ¥2,000；31 天，购买即不退款；另有 Coding Plan 标签页"
+      },
+      "invite": {
+        "status": "has",
+        "form": "双向邀请赠卡",
+        "rewards": "双方赠卡",
+        "validity": null,
+        "cashout": null
+      },
+      "pricing": {
+        "url": "https://maas.xfyun.cn/",
+        "tier": "mid",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "xfyun",
+        "install": {
+          "manager": "npm",
+          "name": "@xfyun/cli"
+        },
+        "verify": "xfyun --version",
+        "notes": "xfyun console login + maas 子命令；skill install --auto",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "agnes",
+      "label": "Agnes AI",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://platform.agnes-ai.com/settings/apiKeys",
+        "steps": "设置 → API 密钥 → 创建",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "mode": "free_models",
+        "claim_url": "https://platform.agnes-ai.com/",
+        "steps": "文本/图像/视频核心模型无限期免费，限流约 20 RPM、无 SLA；Pro 收费。国内站 platform.agnes-ai.cn。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://platform.agnes-ai.com/subscribe/codingPlan",
+        "steps": "订阅：Token Plan / Agent Plan；当前账户为 Token Plan · Starter",
+        "source": "live"
+      },
+      "invite": {
+        "status": "has",
+        "form": "团队成员邀请（共享账户，非返利）",
+        "rewards": "首次邀请成员后升级共享账户；无返利",
+        "validity": null,
+        "cashout": null,
+        "page": "https://platform.agnes-ai.com/settings/account"
+      },
+      "pricing": {
+        "url": "https://platform.agnes-ai.com/",
+        "tier": "low",
+        "source": "public"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI；OpenAI 兼容 API",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "cohere",
+      "label": "Cohere",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://dashboard.cohere.com/api-keys",
+        "steps": "dashboard → API Keys（free trial key 自动提供）",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://dashboard.cohere.com/api-keys",
+        "steps": "注册后自动提供 free trial key（限速），无需绑卡；登录后可在 dashboard 直接创建/查看，额度/限速以控制台为准。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "Free Account（限速）；申请 Production key 解除试用限制（表单审核），无订阅套餐"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://cohere.com/pricing",
+        "tier": "mid",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "co",
+        "install": {
+          "manager": "script",
+          "url": "https://raw.githubusercontent.com/cohere-ai/co/main/install.sh"
+        },
+        "verify": "co --version",
+        "notes": "官方 co CLI；安装脚本面向 macOS/Linux",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "mistral",
+      "label": "Mistral",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://console.mistral.ai/",
+        "steps": "Mistral Studio 控制台 → 先开通计费 → API Keys 页 → New key（填名字、过期日、连接器范围；完整 key 只显示一次）",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://console.mistral.ai/api-keys",
+        "steps": "Free mode：无需信用卡，按限速免费调用；具体额度未公布。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://admin.mistral.ai/subscription/upgrade/plans",
+        "steps": "Free plan；升级付费计划在 admin.mistral.ai 订阅页"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://mistral.ai/pricing/api",
+        "tier": null,
+        "source": "model-vendors"
+      },
+      "cli": {
+        "status": "official",
+        "command": "vibe",
+        "install": {
+          "manager": "pip",
+          "name": "mistral-vibe"
+        },
+        "verify": "vibe --version",
+        "notes": "Mistral Vibe CLI；需 Python 3.12+",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "claude",
+      "label": "Anthropic Claude",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://console.anthropic.com/settings/keys",
+        "steps": "console.anthropic.com → Settings → Keys",
+        "source": "public"
+      },
+      "free": {
+        "status": "none",
+        "mode": "unsupported",
+        "claim_url": "https://console.anthropic.com/",
+        "steps": "API 无免费额度（聊天 Free 不含 API）；档案“API 免费未提及”按无处理，待重核。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "API 按量计费，无订阅套餐"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://www.anthropic.com/pricing",
+        "tier": "high",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "claude",
+        "install": {
+          "manager": "npm",
+          "name": "@anthropic-ai/claude-code"
+        },
+        "verify": "claude --version",
+        "notes": "",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "openai",
+      "label": "OpenAI",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://platform.openai.com/api-keys",
+        "steps": "platform.openai.com → API keys",
+        "source": "public"
+      },
+      "free": {
+        "status": "none"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "API 按量计费，无订阅套餐"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://openai.com/api/pricing/",
+        "tier": "high",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "openai",
+        "install": {
+          "manager": "pip",
+          "name": "openai"
+        },
+        "verify": "openai --version",
+        "notes": "另有 codex",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "baidu",
+      "label": "百度千帆",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://console.bce.baidu.com/qianfan/overview",
+        "steps": "千帆控制台 → 应用接入/API Key（IAM）",
+        "source": "public"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://console.bce.baidu.com/qianfan/overview",
+        "steps": "首次开通自动发放：17 个指定模型各 100 万 Tokens，90 天有效；ERNIE Speed/Lite 等长期免费但限速（官方规则，需重核）。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://console.bce.baidu.com/qianfan/resource/token-plan",
+        "steps": "订阅 → Token Plan 个人版/团队版；我的订阅/团队管理/配额管理/Token 福利包/兑换码",
+        "source": "live"
+      },
+      "invite": {
+        "status": "has",
+        "form": "千帆 Token Plan 个人版「邀请有礼」",
+        "rewards": "邀请人每单得 20 元代金券（好友首购实付≥20 元，上不封顶）；被邀请人 10 元代金券 + 首购 5 折",
+        "validity": "代金券约 90 天",
+        "cashout": null,
+        "page": "https://cloud.baidu.com/product-s/qianfan_home/qianfan_invite"
+      },
+      "pricing": {
+        "url": "https://cloud.baidu.com/product/qianfan.html",
+        "tier": "mid",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "qianfan",
+        "install": {
+          "manager": "npm",
+          "name": "@baiducloud/qianfan-cli"
+        },
+        "verify": "qianfan --version",
+        "notes": "OAuth 登录 + skill 安装",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "hunyuan",
+      "label": "腾讯 TokenHub / 混元",
+      "group": "official",
+      "key": {
+        "status": "known",
+        "page": "https://console.cloud.tencent.com/tokenhub/apikey/list",
+        "steps": "TokenHub 控制台 → API Key 管理页，页面上方先选地域再创建（广州/新加坡 key 不互通；key 只显示一次，当场复制）",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "known",
+        "mode": "claim",
+        "claim_url": "https://console.cloud.tencent.com/tokenhub",
+        "steps": "腾讯云 TokenHub 新人包：控制台模型广场右上角「新用户福利免费体验」→勾选模型→立即领取；或开通管理页「领取免费资源」。语言模型通常 100 万 Tokens/1 年，每模型限领一次，活动至 2026-12-31；需实名登录。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "模型广场右上角「新用户福利免费体验」／开通管理页／首次调用自动领取；有效期 90 天 vs 1 年官方两处打架，以控制台为准；Token Plan 订阅地址分支待 cc 控制台核对",
+        "source": "model-vendors"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://cloud.tencent.com/document/product/1823",
+        "tier": "mid",
+        "source": "public"
+      },
+      "cli": {
+        "status": "official",
+        "command": "thcli",
+        "install": {
+          "manager": "npm",
+          "name": "tencent-tokenhub-cli"
+        },
+        "verify": "thcli --version",
+        "notes": "另有 tccli（腾讯云通用 CLI）",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "novita",
+      "label": "Novita AI",
+      "group": "relay",
+      "priority": "priority",
+      "key": {
+        "status": "known",
+        "page": "https://novita.ai/settings/key-management",
+        "steps": "Settings → Key Management（只显示一次，丢失需删除重建）",
+        "source": "flow"
+      },
+      "free": {
+        "status": "gated",
+        "mode": "research",
+        "claim_url": "https://novita.ai/billing",
+        "steps": "需绑卡领 $1 Voucher（见 catalog 说明）",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://novita.ai/coding-plan",
+        "steps": "Coding Plan：Lite 起 $19.9/月，按月可取消；Dedicated Endpoints 月付订阅"
+      },
+      "invite": {
+        "status": "has",
+        "form": "Affiliate Program（referral link）",
+        "rewards": "注册 affiliate 后获取推荐链接；比例以 affiliate dashboard 为准",
+        "validity": null,
+        "cashout": null,
+        "page": "https://novita.ai/affiliate-new"
+      },
+      "pricing": {
+        "url": "https://novita.ai/pricing",
+        "tier": "mid-low"
+      },
+      "cli": {
+        "status": "official",
+        "command": "novita",
+        "install": {
+          "manager": "npm",
+          "name": "novita-sandbox-cli"
+        },
+        "verify": "novita --version",
+        "notes": "Sandbox CLI；Novita Connect 的 novi 另案",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "silicon",
+      "label": "硅基流动",
+      "group": "relay",
+      "priority": "priority",
+      "key": {
+        "status": "known",
+        "page": "https://cloud.siliconflow.cn/me/account/ak",
+        "steps": "控制台 → API 密钥 → 创建（支持短信/邮箱登录）",
+        "source": "flow"
+      },
+      "free": {
+        "status": "known",
+        "mode": "free_models",
+        "claim_url": "https://cloud.siliconflow.cn/models",
+        "steps": "模型广场卡片带 Free / 限时免费 的模型；最近实测 11 个（Xing4.1-Preview 限时免费 + 10 个 Free，其中 9 个已 Deprecated）。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "无订阅套餐；模型分 Free/Pro 两档，按量计费"
+      },
+      "invite": {
+        "status": "has",
+        "form": "推荐官计划（邀请链接/邀请码）",
+        "rewards": "被邀请人注册+实名后，邀请人得 ¥16 全平台代金券（无限累计）",
+        "validity": "活动至 2026-12-31",
+        "cashout": null,
+        "page": "https://cloud.siliconflow.cn/me/campaigns/inviter"
+      },
+      "pricing": {
+        "url": "https://cloud.siliconflow.cn/pricing",
+        "tier": "low"
+      },
+      "cli": {
+        "status": "official",
+        "command": "si",
+        "install": {
+          "manager": "npm",
+          "name": "@siliconflow/si-cli"
+        },
+        "verify": "si --version",
+        "notes": "基于 Gemini CLI 改造的官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "dmx",
+      "label": "DMXAPI",
+      "group": "relay",
+      "priority": "priority",
+      "key": {
+        "status": "known",
+        "page": "https://www.dmxapi.cn/keys",
+        "steps": "工作台 → API 令牌（侧栏「API 密钥」页创建；系统令牌在个人设置 → 更多选项）",
+        "source": "live"
+      },
+      "free": {
+        "status": "none",
+        "steps": "未见新用户免费额度；价格页仅个别能力/模型输出免费"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "无套餐（按量）；未见 Token Plan"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://www.dmxapi.cn/rmb",
+        "tier": "low"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "aihubmix",
+      "label": "AIHubmix",
+      "group": "relay",
+      "priority": "priority",
+      "key": {
+        "status": "known",
+        "page": "https://console.aihubmix.com/token",
+        "steps": "控制台 → API Key 页（4 条记录 / Create API key）；默认工作区 key 页 /workspaces/default/keys",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "mode": "free_models",
+        "claim_url": "https://aihubmix.com/blog/free-ai-models-on-aihubmix",
+        "steps": "免费模型为 -free 后缀；官网模型列表不标注免费，清单见官方博客。新账号 10 次免费调用；充值 $1 后每日 100 次 / 1M tokens（全免费模型共享）。最近实测文档列出 27 个 -free ID。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "明确无订阅/会员计划，按量 + credits 预付"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://aihubmix.com/pricing",
+        "tier": "mid"
+      },
+      "cli": {
+        "status": "official",
+        "command": "aihubmix",
+        "install": {
+          "manager": "script",
+          "url": "https://raw.githubusercontent.com/AIhubmix/platfrom-cli/main/install.ps1"
+        },
+        "verify": "aihubmix --version",
+        "notes": "官方单二进制；Manage Key(fd***) 登录",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "poixe",
+      "label": "Poixe",
+      "group": "relay",
+      "priority": "priority",
+      "key": {
+        "status": "known",
+        "page": "https://poixe.com/token",
+        "steps": "控制台获取 API 密钥（token 页；具体菜单未写）",
+        "source": "flow"
+      },
+      "free": {
+        "status": "known",
+        "mode": "free_models",
+        "claim_url": "https://poixe.com/pricing",
+        "steps": "模型名以 :free 结尾免费调用；价格表标 free 的模型可加 :free。每日免费配额分大杯/小杯两组、各组独立、每日自动刷新（首页说明）。最近实测 82 个。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "无订阅套餐；Level 0–3 折扣按累计充值升级；另有供应商资源池计划"
+      },
+      "invite": {
+        "status": "has",
+        "form": "流量主计划（自定义邀请码/链接）",
+        "rewards": "返佣 2.5%（当前等级），好友充值礼包 $2.5；受邀 7 天内可手动绑定；认证流量主可提升权益",
+        "validity": "返佣期 6 个月（当前等级）",
+        "cashout": "支付宝 / USDT（TRC-20）",
+        "page": "https://poixe.com/affiliate"
+      },
+      "pricing": {
+        "url": "https://poixe.com/pricing",
+        "tier": "mid"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "qiniu",
+      "label": "七牛云 AI",
+      "group": "relay",
+      "priority": "priority",
+      "key": {
+        "status": "known",
+        "page": "https://portal.qiniu.com/ai-inference/api-key",
+        "steps": "控制台 → AI 大模型推理 → API Key（订阅须用 Plan Key；也可微信小程序创建）",
+        "source": "flow"
+      },
+      "free": {
+        "status": "known",
+        "mode": "claim",
+        "claim_url": "https://www.qiniu.com/ai/promotion/invite",
+        "steps": "邀请奖励 300 万 Token；仅个人用户，奖励累积到「可领取」后手动点「立即领取」。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://portal.qiniu.com/ai-inference/subscription",
+        "steps": "企业订阅（月/季/年，连续包月/季/年）+ 个人入门 PersonalStartupV1 ¥79/月（原价 ¥99，约 4950 万积分/月）+ OPC 菁英 Agent 套餐；积分制、共享额度、每周刷新、周期清零、不支持降级"
+      },
+      "invite": {
+        "status": "has",
+        "form": "有奖邀请 + 推荐官现金返佣",
+        "rewards": "邀请双方瓜分 1500 万 tokens；推荐官：商机 188 元京东卡、成交返佣 20%、每月上限 10 万元",
+        "validity": null,
+        "cashout": null,
+        "page": "https://www.qiniu.com/ai/promotion/invite"
+      },
+      "pricing": {
+        "url": "https://www.qiniu.com/ai/pricing",
+        "tier": "mid"
+      },
+      "cli": {
+        "status": "official",
+        "command": "qiniu-helper",
+        "install": {
+          "manager": "npm-prefix",
+          "name": "@latekin/coding-helper",
+          "prefix": "%LOCALAPPDATA%\\qiniu-helper",
+          "bin": "qiniu-helper",
+          "target": "node_modules\\@latekin\\coding-helper\\dist\\cli.js"
+        },
+        "verify": "qiniu-helper --version",
+        "notes": "七牛 coding-helper 装到独立前缀并包装为 qiniu-helper，避免与智谱 coding-helper 冲突；qshell 为存储 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "astraflaw",
+      "label": "ModelVerse（UCloud 星图）",
+      "group": "relay",
+      "priority": "priority",
+      "key": {
+        "status": "known",
+        "page": "https://astraflow.ucloud.cn/modelverse/api-keys",
+        "steps": "ModelVerse 控制台 → API Key 管理 → 创建/编辑（可设日/月额度、模型、IP 白名单）",
+        "source": "flow"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://astraflow.ucloud.cn/experience-modelverse/text-model",
+        "steps": "注册即送 Modelverse 免费调用额度 + Sandbox 体验资格；档案另记 50 万 tokens + 生图 5 张（旧资料，需登录核对）。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "按量后付费；微调按小时、服务管理预付；无订阅套餐"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://astraflow.ucloud.cn/",
+        "tier": "mid"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "api2d",
+      "label": "API2D",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": null,
+        "steps": "控制台 → ForwardKey（转发密钥）",
+        "source": "report-A"
+      },
+      "free": {
+        "status": "known",
+        "mode": "inspect",
+        "claim_url": "https://api2d.com/",
+        "steps": "新用户免费点数口径不一（GitHub 注册送 50P≈5000 tokens / 无免费需充值），以控制台实际为准；需登录核对。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "开发者计划"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://api2d.com/",
+        "tier": "high"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "together",
+      "label": "Together AI",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://api.together.xyz/settings/api-keys",
+        "steps": "控制台 → API Keys",
+        "source": "public"
+      },
+      "free": {
+        "status": "none",
+        "steps": "公开资料显示无免费试用、最低 $5 预付；$25 签到额度已取消（未能登录核实）"
+      },
+      "plans": {
+        "status": "none"
+      },
+      "invite": {
+        "status": "has",
+        "form": "Affiliate Program（第三方实测）",
+        "rewards": "约 10% 首单佣金、$100 起提、PayPal；条款未官方核实",
+        "validity": null,
+        "cashout": "PayPal"
+      },
+      "pricing": {
+        "url": "https://www.together.ai/pricing",
+        "tier": "mid-low"
+      },
+      "cli": {
+        "status": "official",
+        "command": "tg",
+        "install": {
+          "manager": "pip",
+          "name": "together[cli]"
+        },
+        "verify": "tg --version",
+        "notes": "官方 together[cli]；推荐 uv tool install",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "uuapi",
+      "label": "UUAPI",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://uuapi.net/keys",
+        "steps": "控制台 → API 密钥 → 创建密钥（OpenAI 格式 base 带 /v1；Anthropic 格式用根路径）",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "steps": "新用户加入社群领取测试额度（人工）",
+        "claim_url": "https://uuapi.net/dashboard",
+        "source": "live"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://uuapi.net/purchase",
+        "steps": "「我的订阅」当前为空，订阅需联系管理员；充值/订阅页内嵌（普通等级 10 折计费，并发上限 7）"
+      },
+      "invite": {
+        "status": "has",
+        "form": "邀请奖励（固定邀请码 + 注册链接）",
+        "rewards": "受邀用户充值后 10% 佣金；可划转余额或提现",
+        "validity": null,
+        "cashout": "最低提现 ¥100",
+        "page": "https://uuapi.net/invite"
+      },
+      "pricing": {
+        "url": "https://uuapi.net/model-plaza?embedded=1",
+        "tier": "low"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "laozhang",
+      "label": "老张 API",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://api.laozhang.ai",
+        "steps": "控制台 → 令牌管理创建 Key（余额查询需 System token）",
+        "source": "public"
+      },
+      "free": {
+        "status": "none"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "预付余额、按量/按次计费，无月费"
+      },
+      "invite": {
+        "status": "has",
+        "form": "邀请链接（控制台）",
+        "rewards": "金额未写",
+        "validity": null,
+        "cashout": null,
+        "page": "https://api.laozhang.ai"
+      },
+      "pricing": {
+        "url": "https://docs.laozhang.ai/pricing",
+        "tier": "mid"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "anpin",
+      "label": "安品",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://anpin.ai/keys",
+        "steps": "控制台 → API 密钥 → 创建（登录后 /dashboard）",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "steps": "新用户进 QQ 群领取体验额度（人工）",
+        "claim_url": "https://anpin.ai/dashboard",
+        "source": "live"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://anpin.ai/subscriptions",
+        "steps": "「我的订阅」当前为空，订阅需联系管理员"
+      },
+      "invite": {
+        "status": "has",
+        "form": "邀请返利",
+        "rewards": "被邀请用户每次充值返 10%，可转返利额度到账户余额",
+        "validity": null,
+        "cashout": null,
+        "page": "https://anpin.ai/affiliate"
+      },
+      "pricing": {
+        "url": "https://anpin.ai/custom/67cd1917b301bacc",
+        "tier": "low"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "dawcode",
+      "label": "DawCode",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://dawcode.com/keys",
+        "steps": "控制台 → API 密钥 → 创建（已有 cccode 示例）",
+        "source": "live"
+      },
+      "free": {
+        "status": "none",
+        "steps": "无优惠券/赠送额度（我的优惠券为空）"
+      },
+      "plans": {
+        "status": "known",
+        "steps": "月度订阅 5 档 + 周限标准版（月付、额度每日/每周重置、不结转）"
+      },
+      "invite": {
+        "status": "has",
+        "form": "推荐计划（邀请链接/邀请码）",
+        "rewards": "好友前 100 笔付费充值的 5% 归你；需好友 30 天内使用付费额度；仅在线充值计入（兑换码不算）",
+        "validity": "好友充值后 30 天内使用",
+        "cashout": "人民币提现",
+        "page": "https://dawcode.com/referrals"
+      },
+      "pricing": {
+        "url": "https://dawcode.com/api/pricing",
+        "tier": "high"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "neko",
+      "label": "Neko",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://nekoapi.ai/dashboard",
+        "steps": "控制台 → 令牌管理",
+        "source": "live"
+      },
+      "free": {
+        "status": "none",
+        "steps": "无免费额度；新用户 Mini 为付费试用（$14.90/3 天）"
+      },
+      "plans": {
+        "status": "known",
+        "url": "https://nekoapi.ai/dashboard/plans",
+        "steps": "按量付费；新用户 Mini $14.90/3 天（每日 $10 配额、总价值 $30、限购 1 份）+ 订阅套餐"
+      },
+      "invite": {
+        "status": "has",
+        "form": "邀请奖励（邀请码/链接）",
+        "rewards": "好友每次充值返 5%；满 10 位付费好友升至 8%，满 20 位升至 10%",
+        "validity": null,
+        "cashout": "提现申请页",
+        "page": "https://nekoapi.ai/dashboard/affiliate"
+      },
+      "pricing": {
+        "url": "https://nekoapi.ai/pricing",
+        "tier": "mid"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "zhihui",
+      "label": "智惠",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://api.api2cn.com/dashboard",
+        "steps": "仪表盘 → API 密钥 → 创建（选择分组，保存）",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "steps": "新用户入 TG 群领取试用额度（人工）",
+        "claim_url": "https://api.api2cn.com/dashboard",
+        "source": "live"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "按量充值，未见订阅套餐"
+      },
+      "invite": {
+        "status": "has",
+        "form": "邀请返利（邀请码/链接）",
+        "rewards": "被邀请用户每次充值返 3%，可转返利额度到余额",
+        "validity": null,
+        "cashout": null,
+        "page": "https://api.api2cn.com/affiliate"
+      },
+      "pricing": {
+        "url": "https://api.api2cn.com/model-plaza?embedded=1",
+        "tier": "low"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "shensuan",
+      "label": "深算",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://api.yuanshancrm.asia/console",
+        "steps": "控制台 → 令牌管理",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "steps": "每日签到领取额度奖励",
+        "claim_url": "https://api.yuanshancrm.asia/console",
+        "source": "live"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "按量充值，未见订阅套餐"
+      },
+      "invite": {
+        "status": "has",
+        "form": "邀请与奖励（链接/海报）",
+        "rewards": "好友充值返 10%；认证代理提升至 12%，含专属提现通道",
+        "validity": null,
+        "cashout": "认证代理专属提现通道",
+        "page": "https://api.yuanshancrm.asia/console/agent"
+      },
+      "pricing": {
+        "url": "https://api.yuanshancrm.asia/pricing",
+        "tier": "low"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "julang",
+      "label": "聚浪",
+      "group": "relay",
+      "priority": "pending",
+      "key": {
+        "status": "known",
+        "page": "https://julangai.com/admin",
+        "steps": "后台 → API 获取（令牌）",
+        "source": "live"
+      },
+      "free": {
+        "status": "none",
+        "steps": "充值无赠送（赠送 $0）；未见免费额度"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "随用随充（1¥=1$），无订阅套餐"
+      },
+      "invite": {
+        "status": "link-only",
+        "form": "邀请链接（无奖励细则）",
+        "page": "https://julangai.com/admin"
+      },
+      "pricing": {
+        "url": "https://julangai.com/pricing",
+        "tier": "high"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "deepinfra",
+      "label": "DeepInfra",
+      "group": "relay",
+      "priority": "pending",
+      "key": {
+        "status": "known",
+        "page": "https://deepinfra.com/dash/keys",
+        "steps": "Dashboard → Keys",
+        "source": "live"
+      },
+      "free": {
+        "status": "none"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "按量付费（Billing 页），未见订阅套餐"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://deepinfra.com/pricing",
+        "tier": "low"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "mxapi",
+      "label": "MXAPI",
+      "group": "relay",
+      "priority": "low",
+      "key": {
+        "status": "known",
+        "page": "https://open.mxapi.org/merchant/api-keys",
+        "steps": "商户中心 → API 密钥 → 创建新密钥（可设额度/过期）",
+        "source": "live"
+      },
+      "free": {
+        "status": "known",
+        "steps": "注册即送 60 积分（绘画/视频/音乐）",
+        "claim_url": "https://open.mxapi.org/merchant/login",
+        "source": "public"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "积分制/按次，未见订阅套餐"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://open.mxapi.org/",
+        "tier": "low"
+      },
+      "cli": {
+        "status": "none",
+        "notes": "未见官方 CLI",
+        "extension_fallback": true
+      }
+    },
+    {
+      "id": "openrouter",
+      "label": "OpenRouter",
+      "group": "relay",
+      "priority": "general",
+      "key": {
+        "status": "known",
+        "page": "https://openrouter.ai/settings/keys",
+        "steps": "Settings → Keys → Create API Key",
+        "source": "model-vendors"
+      },
+      "free": {
+        "status": "known",
+        "mode": "free_models",
+        "claim_url": "https://openrouter.ai/models",
+        "steps": "免费变体：pricing.prompt/completion 为 0 或 ID 以 :free 结尾；最近实测 15 个。限速以官方为准。",
+        "source": "free-quotas"
+      },
+      "plans": {
+        "status": "none",
+        "steps": "按量付费 + Credits（可加密货币/卡充值），无订阅套餐"
+      },
+      "invite": {
+        "status": "none"
+      },
+      "pricing": {
+        "url": "https://openrouter.ai/models",
+        "tier": "mid"
+      },
+      "cli": {
+        "status": "official",
+        "command": "ori",
+        "install": {
+          "manager": "script",
+          "url": "https://openrouter.ai/labs/ori/install.ps1"
+        },
+        "verify": "ori --version",
+        "notes": "Ori 官方 CLI；另有 @openrouter/cli",
+        "extension_fallback": true
+      }
+    }
+  ]
+}

@@ -143,8 +143,8 @@ function keyItem(vendor) {
 function vaultAdd(item, value, reason) {
   return new Promise((resolve) => {
     try {
-      const child = spawn(process.execPath, [vaultAddPath(), item.name, '--env', item.env,
-        '--escape', reason || 'srvprice client 保存用户自己的模型 API key'], { windowsHide: true });
+      // MODEL_* 走 vault 的 local_only 正常通道（本机权威，不进 43 镜像），不再用 --escape 逃生口
+      const child = spawn(process.execPath, [vaultAddPath(), item.name, '--env', item.env], { windowsHide: true });
       let out = '';
       let err = '';
       child.stdout.on('data', (d) => { out += d; });

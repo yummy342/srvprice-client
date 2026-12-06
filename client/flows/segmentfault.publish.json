@@ -1,0 +1,116 @@
+{
+  "id": "segmentfault.publish",
+  "version": 1,
+  "status": "active",
+  "vendor": "segmentfault",
+  "title": "思否：打开 MCP 草稿并提交发布",
+  "entry": "https://segmentfault.com/write",
+  "variables": {
+    "url": "MCP 返回的草稿链接",
+    "title": "文章标题"
+  },
+  "steps": [
+    {
+      "step_id": "open_draft",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "提交|发布到|标题",
+        "timeout_ms": 20000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录"
+      },
+      "login_wall": {
+        "message": "请在浏览器里完成思否登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "提交|发布到",
+          "timeout_ms": 600000
+        }
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "open_tags",
+      "do": {
+        "action": "dom_click",
+        "text": "+ 添加标签"
+      },
+      "verify": {
+        "text": "搜索标签|还可添加",
+        "timeout_ms": 10000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "search_tag",
+      "do": {
+        "action": "dom_type",
+        "match": {
+          "selector": "input[type=\"search\"]"
+        },
+        "value": "建站"
+      },
+      "verify": {
+        "text": "建站",
+        "timeout_ms": 5000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_tag_result",
+      "do": {
+        "action": "wait",
+        "ms": 1200
+      },
+      "verify": {
+        "text": "提交",
+        "timeout_ms": 3000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "pick_tag",
+      "do": {
+        "action": "click_selector",
+        "selector": "#tagSearchResult a"
+      },
+      "verify": {
+        "text": "提交",
+        "timeout_ms": 5000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "submit_publish",
+      "do": {
+        "action": "dom_click",
+        "text": "提交"
+      },
+      "verify": {
+        "text": "发布成功|提交成功|审核|文章管理|我的文章|思否",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录|发布失败|提交失败"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

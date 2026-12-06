@@ -1,0 +1,113 @@
+{
+  "id": "51cto.publish",
+  "version": 1,
+  "status": "draft",
+  "vendor": "51cto",
+  "title": "51CTO：打开 MCP 草稿、选分类并发布",
+  "entry": "https://blog.51cto.com/blogger/draft",
+  "variables": {
+    "url": "MCP 返回的草稿链接",
+    "title": "文章标题"
+  },
+  "steps": [
+    {
+      "step_id": "open_draft",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "发布文章|草稿将自动保存|字数",
+        "timeout_ms": 20000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录"
+      },
+      "login_wall": {
+        "message": "请在浏览器里完成 51CTO 登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "发布文章|草稿将自动保存",
+          "timeout_ms": 600000
+        }
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "open_publish_modal",
+      "do": {
+        "action": "click_selector",
+        "selector": "button.edit-submit"
+      },
+      "verify": {
+        "text": "基础信息|文章分类",
+        "timeout_ms": 12000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "pick_category_l1",
+      "do": {
+        "action": "dom_click",
+        "text": "云计算"
+      },
+      "verify": {
+        "text": "OpenStack|kubernetes|云服务",
+        "timeout_ms": 8000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_category",
+      "do": {
+        "action": "wait",
+        "ms": 600
+      },
+      "verify": {
+        "text": "确认",
+        "timeout_ms": 3000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "pick_category_l2",
+      "do": {
+        "action": "dom_click",
+        "text": "云服务"
+      },
+      "verify": {
+        "text": "确认",
+        "timeout_ms": 5000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "submit_publish",
+      "do": {
+        "action": "dom_click",
+        "text": "确认"
+      },
+      "verify": {
+        "text": "审核|成功|文章管理|再写一篇|51CTO",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录|发布失败"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

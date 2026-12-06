@@ -1,0 +1,27 @@
+{
+  "id": "release.github_device_login",
+  "version": 1,
+  "status": "draft",
+  "vendor": "github",
+  "title": "GitHub：打开设备授权页",
+  "entry": "https://github.com/login/device",
+  "variables": {},
+  "steps": [
+    {
+      "step_id": "open_device",
+      "do": {
+        "action": "open",
+        "url": "https://github.com/login/device",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "GitHub",
+        "timeout_ms": 20000
+      },
+      "fail_when": {},
+      "human": true,
+      "sensitive": true,
+      "note": "在页面输入 CLI 打印的 user_code 并授权；token 只由 CLI 写入 vault，扩展不接触"
+    }
+  ]
+}

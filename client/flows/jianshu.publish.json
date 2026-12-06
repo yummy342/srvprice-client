@@ -1,0 +1,55 @@
+{
+  "id": "jianshu.publish",
+  "version": 1,
+  "status": "active",
+  "vendor": "jianshu",
+  "title": "简书：打开 MCP 草稿并发布",
+  "entry": "https://www.jianshu.com/writer",
+  "variables": {
+    "url": "MCP 返回的草稿链接",
+    "title": "文章标题"
+  },
+  "steps": [
+    {
+      "step_id": "open_draft",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "发布文章|草稿|字数",
+        "timeout_ms": 20000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录"
+      },
+      "login_wall": {
+        "message": "请在浏览器里完成简书登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "发布文章|草稿",
+          "timeout_ms": 600000
+        }
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "dom_click",
+        "text": "发布文章"
+      },
+      "verify": {
+        "text": "已发布|发布成功|文章管理|简书",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录|发布失败"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

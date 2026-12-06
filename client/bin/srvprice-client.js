@@ -16,6 +16,7 @@ const fs = require('fs');
 const http = require('http');
 const { spawn, spawnSync } = require('child_process');
 const cfg = require('../lib/config');
+const bc = require('../lib/bridgeclient');
 const { createBridge } = require('../lib/bridge');
 const { listHosts } = require('../lib/inventory');
 const site = require('../lib/site');
@@ -23,6 +24,14 @@ const purchase = require('../lib/purchase');
 const { loadFlows, planFlow, runFlow, resolveFlowVars, validateFlow, eventsToFlow } = require('../lib/flows');
 const flowhealth = require('../lib/flowhealth');
 const flowlib = require('../lib/flowlib');
+const referrals = require('../lib/referrals');
+const fm = require('../lib/freemodel');
+const tx = require('../lib/tokenexchage');
+const fq = require('../lib/freequota');
+const freepub = require('../lib/freepublish');
+const reminders = require('../lib/reminders');
+const notifylib = require('../lib/notify');
+const quotaPush = require('../tools/quota-push');
 const commandlib = require('../lib/command');
 const intentlib = require('../lib/intent');
 const { speak, check: voiceCheck } = require('../lib/voice');
@@ -30,6 +39,15 @@ const stt = require('../lib/stt');
 const recorder = require('../lib/recorder');
 const vaultlib = require('../lib/vault');
 const models = require('../lib/models');
+const { createPublisherClient } = require('../lib/publisher');
+const stats = require('../lib/stats');
+const { createMcpBridge } = require('../lib/mcpbridge');
+const mcpworker = require('../lib/mcpworker');
+const release = require('../lib/release');
+const releaseConfig = require('../lib/release/config');
+const releaseCreds = require('../lib/release/credentials');
+const releaseGithub = require('../lib/release/github');
+const { inferContentType } = require('../lib/release/http');
 const state = require('../lib/state');
 
 const args = process.argv.slice(2);
@@ -67,63 +85,101 @@ function printPlan(plan, warnings) {
 // 把单个 step 交给正在运行的本地桥（桥再转给扩展执行）。token 必须匹配。
 // 超时要覆盖扩展侧最坏情况：注入超时 8s + 导航后 verify 轮询（步骤自带，最长 20s）
 function daemonExec(step, timeoutMs = 45000) {
-  return new Promise((resolve) => {
-    const body = JSON.stringify({ step });
-    const req = http.request({
-      host: '127.0.0.1',
-      port: cfg.defaultPort(),
-      path: '/exec',
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-srvprice-token': cfg.readToken(),
-        'content-length': Buffer.byteLength(body)
-      },
-      timeout: timeoutMs
-    }, (res) => {
-      let b = '';
-      res.on('data', (d) => { b += d; });
-      res.on('end', () => {
-        try { resolve(JSON.parse(b)); } catch (_) {
-          resolve({ ok: false, error: '桥返回的不是 JSON' });
-        }
-      });
-    });
-    req.on('error', (e) => resolve({ ok: false, error: '连不上本地桥：' + e.message }));
-    req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: '执行超时' }); });
-    req.write(body);
-    req.end();
-  });
+  return bc.execStep(step, timeoutMs);
 }
 
 function daemonPost(pathname, payload, timeoutMs = 8000) {
-  return new Promise((resolve) => {
-    const body = JSON.stringify(payload);
-    const req = http.request({
-      host: '127.0.0.1',
-      port: cfg.defaultPort(),
-      path: pathname,
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-srvprice-token': cfg.readToken(),
-        'content-length': Buffer.byteLength(body)
-      },
-      timeout: timeoutMs
-    }, (res) => {
-      let b = '';
-      res.on('data', (d) => { b += d; });
-      res.on('end', () => { try { resolve(JSON.parse(b)); } catch (_) { resolve({ ok: false, error: 'bad response' }); } });
-    });
-    req.on('error', (e) => resolve({ ok: false, error: e.message }));
-    req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: 'timeout' }); });
-    req.write(body);
-    req.end();
-  });
+  return bc.postJson(pathname, payload, timeoutMs);
+}
+
+// /probe 统一解析：失败必须显式报出来，不能当成“页面没这个标题”。
+async function probePageTexts(timeoutMs = 15000) {
+  const probe = await daemonPost('/probe', {}, timeoutMs);
+  if (!probe || probe.ok === false) {
+    return { ok: false, error: (probe && probe.error) || '/probe 失败' };
+  }
+  const frames = (probe.detail && probe.detail.frames) || [];
+  return { ok: true, texts: frames.map((f) => String(f.text_sample || '')), frames };
 }
 
 function daemonOverlay(overlay) {
   return daemonPost('/overlay', { overlay });
+}
+
+// 走 /exec 的 close 动作（扩展里执行），老版桥也能用，不要求重启本地桥
+function daemonCloseTabs(ids) {
+  if (!ids || !ids.length) return Promise.resolve({ ok: true, closed: [] });
+  return daemonExec({ step_id: 'close-tabs', do: { action: 'close', tab_ids: ids } }, 15000)
+    .then((r) => {
+      if (!r || !r.ok) return { ok: false, closed: [], error: (r && r.error) || 'close failed' };
+      const m = /closed:([\d,]+)/.exec(String(r.detail || ''));
+      return { ok: true, closed: m ? m[1].split(',').map(Number) : [] };
+    });
+}
+
+function splitText(t) {
+  return String(t || '').split('|').map((s) => s.trim()).filter(Boolean);
+}
+
+// 页面内人工门 + 自动放行：
+//   - 右下角「我已完成」永远是兜底
+//   - 页面一满足 auto 条件（文本/URL）就自动继续，不需要回 agent 里说“我登录好了”
+//   - 敏感步（写操作/密钥）绝不自动放行，只认按钮
+async function waitHumanGate(flowTitle, step, ctx) {
+  const reason = (ctx && ctx.reason) || 'human_gate';
+  const sensitive = !!(ctx && ctx.sensitive) || !!step.sensitive;
+  const auto = (!sensitive && step.auto) ||
+    (reason === 'login_wall' && step.login_wall && step.login_wall.auto) || {};
+  const texts = splitText(auto.text || (reason === 'login_wall' ? (step.verify || {}).text : ''));
+  const avoid = splitText(auto.not_text);
+  const urlContains = String(auto.url_contains || '');
+  const autoEnabled = !sensitive && (texts.length > 0 || avoid.length > 0 || !!urlContains);
+  const timeoutMs = Math.max(5000, Number(auto.timeout_ms ||
+    (step.login_wall && step.login_wall.timeout_ms) || 600000));
+  const id = 'gate-' + step.step_id + '-' + reason;
+  const message = auto.message ||
+    (step.login_wall && step.login_wall.message) ||
+    '请在页面上完成操作：完成后会自动继续；检测不到时请点下方「我已完成」';
+  const shown = await daemonExec({ step_id: 'gate', do: { action: 'prompt', id, title: flowTitle, message } }, 15000);
+  if (!shown || !shown.ok) {
+    return { ok: false, reason: 'prompt_failed', error: (shown && shown.error) || 'prompt failed' };
+  }
+  const dismiss = () => daemonExec({ step_id: 'gate-dismiss', do: { action: 'prompt', id, dismiss: true } }, 8000);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const ack = await daemonExec({ step_id: 'gate-ack', do: { action: 'ack_status', id } }, 8000);
+    if (ack && ack.ok && ack.detail && ack.detail.acked) {
+      await dismiss();
+      return { ok: true, via: 'button' };
+    }
+    // 登录门自动续跑：调用方注入 ctx.autoCheck（例如 MCP checkAuth），
+    // 通过即收起卡片继续，不要求用户点「我已完成」。
+    if (ctx && typeof ctx.autoCheck === 'function') {
+      try {
+        if (await ctx.autoCheck()) {
+          await dismiss();
+          return { ok: true, via: 'auto_check' };
+        }
+      } catch (_) { /* 轮询失败继续等人/超时 */ }
+    }
+    if (!autoEnabled) continue;
+    // /probe 每次现取页面状态：登录跳转后页面是新的，旧状态不能复用
+    const p = await daemonPost('/probe', {}, 10000);
+    const frames = (p && p.detail && p.detail.frames) || [];
+    const text = frames.map((f) => String(f.text_sample || '')).join(' ');
+    const urls = frames.map((f) => String(f.url || ''));
+    const avoidHit = avoid.some((t) => text.includes(t));
+    const textHit = texts.length ? texts.some((t) => text.includes(t)) : true;
+    const urlHit = urlContains ? urls.some((u) => u.includes(urlContains)) : true;
+    if (!avoidHit && textHit && urlHit) {
+      await dismiss();
+      state.appendEvent({ flow: step.step_id, type: 'gate_auto_done', id, via: 'auto' });
+      return { ok: true, via: 'auto' };
+    }
+  }
+  // 超时不收起：用户回来后仍可点卡片上的「我已完成」
+  return { ok: false, reason: 'human_timeout' };
 }
 
 function parseVars() {
@@ -161,6 +217,34 @@ function daemonGet(pathname, timeoutMs = 8000) {
   });
 }
 
+// 公网核验：HTTP 200 + <title>（发布腿用）
+function verifyPublic(url) {
+  return new Promise((resolve) => {
+    const mod = String(url).startsWith('https:') ? require('https') : require('http');
+    const req = mod.get(url, {
+      timeout: 20000,
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+          + '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+      }
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        resolve({ status: res.statusCode, location: res.headers.location });
+        return;
+      }
+      let body = '';
+      res.on('data', (d) => { body += d; if (body.length > 200000) req.destroy(); });
+      res.on('end', () => {
+        const m = /<title[^>]*>([^<]*)<\/title>/i.exec(body);
+        resolve({ status: res.statusCode, title: m ? m[1].trim() : '' });
+      });
+    });
+    req.on('error', (e) => resolve({ error: e.message }));
+    req.on('timeout', () => { req.destroy(); resolve({ error: 'timeout' }); });
+  });
+}
+
 function daemonState() {
   return new Promise((resolve) => {
     http.get({ host: '127.0.0.1', port: cfg.defaultPort(), path: '/state', timeout: 3000 }, (res) => {
@@ -188,6 +272,16 @@ async function main() {
       '  purchase open <plan-id> --yes  打开厂商官网购买入口（人工付款；不代下单）',
       '  purchase done <plan-id>        买完对差集，确认新机器已进列表',
       '  say "<一句话>" [--run]    意图路由：返回建议命令；--run 直接执行',
+      '  freemodel key|copy|status 从 alli 控制台取 freemodel key（只复制，不打印明文）',
+      '  tokenexchage market listings|health|subs|offerings  只读查看 tokenexchage 市场',
+      '  quota claim [--vendor X] [--model name ...] [--all-models] [--dry-run] [--keep-tab]  免费额度自动领取（可指定模型/全选）',
+      '  quota models --vendor X  列出可勾选模型 / free_models 免费模型清单（不领取）',
+      '  quota reminders [--days N] [--out <file>] [--notify]  免费额度到期提醒（--notify 推送邮件/IM）',
+      '  quota publish [--check] [--out <file>]  生成三站共享 canonical 免费额度 JSON',
+      '  quota push [--out <file>] [--target 165|43|all]  推送 canonical 到 165/43',
+      '  platforms list [--group official|relay] | platforms show --id <id> | platforms gaps',
+      '                            五项 bridge 沉淀字段（key 位置/免费入口/套餐/邀请/价格）',
+      '  platforms clis [install] [--dry-run] [--only id] [--scripts] 平台 CLI 清单/一键安装',
       '  flows                     校验流程库',
       '  flow run <id> [--dry-run] 生成执行计划（骨架默认 dry-run）',
       '  step run <flow-id> <step-id> [--force]',
@@ -196,11 +290,46 @@ async function main() {
       '                            在页面右下角浮层显示内容',
       '  ack                       查看用户最近一次浮层确认',
       '  probe                     取当前页面的文本样本和按钮文案（校准用）',
+      '  storage-state [--platform csdn] [--out file]',
+      '                            导出当前页登录态到本地文件（含 Cookie，不打印内容）',
+      '  article push csdn --file <md> [--publish] [--keep-tabs]',
+      '                            用本机浏览器把文章推到 CSDN（默认存草稿）',
+      '  article publish csdn|zhihu --article <draftId> [--keep-tabs]',
+      '                            发布腿：弹页打开草稿，agent 点发布并核验公网 URL',
+      '  article platforms [--refresh]',
+      '                            列出 MCP 平台与浏览器当前登录账号',
+      '  article login-all [--platforms a,b]',
+      '                            每个平台开一个登录页（新标签），人工登录',
+      '  article mcp-worker [--once] [--interval 15] [--base URL] [--auto-publish]',
+      '                     [--account-ids acc2] [--no-open-drafts]',
+      '                            非自动平台建完草稿会把页面打开，等人工点发布',
+      '  article mark-published <jobId> --url <公网URL> [--note]',
+      '                            人工发布后回填 publisher（drafted → published）',
+      '                            轮询 publisher 的 MCP 渠道任务：默认只建草稿并回填链接',
+      '                            token 只从 env 取：PUBLISHER_TOKEN / CSDN_PUBLISH_MCP_TOKEN',
+      '  plugin guide csdn-sync    用浏览器卡片引导安装 CSDN 同步助手',
       '  shot                      截当前厂商控制台页面，保存 PNG 并给出路径',
       '  reload-ext                通知扩展 chrome.runtime.reload()（开发期热载）',
+      '  csdn-config               把 env 里的 CSDN MCP token 下发给扩展并触发重连（不打印 token）',
       '  tabs                      列出厂商控制台标签页（含目标标记）',
       '  use-tab <tabId>           固定目标标签页（多开控制台时用）',
       '  vault-capture [--vendor X] [--profile P]  抓页面密钥直接写入 vault（不打印明文）',
+      '  vault sync status         本机 vault 与 43 的差异（只比哈希，不显示值）',
+      '  vault sync push [--overwrite] [--yes]   本机 → 43（默认 dry-run）',
+      '  vault sync pull [--name X|--all] [--yes]  43 → 本机（显式，服务端审计只记 name）',
+      '  vault-capture-regex --regex <正则> --name <VAULT项> [--env ENV]',
+      '                            通用抓取：按正则从当前页面取密钥写 vault',
+      '  npm capture               从当前页面抓 npm token 存 vault（不打印）',
+      '  npm whoami                用 vault 里的 token 验证 npm 登录',
+      '  npm publish [dir] [--tag] 用 vault 里的 token 发布（token 不进 argv/shell 历史）',
+      '  release setup|login|plan|publish|status|ledger',
+      '  release npm workflow|dispatch|verify|bootstrap',
+      '  release channels discover|test',
+      '                            软件发布：GitHub Release + npm(OIDC) + 企微/飞书公告',
+      '  github capture            从当前页面抓 GitHub token 存 vault',
+      '  github whoami             用 GITHUB_TOKEN 验证身份',
+      '  github repo create <name> [--private]',
+      '  github release <owner/repo> <tag> [--file <path>]...',
       '  vault-materialize --vendor X --profile P [--region R]',
       '                            vault → 厂商 CLI 物化（凭据不经过客户端进程）',
       '  vault-status --vendor X --profile P      看 vault 条目是否存在',
@@ -428,6 +557,459 @@ async function main() {
     return 0;
   }
 
+  if (cmd === 'vault-capture-regex') {
+    // 通用：按正则从当前页面取一次性密钥，直接写 vault（不回传、不打印明文）
+    const regex = String(val('--regex', ''));
+    const name = String(val('--name', ''));
+    const env = String(val('--env', name));
+    const mode = String(val('--mode', 'text')) === 'input' ? 'input_regex' : 'regex';
+    if (!regex || !name) {
+      console.log('用法：vault-capture-regex --regex <正则> --name <VAULT项> [--env ENV] [--mode text|input]');
+      return 2;
+    }
+    const r = await daemonPost('/capture-vault', {
+      mode,
+      regex,
+      items: [{ field: 'token', name, env }],
+      reason: 'srvprice client 按用户要求把页面密钥存入 vault'
+    }, 30000);
+    out(r);
+    return r.ok ? 0 : 6;
+  }
+
+  // ---- vault sync：本机为真源，43 只做服务器注入 ----
+  if (cmd === 'vault' && args[1] === 'sync') {
+    const sub = args[2] || 'status';
+    const yes = has('--yes');
+    const overwrite = has('--overwrite');
+    const os = require('os');
+    let remote = null;
+    try {
+      remote = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.srv', 'remote.json'), 'utf8'));
+    } catch (_) { /* 未配置远端 */ }
+    if (!remote || !remote.apiUrl) {
+      console.error('读不到 ~/.srv/remote.json（远端未配置）');
+      return 2;
+    }
+    const remoteCall = (method, pathname) => new Promise((resolve) => {
+      const url = new URL(pathname, remote.apiUrl);
+      const req = http.request({
+        hostname: url.hostname,
+        port: url.port || 80,
+        path: url.pathname + url.search,
+        method,
+        timeout: 30000,
+        headers: { authorization: 'Bearer ' + remote.token }
+      }, (res) => {
+        let b = '';
+        res.on('data', (d) => { b += d; });
+        res.on('end', () => {
+          let j = null;
+          try { j = JSON.parse(b); } catch (_) { /* 非 JSON */ }
+          resolve({ status: res.statusCode, json: j });
+        });
+      });
+      req.on('error', (e) => resolve({ status: 0, error: e.message }));
+      req.on('timeout', () => { req.destroy(); resolve({ status: 0, error: 'timeout' }); });
+      req.end();
+    });
+
+    const localItems = vaultlib.listItems();
+    const byName = new Map(localItems.map((i) => [i.name, i]));
+    const envNameOf = (it) => it.env_name || it.name.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    const r = await remoteCall('GET', '/api/vault/hashes');
+    if (r.status !== 200 || !Array.isArray(r.json && r.json.items)) {
+      console.error('拉远端哈希失败：' + (r.error || 'HTTP ' + r.status));
+      return 6;
+    }
+    const remoteMap = new Map(r.json.items.map((i) => [i.name, i]));
+    const hashJs = path.join(__dirname, '..', 'tools', 'vault-hash.js');
+    const classify = [];
+    for (const it of localItems) {
+      const rem = remoteMap.get(it.name);
+      // server 类型存的是 SSH 资料，不是 env 密钥：不比哈希、不自动推送
+      if (it.type === 'server') {
+        classify.push({ name: it.name, state: 'server' });
+        continue;
+      }
+      // 先算本机哈希：空值（占位条目）不参与同步
+      const h = spawnSync(process.execPath,
+        [vaultlib.vaultCli(), 'run', it.name, `node "${hashJs}" ${envNameOf(it)}`],
+        { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+      const localHash = String(h.stdout || '').trim();
+      if (!localHash) { classify.push({ name: it.name, state: 'local-empty' }); continue; }
+      if (!rem) { classify.push({ name: it.name, state: 'only-local' }); continue; }
+      if (rem.type === 'server') {
+        classify.push({ name: it.name, state: 'server' });
+        continue;
+      }
+      if (rem.secret_sha == null) { classify.push({ name: it.name, state: 'no-remote-secret' }); continue; }
+      classify.push({ name: it.name, state: localHash === rem.secret_sha ? 'same' : 'conflict' });
+    }
+    for (const [name] of remoteMap) {
+      if (!byName.has(name)) classify.push({ name, state: 'only-remote' });
+    }
+    const counts = classify.reduce((a, c) => { a[c.state] = (a[c.state] || 0) + 1; return a; }, {});
+
+    if (sub === 'status') {
+      out({ local: localItems.length, remote: remoteMap.size, counts, items: classify });
+      return 0;
+    }
+
+    if (sub === 'push') {
+      const pushJs = path.join(__dirname, '..', 'tools', 'vault-push.js');
+      const plan = classify.filter((c) => c.state === 'only-local' || (c.state === 'conflict' && overwrite));
+      const conflicts = classify.filter((c) => c.state === 'conflict');
+      if (!yes) {
+        out({ dry_run: true, push: plan.map((c) => c.name), conflicts: conflicts.map((c) => c.name) });
+        return 0;
+      }
+      const results = [];
+      for (const c of plan) {
+        const it = byName.get(c.name);
+        const h = spawnSync(process.execPath,
+          [vaultlib.vaultCli(), 'run', it.name,
+            `node "${pushJs}" ${it.name} ${it.type || 'password'} ${envNameOf(it)}`],
+          { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+        let line = String(h.stdout || '').trim().split('\n').pop();
+        let j = null;
+        try { j = JSON.parse(line); } catch (_) { /* 解析失败给个兜底 */ }
+        results.push(j || { name: c.name, ok: false, error: String(h.stderr || '').slice(0, 120) });
+      }
+      out({
+        pushed: results.filter((x) => x.ok).length,
+        failed: results.filter((x) => !x.ok).length,
+        skipped_conflicts: overwrite ? 0 : conflicts.length,
+        results
+      });
+      return results.some((x) => !x.ok) ? 5 : 0;
+    }
+
+    if (sub === 'pull') {
+      const only = val('--name');
+      const plan = classify.filter((c) => c.state === 'only-remote' ||
+        (only && c.name === only) ||
+        (has('--all') && c.state !== 'same'));
+      if (!yes) {
+        out({ dry_run: true, pull: plan.map((c) => c.name) });
+        return 0;
+      }
+      const pullJs = path.join(__dirname, '..', 'tools', 'vault-pull.js');
+      const results = [];
+      for (const c of plan) {
+        const rem = remoteMap.get(c.name);
+        const h = spawnSync(process.execPath,
+          [pullJs, c.name, (rem && rem.type) || 'password', ''],
+          { encoding: 'utf8', windowsHide: true, timeout: 60000 });
+        let line = String(h.stdout || '').trim().split('\n').pop();
+        let j = null;
+        try { j = JSON.parse(line); } catch (_) { /* 解析失败给个兜底 */ }
+        results.push(j || { name: c.name, ok: false, error: String(h.stderr || '').slice(0, 120) });
+      }
+      out({
+        pulled: results.filter((x) => x.ok).length,
+        failed: results.filter((x) => !x.ok).length,
+        results
+      });
+      return results.some((x) => !x.ok) ? 5 : 0;
+    }
+
+    console.log('用法：vault sync status | vault sync push [--overwrite] [--yes] | vault sync pull [--name X|--all] [--yes]');
+    return 2;
+  }
+
+  // ---- github（自用发布通道）：token 只进 vault，运行时注入 ----
+  if (cmd === 'github' || cmd === 'gh') {
+    const sub = args[1];
+    const token = process.env.GITHUB_TOKEN || '';
+    if (sub === 'capture') {
+      const r = await daemonPost('/capture-vault', {
+        mode: 'input_regex',
+        regex: val('--regex', 'github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{30,}'),
+        items: [{ field: 'token', name: 'GITHUB_TOKEN', env: 'GITHUB_TOKEN' }],
+        reason: 'srvprice client：按用户要求把 GitHub token 存入 vault'
+      }, 30000);
+      out(r);
+      return r.ok ? 0 : 6;
+    }
+    const api = async (method, pathname, body) => {
+      const res = await fetch('https://api.github.com' + pathname, {
+        method,
+        headers: Object.assign({
+          authorization: 'Bearer ' + token,
+          accept: 'application/vnd.github+json',
+          'user-agent': 'srvprice-client'
+        }, body ? { 'content-type': 'application/json' } : {}),
+        body: body ? JSON.stringify(body) : undefined
+      });
+      let j = null;
+      try { j = await res.json(); } catch (_) { /* 非 JSON */ }
+      return { status: res.status, json: j };
+    };
+    if (!token) {
+      console.error('没有 GITHUB_TOKEN：用 `vault-cli run GITHUB_TOKEN "node bin/srvprice-client.js github ..."`，或先 github capture');
+      return 2;
+    }
+    if (sub === 'whoami') {
+      const r = await api('GET', '/user');
+      out({ ok: r.status === 200, login: r.json && r.json.login, status: r.status });
+      return r.status === 200 ? 0 : 5;
+    }
+    if (sub === 'repo' && args[2] === 'create') {
+      const name = args[3];
+      if (!name) { console.log('用法：github repo create <name> [--private]'); return 2; }
+      const r = await api('POST', '/user/repos', { name, private: has('--private') });
+      out({
+        ok: r.status === 201,
+        repo: r.json && r.json.full_name,
+        url: r.json && r.json.html_url,
+        status: r.status,
+        error: r.json && r.json.message
+      });
+      return r.status === 201 ? 0 : 5;
+    }
+    if (sub === 'release') {
+      const repo = args[2];
+      const tag = args[3];
+      if (!repo || !tag) {
+        console.log('用法：github release <owner/repo> <tag> [--name N] [--body B] [--file <path>]...');
+        return 2;
+      }
+      const r = await api('POST', `/repos/${repo}/releases`, {
+        tag_name: tag, name: val('--name', tag), body: String(val('--body', ''))
+      });
+      if (r.status !== 201) {
+        out({ ok: false, error: r.json && r.json.message, status: r.status });
+        return 5;
+      }
+      const upload = String((r.json && r.json.upload_url) || '').replace(/\{\?name,label\}/, '');
+      const assets = [];
+      for (const f of vals('--file')) {
+        if (!fs.existsSync(f)) { assets.push({ file: f, ok: false, error: 'not found' }); continue; }
+        const res = await fetch(upload + '?name=' + encodeURIComponent(path.basename(f)), {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer ' + token,
+            'content-type': inferContentType(f),
+            'user-agent': 'srvprice-client'
+          },
+          body: fs.readFileSync(f)
+        });
+        let j = null;
+        try { j = await res.json(); } catch (_) { /* 非 JSON */ }
+        assets.push({ file: path.basename(f), ok: res.status === 201, error: res.status === 201 ? null : (j && j.message) });
+      }
+      out({ ok: true, tag, url: r.json && r.json.html_url, assets });
+      return assets.some((a) => !a.ok) ? 5 : 0;
+    }
+    console.log('用法：github capture | github whoami | github repo create <name> [--private] | github release <owner/repo> <tag> [--file <path>]...');
+    return 2;
+  }
+
+  // ---- npm（自用发布通道）：token 只进 vault，运行时注入 ----
+  if (cmd === 'npm') {
+    const sub = args[1];
+    const REG = 'npm_[A-Za-z0-9]{30,}';
+    const tokenRef = process.platform === 'win32' ? '%NPM_TOKEN%' : '$NPM_TOKEN';
+    const regFlag = '--//registry.npmjs.org/:_authToken=' + tokenRef;
+    const viaVault = (inner, cwd) => {
+      const r = spawnSync(process.execPath, [vaultlib.vaultCli(), 'run', 'NPM_TOKEN', inner],
+        { cwd: cwd || process.cwd(), stdio: 'inherit', windowsHide: true, timeout: 300000 });
+      return r.status == null ? 1 : r.status;
+    };
+    if (sub === 'capture') {
+      const r = await daemonPost('/capture-vault', {
+        mode: 'input_regex',
+        regex: val('--regex', REG),
+        items: [{ field: 'token', name: 'NPM_TOKEN', env: 'NPM_TOKEN' }],
+        reason: 'srvprice client：按用户要求在浏览器里生成 npm token 后直接存入 vault'
+      }, 30000);
+      out(r);
+      return r.ok ? 0 : 6;
+    }
+    if (sub === 'whoami') {
+      return viaVault('npm whoami --registry=https://registry.npmjs.org ' + regFlag);
+    }
+    if (sub === 'publish') {
+      const dir = path.resolve(val('--dir', args[2] && !String(args[2]).startsWith('--') ? args[2] : process.cwd()));
+      if (!fs.existsSync(path.join(dir, 'package.json'))) {
+        console.log('没有找到 package.json：' + dir);
+        return 4;
+      }
+      const tags = has('--tag') ? ' --tag ' + val('--tag') : '';
+      return viaVault('npm publish --access public --registry=https://registry.npmjs.org ' + regFlag + tags, dir);
+    }
+    console.log('用法：npm capture [--regex R] | npm whoami | npm publish [dir] [--tag T]');
+    return 2;
+  }
+
+  // ---- 软件发布：GitHub Release + npm(OIDC) + 企业微信/飞书 ----
+  if (cmd === 'release') {
+    const sub = args[1];
+    const common = {
+      cwd: process.cwd(),
+      configPath: val('--config', ''),
+      repo: val('--repo', ''),
+      workdir: val('--workdir', ''),
+      repoRoot: val('--repo-root', ''),
+      artifact: val('--artifact', ''),
+      version: val('--version', ''),
+      tag: val('--tag', ''),
+      files: vals('--file'),
+      notes: val('--notes', ''),
+      notesFile: val('--notes-file', ''),
+      only: val('--only', ''),
+      skip: val('--skip', ''),
+      yes: has('--yes'),
+      replaceAssets: has('--replace-assets'),
+      announcePartial: has('--announce-partial'),
+      argv: process.argv.slice(2),
+    };
+
+    if (sub === 'setup') {
+      const overrides = {};
+      if (val('--repo', '')) overrides.repo = val('--repo', '');
+      if (val('--artifact', '')) overrides.artifact = { path: val('--artifact', '') };
+      if (val('--feishu-chat', '')) overrides.channels = { feishu: { chat_id: val('--feishu-chat', '') } };
+      if (val('--github-client-id', '')) overrides.oauth = { client_id: val('--github-client-id', '') };
+      const cfg = releaseConfig.load({ cwd: process.cwd(), configPath: val('--config', ''), overrides });
+      const file = path.join(process.cwd(), 'release.json');
+      if (has('--write')) {
+        const doc = {
+          schema_version: cfg.schema_version,
+          repo: cfg.repo,
+          artifact: cfg.artifact,
+          github: cfg.github,
+          npm: cfg.npm,
+          channels: cfg.channels,
+          oauth: cfg.oauth,
+          policy: cfg.policy,
+        };
+        fs.writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
+      }
+      const channels = releaseConfig.enabledChannels(cfg);
+      out({
+        ok: true,
+        release_json: has('--write') ? file : null,
+        config: cfg,
+        vault_items: releaseCreds.checkItems(release.requiredItems(cfg, channels)),
+      });
+      return 0;
+    }
+
+    if (sub === 'login') {
+      if (has('--whoami')) {
+        const token = process.env.GITHUB_RELEASE_TOKEN || '';
+        if (!token) { console.log('缺少 GITHUB_RELEASE_TOKEN'); return 6; }
+        const client = releaseGithub.createClient({ token });
+        const r = await client.whoami();
+        out({ ok: r.status === 200, login: r.json && r.json.login, status: r.status });
+        return r.status === 200 ? 0 : 5;
+      }
+      if (has('--status')) {
+        const st = releaseCreds.checkItems([releaseCreds.ITEMS.githubToken])[0];
+        if (!st.exists) { out({ ok: false, exists: false, item: st.name }); return 4; }
+        const cmd = `"${process.execPath}" "${process.argv[1]}" release login --whoami`;
+        const r = spawnSync(process.execPath, [vaultlib.vaultCli(), 'run', st.name, cmd], { encoding: 'utf8', windowsHide: true });
+        const line = String(r.stdout || '').split(/\r?\n/).filter((x) => x.trim().startsWith('{')).pop();
+        let body = {};
+        try { body = JSON.parse(line || '{}'); } catch (_) {}
+        out(Object.assign({ ok: r.status === 0, item: st.name }, body));
+        return r.status === 0 ? 0 : 5;
+      }
+      const r = await release.login({
+        clientId: val('--client-id', ''),
+        scopes: val('--scope', 'repo'),
+        onCode: (c) => {
+          console.log(`在浏览器打开 ${c.verificationUri}，输入代码：${c.userCode}（有效期 ${Math.round(c.expiresIn / 60)} 分钟）`);
+        },
+      });
+      out(r);
+      return r.ok ? 0 : (r.code || 5);
+    }
+
+    if (sub === 'plan') {
+      const p = release.buildPlan(common);
+      out(p);
+      return p.ok ? 0 : 4;
+    }
+
+    if (sub === 'publish') {
+      const r = await release.publish(common);
+      // materialize 成功时子进程已经输出了完整结果，父进程不再重复打印。
+      if (!(r && r.delegated && r.ok)) out(r);
+      if (r.code === 7) console.error('当前为 dry-run：确认无误后加 --yes 执行发布。');
+      return r.ok ? 0 : (r.code || 5);
+    }
+
+    if (sub === 'status') {
+      const r = release.status({ key: val('--id', '') || val('--key', '') });
+      out(r);
+      return r.ok ? 0 : (r.code || 4);
+    }
+
+    if (sub === 'ledger') {
+      out(release.listLedger({ limit: Number(val('--limit', '20')) || 20 }));
+      return 0;
+    }
+
+    if (sub === 'npm') {
+      const nsub = args[2];
+      if (nsub === 'workflow') {
+        const r = await release.npmWorkflow({ configPath: val('--config', ''), write: has('--write') });
+        out(r);
+        return r.ok ? 0 : (r.code || 5);
+      }
+      if (nsub === 'dispatch') {
+        const r = await release.npmDispatch({
+          configPath: val('--config', ''),
+          version: val('--version', ''),
+          distTag: val('--dist-tag', ''),
+          ref: val('--ref', ''),
+          yes: has('--yes'),
+          argv: process.argv.slice(2),
+        });
+        out(r);
+        return r.ok ? 0 : (r.code || 5);
+      }
+      if (nsub === 'verify') {
+        const r = await release.npmVerify({
+          configPath: val('--config', ''),
+          version: val('--version', ''),
+          timeoutMs: Number(val('--timeout', '0')) * 1000 || undefined,
+        });
+        out(r);
+        return r.ok ? 0 : (r.code || 5);
+      }
+      if (nsub === 'bootstrap') {
+        const r = release.npmBootstrap({ configPath: val('--config', '') });
+        console.log(r.text);
+        return 0;
+      }
+      console.log('用法：release npm workflow [--write|--check] | dispatch --version X [--ref main] [--yes] | verify --version X | bootstrap');
+      return 2;
+    }
+
+    if (sub === 'channels') {
+      const csub = args[2];
+      if (csub === 'discover') {
+        const r = await release.channelsDiscover({ channel: val('--channel', 'feishu'), name: val('--name', '') });
+        out(r);
+        return r.ok ? 0 : (r.code || 5);
+      }
+      if (csub === 'test') {
+        const r = await release.channelsTest({ channel: val('--channel', ''), chatId: val('--chat-id', ''), yes: has('--yes') });
+        out(r);
+        return r.ok ? 0 : (r.code || 5);
+      }
+      console.log('用法：release channels discover --feishu [--name X] | test --channel wecom|feishu [--yes]');
+      return 2;
+    }
+
+    console.log('用法：release setup|login|plan|publish|status|ledger|npm ...|channels ...（详见 docs/release.md）');
+    return 2;
+  }
+
   if (cmd === 'vault-capture-text') {
     // 抓“标签 + 文本值”形式的密钥（百度/火山成功弹窗），直接写 vault
     const vendor = String(val('--vendor', 'baidu')).toLowerCase();
@@ -478,6 +1060,45 @@ async function main() {
     return r.ok ? 0 : 6;
   }
 
+  // 把 env 里的 CSDN MCP token 下发给已配对的扩展（token 只从 env 取，不打印）
+  if (cmd === 'csdn-config') {
+    const token = process.env.CSDN_PUBLISH_MCP_TOKEN || '';
+    if (!token) {
+      out({ ok: false, error: '缺少 CSDN_PUBLISH_MCP_TOKEN（用 load-token / run-with-items 注入后运行）' });
+      return 2;
+    }
+    const port = cfg.defaultPort();
+    const mcpPort = Number(process.env.CSDN_PUBLISH_MCP_PORT || 3721);
+    const payload = {
+      token,
+      serverUrl: 'ws://127.0.0.1:' + mcpPort,
+      enabled: true
+    };
+    const r = await new Promise((resolve) => {
+      const body = JSON.stringify(payload);
+      const req = http.request({
+        host: '127.0.0.1', port, path: '/csdn-config', method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-srvprice-token': cfg.readToken(),
+          'content-length': Buffer.byteLength(body)
+        },
+        timeout: 20000
+      }, (res) => {
+        let d = '';
+        res.on('data', (c) => { d += c; });
+        res.on('end', () => {
+          try { resolve(JSON.parse(d)); } catch (_) { resolve({ ok: false, error: 'bad json', raw: d.slice(0, 200) }); }
+        });
+      });
+      req.on('error', (e) => resolve({ ok: false, error: e.message }));
+      req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: 'timeout' }); });
+      req.write(body); req.end();
+    });
+    out(r);
+    return r.ok ? 0 : 6;
+  }
+
   if (cmd === 'shot') {
     // 截当前厂商控制台标签页，保存 PNG 并返回路径
     const r = await daemonPost('/screenshot', {}, 30000);
@@ -511,6 +1132,7 @@ async function main() {
     }
     console.log(`[gate] 已弹出人工门（${id}）：${message}`);
     console.log('[gate] 等你在页面右下角点「我完成了」…');
+    const dismissGate = () => daemonExec({ step_id: 'gate-dismiss', do: { action: 'prompt', id, dismiss: true } }, 8000);
     const deadline = Date.now() + timeout * 1000;
     while (Date.now() < deadline) {
       await new Promise((r2) => setTimeout(r2, 1500));
@@ -519,10 +1141,11 @@ async function main() {
         out({ ok: true, id, at: s.detail.at, via: 'button' });
         return 0;
       }
-      // 条件满足也自动放行（比如登录后页面出现“用户列表”）
+      // 条件满足也自动放行（比如登录后页面出现“用户列表”）；自动放行后把卡片收起
       if (untilText) {
         const t = await daemonExec({ step_id: 'until', do: { action: 'has_text', texts: [untilText] } });
         if (t.ok && t.detail && t.detail[untilText]) {
+          await dismissGate();
           out({ ok: true, id, via: 'text', matched: untilText });
           return 0;
         }
@@ -530,6 +1153,7 @@ async function main() {
       if (untilNotText) {
         const t = await daemonExec({ step_id: 'until-not', do: { action: 'has_text', texts: [untilNotText] } });
         if (t.ok && t.detail && t.detail[untilNotText] === false) {
+          await dismissGate();
           out({ ok: true, id, via: 'text-gone', matched: untilNotText });
           return 0;
         }
@@ -538,6 +1162,7 @@ async function main() {
         const r2 = await daemonExec({ step_id: 'until-url', do: { action: 'report' } });
         const url = r2 && r2.detail && r2.detail.url;
         if (url && String(url).includes(untilUrl)) {
+          await dismissGate();
           out({ ok: true, id, via: 'url', matched: untilUrl });
           return 0;
         }
@@ -552,6 +1177,913 @@ async function main() {
     const r = await daemonPost('/probe', {});
     out(r);
     return r.ok ? 0 : 6;
+  }
+
+  if (cmd === 'storage-state') {
+    // 导出当前目标标签页的登录态（Playwright storage_state 形状），只落本地文件，不打印内容。
+    // 用途：把用户本机已登录的 CSDN 会话导入 publisher（登录态不过对话）。
+    const platform = String(val('--platform', 'csdn'));
+    const domain = String(val('--domain', platform === 'csdn' ? 'csdn.net' : platform));
+    const outFile = path.resolve(String(val('--out', path.join(cfg.appDir(), platform + '-storage-state.json'))));
+    // 有些平台的登录 cookie 是 HttpOnly 且名字不通用（如博客园 ASP.NET Core cookie），
+    // document.cookie 看不到，必须按名字 get。这里补已知的 HttpOnly 名字。
+    const EXTRA_COOKIES = {
+      cnblogs: ['.Cnblogs.AspNetCore.Cookies', '.AspNetCore.Cookies'],
+      weibo: ['SUB', 'SUBP', 'SSOLoginState'],
+      zhihu: ['z_c0'],
+      weixin: ['slave_sid', 'bizuin', 'data_ticket']
+    };
+    const r = await daemonExec({
+      step_id: 'storage-state',
+      do: {
+        action: 'storage_state',
+        domain,
+        url_contains: String(val('--url-contains', domain)),
+        extra_names: EXTRA_COOKIES[platform] || undefined
+      }
+    }, 30000);
+    if (!r || !r.ok || !r.detail) {
+      out({ ok: false, error: (r && r.error) || 'storage_state failed' });
+      return 6;
+    }
+    fs.mkdirSync(path.dirname(outFile), { recursive: true });
+    fs.writeFileSync(outFile, JSON.stringify(r.detail), { mode: 0o600 });
+    out({
+      ok: true,
+      file: outFile,
+      cookies: (r.detail.cookies || []).length,
+      cookie_names: (r.detail.cookies || []).map((c) => c.name).sort(),
+      origins: (r.detail.origins || []).map((o) => o.origin),
+      note: '文件含登录 Cookie（含 HttpOnly），只用于导入 publisher，别外传/别打印'
+    });
+    return 0;
+  }
+
+  if (cmd === 'article' && args[1] === 'push') {
+    // 直接用用户自己的浏览器把一篇 Markdown 推到平台（第一版：CSDN）。
+    //   用法：article push csdn --file <md> [--title T] [--publish] [--keep-tabs]
+    // 默认只保存草稿；--publish 才会点「发布文章」（走两段弹窗）。
+    const platform = String(args[2] || '');
+    if (platform !== 'csdn') {
+      console.log('目前只支持 csdn');
+      return 2;
+    }
+    const file = val('--file');
+    if (!file) {
+      console.log('用法：article push csdn --file <md> [--title T] [--publish] [--keep-tabs]');
+      return 2;
+    }
+    const mdPath = path.resolve(String(file));
+    if (!fs.existsSync(mdPath)) { console.log('找不到文件：' + mdPath); return 4; }
+    const lines = fs.readFileSync(mdPath, 'utf8').split(/\r?\n/);
+    let title = String(val('--title', ''));
+    let start = 0;
+    if (!title) {
+      const i = lines.findIndex((l) => /^#\s+/.test(l));
+      if (i >= 0) { title = lines[i].replace(/^#\s+/, '').trim(); start = i + 1; }
+    }
+    if (!title) { console.log('缺标题：文件首行写「# 标题」或用 --title'); return 2; }
+    const body = lines.slice(start).join('\n').trim();
+    if (!body) { console.log('正文为空：标题下面要有内容'); return 2; }
+
+    const opened = [];
+    const exec = async (step, timeoutMs) => {
+      const r = await daemonExec(step, timeoutMs || 60000);
+      const m = /(?:new_tab|tab):(\d+)/.exec(String((r && r.detail) || ''));
+      if (m) opened.push(Number(m[1]));
+      return r;
+    };
+    const probeText = async () => {
+      const p = await daemonPost('/probe', {}, 15000);
+      const frames = (p && p.detail && p.detail.frames) || [];
+      return frames.map((f) => String(f.text_sample || '')).join(' ');
+    };
+    const openStep = {
+      step_id: 'open_editor',
+      do: { action: 'open', url: 'https://editor.csdn.net/md/', new_tab: true },
+      verify: { text: '发布文章|保存|标题|Markdown', timeout_ms: 20000 },
+      fail_when: { text: '登录' },
+      login_wall: {
+        message: '请先登录 CSDN；登录后自动继续，检测不到时点「我已完成」',
+        timeout_ms: 300000,
+        auto: { text: '发布文章|Markdown|保存草稿', timeout_ms: 300000 }
+      }
+    };
+    let r = await exec(openStep);
+    if (!r.ok && /登录|登入|login|sign\s*in/i.test(String(r.error || ''))) {
+      const w = await waitHumanGate('CSDN 分发', openStep, { reason: 'login_wall', error: r.error });
+      if (w.ok) {
+        r = await exec(Object.assign({}, openStep, {
+          do: Object.assign({}, openStep.do, { new_tab: false })
+        }));
+      }
+    }
+    if (!r.ok) { out({ ok: false, step: 'open_editor', error: r.error }); return 6; }
+
+    const t = await exec({ step_id: 'fill_title', do: { action: 'fill_title', value: title },
+      verify: { text: '' }, fail_when: {} });
+    if (!t.ok) { out({ ok: false, step: 'fill_title', error: t.error }); return 6; }
+
+    const hint = body.replace(/^[#>*\-\s`]+/gm, ' ').replace(/\s+/g, ' ').trim().slice(0, 10);
+    const b = await exec({ step_id: 'fill_body', do: { action: 'fill_body', value: body },
+      verify: { text: hint, timeout_ms: 15000 }, fail_when: {} });
+    if (!b.ok) { out({ ok: false, step: 'fill_body', error: b.error, hint }); return 6; }
+
+    // 保存草稿：先点按钮，找不到按钮就看自动保存状态
+    let saved = await exec({ step_id: 'save_draft', do: { action: 'dom_click', text: '保存草稿' },
+      verify: { text: '文章已保存|保存成功|草稿已保存', timeout_ms: 8000 }, fail_when: {} });
+    if (!saved.ok) {
+      saved = await exec({ step_id: 'save_draft2', do: { action: 'dom_click', text: '保存' },
+        verify: { text: '文章已保存|保存成功|草稿已保存', timeout_ms: 8000 }, fail_when: {} });
+    }
+    if (!saved.ok) {
+      // CSDN 标题+正文填好后会自动保存，URL 里会出现 articleId —— 这算保存成功
+      const txt = await probeText();
+      const rep = await daemonExec({ step_id: 'report', do: { action: 'report' } }, 10000);
+      const u = (rep && rep.detail && rep.detail.url) || '';
+      saved = {
+        ok: /articleId=\d+/.test(u) || /文章已保存|保存成功|草稿已保存/.test(txt),
+        detail: u.includes('articleId=') ? 'autosave:url' : (txt ? 'autosave:probe' : 'unsaved')
+      };
+    }
+
+    let url = '';
+    if (has('--publish')) {
+      const pub = await exec({ step_id: 'publish', do: { action: 'publish_modal' },
+        verify: { text: '' }, fail_when: {} }, 90000);
+      const deadline = Date.now() + 90000;
+      while (Date.now() < deadline) {
+        await new Promise((r2) => setTimeout(r2, 2000));
+        const rep = await daemonExec({ step_id: 'report', do: { action: 'report' } }, 10000);
+        const u = (rep && rep.detail && rep.detail.url) || '';
+        if (/blog\.csdn\.net\/[^/]+\/article\/details\/\d+/.test(u)) { url = u.split('?')[0]; break; }
+      }
+      if (!url) {
+        out({ ok: false, step: 'publish', error: (pub && pub.error) || '未抓到文章 URL', saved: saved.ok });
+        return 6;
+      }
+    }
+
+    const keep = has('--keep-tabs');
+    if (!keep && opened.length) await daemonCloseTabs(opened);
+    out({ ok: true, platform, title, body_chars: body.length, saved: saved.ok,
+      detail: saved.detail || null, url, tabs_closed: !keep });
+    return 0;
+  }
+
+  if (cmd === 'article' && args[1] === 'publish') {
+    // 发布腿：在用户浏览器里打开草稿编辑页，agent 点发布（两段式），再核验公网 URL。
+    //   用法：article publish csdn|zhihu --article <draftId> [--keep-tabs] [--no-verify]
+    const platform = String(args[2] || '');
+    const aid = String(val('--article', ''));
+    if ((platform !== 'csdn' && platform !== 'zhihu') || !aid) {
+      console.log('用法：article publish csdn|zhihu --article <draftId> [--keep-tabs] [--no-verify]');
+      return 2;
+    }
+    const opened = [];
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const exec = async (step, timeoutMs) => {
+      const r = await daemonExec(step, timeoutMs || 60000);
+      const m = /(?:new_tab|tab):(\d+)/.exec(String((r && r.detail) || ''));
+      if (m) opened.push(Number(m[1]));
+      return r;
+    };
+    const reportUrl = async () => {
+      const rep = await daemonExec({ step_id: 'report', do: { action: 'report' } }, 10000);
+      return (rep && rep.detail && rep.detail.url) || '';
+    };
+    const waitUrl = async (re, ms) => {
+      const dl = Date.now() + ms;
+      while (Date.now() < dl) {
+        const u = await reportUrl();
+        if (re.test(u)) return u;
+        await sleep(2000);
+      }
+      return '';
+    };
+    const draftUrl = platform === 'csdn'
+      ? 'https://editor.csdn.net/md?articleId=' + aid
+      : 'https://zhuanlan.zhihu.com/p/' + aid + '/edit';
+    const open = await exec({
+      step_id: 'open_draft',
+      do: { action: 'open', url: draftUrl, new_tab: true },
+      verify: {
+        text: platform === 'csdn' ? '发布|Markdown|编辑' : '发布|编辑|正文',
+        timeout_ms: 30000
+      },
+      fail_when: {}
+    });
+    if (!open.ok) { out({ ok: false, step: 'open_draft', error: open.error }); return 6; }
+    // 扩展热载会清掉 targetTabId：显式把目标切回刚打开的这个草稿页
+    if (opened.length) await daemonPost('/use-tab', { tabId: opened[opened.length - 1] });
+    let url = '';
+    if (platform === 'csdn') {
+      const pub = await exec({
+        step_id: 'publish',
+        do: { action: 'publish_modal' },
+        verify: { text: '' },
+        fail_when: {}
+      }, 90000);
+      url = await waitUrl(
+        /blog\.csdn\.net\/[^/]+\/article\/details\/\d+|mp\.csdn\.net\/mp_blog\/creation\/success\/\d+/,
+        90000);
+      if (!url) {
+        out({ ok: false, step: 'publish', error: (pub && pub.error) || '未抓到文章 URL',
+          current: await reportUrl() });
+        return 6;
+      }
+      // 成功页（正在审核）不会自动跳文章页：点「查看文章」，同页或新标签都接受
+      if (/creation\/success/.test(url)) {
+        await exec({ step_id: 'open_article', do: { action: 'click', match: { text: '查看文章' } },
+          verify: { text: '' }, fail_when: {} });
+        const direct = await waitUrl(/blog\.csdn\.net\/[^/]+\/article\/details\/\d+/, 20000);
+        if (direct) {
+          url = direct;
+        } else {
+          const tabs = await daemonGet('/tabs');
+          const hit = ((tabs && tabs.tabs) || [])
+            .find((t) => /blog\.csdn\.net\/[^/]+\/article\/details\/\d+/.test(String(t.url || '')));
+          if (hit) {
+            await daemonPost('/use-tab', { tabId: hit.id });
+            opened.push(Number(hit.id));
+            url = String(hit.url);
+          }
+        }
+      }
+      url = url.split('?')[0];
+    } else {
+      const p1 = await exec({
+        step_id: 'publish_1',
+        do: { action: 'click', match: { text: '发布', last: true } },
+        verify: { text: '' }, fail_when: {}
+      });
+      await sleep(2500);
+      const p2 = await exec({
+        step_id: 'publish_2',
+        do: { action: 'click', match: { text: '发布', last: true } },
+        verify: { text: '' }, fail_when: {}
+      });
+      url = await waitUrl(new RegExp('zhuanlan\\.zhihu\\.com/p/' + aid + '(\\?|$|#|/)'), 90000);
+      if (!url) {
+        out({ ok: false, step: 'publish', error: (p2 && p2.error) || '未跳到公开页',
+          first: (p1 && p1.error) || null, current: await reportUrl() });
+        return 6;
+      }
+      url = url.split('?')[0];
+    }
+    // 公网核验：先直连；被反爬（403/空标题）时用用户浏览器打开一次，读页面标题
+    let verify = null;
+    if (!has('--no-verify')) {
+      const direct = await verifyPublic(url);
+      if (direct && !direct.error && direct.status < 400 && direct.title) {
+        verify = direct;
+      } else {
+        const o = await exec({
+          step_id: 'verify_open',
+          do: { action: 'open', url, new_tab: true },
+          verify: { text: '' }, fail_when: {}
+        });
+        await sleep(3000);
+        const rep = await daemonExec({ step_id: 'report', do: { action: 'report' } }, 10000);
+        verify = {
+          http: direct,
+          browser: o.ok ? {
+            url: (rep && rep.detail && rep.detail.url) || url,
+            title: (rep && rep.detail && rep.detail.title) || ''
+          } : { error: o.error || 'open failed' }
+        };
+      }
+    }
+    const keep = has('--keep-tabs');
+    if (!keep && opened.length) await daemonCloseTabs(opened);
+    out({ ok: true, platform, article: aid, url, verify, tabs_closed: !keep });
+    return 0;
+  }
+
+  if (cmd === 'article' && args[1] === 'mark-published') {
+    const jid = String(val('--id', args[2]) || '');
+    const url = String(val('--url', '') || '');
+    const token = process.env.PUBLISHER_TOKEN || '';
+    if (!jid || !url || !token) {
+      out({ ok: false, error: '用法：article mark-published <jobId> --url <http(s) URL>（token 用 vault 注入 PUBLISHER_TOKEN）' });
+      return 2;
+    }
+    const pub = createPublisherClient({
+      baseUrl: String(val('--base', process.env.PUBLISHER_BASE || 'https://pub.xgeo.asia')),
+      token,
+    });
+    try {
+      const r = await pub.markPublished(jid, { url, note: String(val('--note', '') || '') });
+      out(r);
+      return 0;
+    } catch (e) {
+      out({ ok: false, error: e.message, status: e.status || 0 });
+      return e.status === 404 ? 4 : 6;
+    }
+  }
+
+  if (cmd === 'article' && args[1] === 'platforms') {
+    // 列出 MCP 支持的平台与当前浏览器登录态（账号名）
+    const mcpToken = process.env.CSDN_PUBLISH_MCP_TOKEN || '';
+    if (!mcpToken) {
+      out({ ok: false, error: '缺少 CSDN_PUBLISH_MCP_TOKEN' });
+      return 2;
+    }
+    const mcpUrl = String(process.env.CSDN_PUBLISH_MCP_URL || 'http://127.0.0.1:3721');
+    const mcp = createMcpBridge({ baseUrl: mcpUrl, token: mcpToken });
+    try {
+      const lp = await mcp.listPlatforms(has('--refresh'));
+      const arr = Array.isArray(lp) ? lp : (lp.platforms || []);
+      const rows = arr.map((p) => ({
+        platform: p.id, name: p.name,
+        authenticated: !!p.authenticated, account: p.username || '',
+        formats: (p.supportsFormat || []).join('|'),
+        error: p.error || '',
+      }));
+      out({ ok: true, count: rows.length,
+            authenticated: rows.filter((r) => r.authenticated).length, platforms: rows });
+      return 0;
+    } catch (e) {
+      out({ ok: false, error: 'MCP 桥不可达：' + e.message });
+      return 5;
+    }
+  }
+
+  if (cmd === 'article' && args[1] === 'login-all') {
+    // 每个平台开一个登录/创作者页面（新标签），人工登录用；不关任何标签。
+    const LOGIN_URLS = {
+      wechat: 'https://mp.weixin.qq.com/',
+      weibo: 'https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog',
+      zhihu: 'https://www.zhihu.com/signin',
+      juejin: 'https://juejin.cn/login',
+      baijiahao: 'https://baijiahao.baidu.com/',
+      cnblogs: 'https://account.cnblogs.com/signin',
+      douyin: 'https://creator.douyin.com/',
+      xiaohongshu: 'https://www.xiaohongshu.com/login',
+      toutiao: 'https://mp.toutiao.com/',
+      '51cto': 'https://home.51cto.com/login',
+      jianshu: 'https://www.jianshu.com/sign_in',
+      segmentfault: 'https://segmentfault.com/user/login',
+      oschina: 'https://www.oschina.net/home/login',
+      bilibili: 'https://passport.bilibili.com/login',
+      netease: 'https://mp.163.com/',
+      tencentcloud: 'https://cloud.tencent.com/login',
+      aliyun: 'https://account.aliyun.com/login/login.htm',
+    };
+    const health = await daemonGet('/health', 3000);
+    if (!health || health.ok !== true) {
+      out({ ok: false, error: '本地桥未运行：先执行 srvprice-client start' });
+      return 6;
+    }
+    const want = [];
+    for (const v of vals('--platforms')) {
+      for (const p of String(v).split(',')) if (p.trim()) want.push(p.trim());
+    }
+    const list = want.length ? want : Object.keys(LOGIN_URLS);
+    const results = [];
+    for (const p of list) {
+      const url = LOGIN_URLS[p];
+      if (!url) { results.push({ platform: p, ok: false, error: '未知平台' }); continue; }
+      const r = await daemonExec({
+        step_id: 'open-login-' + p,
+        do: { action: 'open', url, new_tab: true },
+        verify: { text: '' }, fail_when: {},
+      }, 60000);
+      results.push({ platform: p, url, ok: !!(r && r.ok),
+                     detail: (r && (r.detail || r.error)) || '' });
+      await new Promise((res) => setTimeout(res, 350));
+    }
+    out({ ok: results.every((r) => r.ok), opened: results.filter((r) => r.ok).length,
+          total: results.length, results });
+    return 0;
+  }
+
+  if (cmd === 'article' && args[1] === 'collect-stats') {
+    // 节点侧发布数据采集：打开创作后台 → 取页面文本 → 按标题定位 → 抽取审核/阅读/违规
+    // → POST /api/publications/{id}/stats。平台选择器配置在 stats/platforms.json。
+    const pubToken = process.env.PUBLISHER_TOKEN || '';
+    if (!pubToken) { out({ ok: false, error: '缺少 PUBLISHER_TOKEN' }); return 2; }
+    const health = await daemonGet('/health', 3000);
+    if (!health || health.ok !== true) { out({ ok: false, error: '本地桥未运行：先执行 srvprice-client start' }); return 6; }
+    const cfgPath = path.join(__dirname, '..', 'stats', 'platforms.json');
+    let scfg = {};
+    try { scfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); }
+    catch (e) { out({ ok: false, error: 'stats/platforms.json 读取失败：' + e.message }); return 2; }
+    const base = String(val('--base', process.env.PUBLISHER_BASE || 'https://pub.xgeo.asia'));
+    const baseOk = (() => {
+      try {
+        const u = new URL(base);
+        return u.protocol === 'https:' || ['127.0.0.1', 'localhost'].includes(u.hostname);
+      } catch (_) { return false; }
+    })();
+    if (!baseOk) {
+      out({ ok: false, error: 'PUBLISHER_BASE 必须是 https（本机调试可用 127.0.0.1）' });
+      return 2;
+    }
+    const pub = createPublisherClient({ baseUrl: base, token: pubToken });
+    const only = vals('--platforms').flatMap((v) => String(v).split(','))
+      .map((v) => v.trim()).filter(Boolean);
+    const limit = Number(val('--limit', '300'));
+    const maxPer = Number(val('--max', '40'));
+    const dry = has('--dry-run');
+    let pubs;
+    try { pubs = await pub.listPublications({ limit }); }
+    catch (e) { out({ ok: false, error: '拉取 publications 失败：' + e.message }); return 6; }
+    // 同一平台同一标题只认最新一条，避免重试留下的历史行被重复回填。
+    // 列表接口不保证顺序，显式按发布时间倒序，别把统计写到旧记录上。
+    const pubTime = (p) => Date.parse(p.published_at || p.created_at || '') || 0;
+    const ordered = (pubs || []).slice().sort((a, b) => pubTime(b) - pubTime(a));
+    const byPlat = {};
+    const seenTitle = {};
+    for (const p of ordered) {
+      if (!p || !p.platform) continue;
+      if (only.length && !only.includes(p.platform)) continue;
+      const tkey = p.platform + '|' + String(p.article_title || '').trim();
+      if (seenTitle[tkey]) continue;
+      seenTitle[tkey] = true;
+      (byPlat[p.platform] = byPlat[p.platform] || []).push(p);
+    }
+    const OUT_TITLE_LEN = 30;
+    const DEVTO_KEY_LEN = 20;
+    const DEFAULT_PAGE_WAIT = 7000;
+    const DEFAULT_CLICK_DELAY = 5000;
+    const CLICK_GAP = 1500;
+    // 平台驳回原因沉淀成候选词，人工确认后再升级进 lexicon（不自动改投放策略）。
+    const candidateFile = (() => {
+      const pub = path.join(__dirname, '..', '..', 'publisher-live', 'content', 'forbidden_candidates.json');
+      try { if (fs.existsSync(path.dirname(pub))) return pub; } catch (_) {}
+      return path.join(__dirname, '..', 'stats', 'forbidden_candidates.json');
+    })();
+    const recordCandidate = (plat, violation, page) => {
+      const msg = String(violation || '').trim();
+      if (!msg) return;
+      let data = { candidates: [] };
+      try { data = JSON.parse(fs.readFileSync(candidateFile, 'utf8')); } catch (_) {}
+      const key = plat + '|' + msg;
+      if ((data.candidates || []).some((c) => c && c.key === key)) return;
+      data.candidates = (data.candidates || []).concat([{
+        key, platform: plat, message: msg,
+        page: String(page || ''), at: new Date().toISOString(),
+      }]).slice(-200);
+      data.updated_at = new Date().toISOString();
+      try {
+        fs.mkdirSync(path.dirname(candidateFile), { recursive: true });
+        fs.writeFileSync(candidateFile, JSON.stringify(data, null, 2) + '\n');
+      } catch (_) {}
+    };
+    // 建 row + 回填统计（列表页 / 逐篇 / API 四种分支共用）。
+    const commitStat = async (p, ext, raw) => {
+      const row = {
+        pid: p.id,
+        title: String(p.article_title || '').trim().slice(0, OUT_TITLE_LEN),
+        audit_status: ext.audit,
+        view_count: ext.views,
+        violation_reason: ext.violation || '',
+      };
+      if (ext.violation) recordCandidate(p.platform, ext.violation, raw && raw.page);
+      if (!dry) {
+        try {
+          await pub.publicationStats(p.id, {
+            audit_status: ext.audit, view_count: ext.views,
+            violation_reason: ext.violation || null, raw,
+          });
+        } catch (e) { row.error = e.message; }
+      }
+      return row;
+    };
+    const results = [];
+    for (const [plat, list] of Object.entries(byPlat)) {
+      const sc = (scfg.platforms || {})[plat];
+      if (!sc || !sc.enabled || !sc.url) { results.push({ platform: plat, skipped: 'no config' }); continue; }
+      // API 模式：没有后台页可采的平台（dev.to / freemodel 自有博客）。
+      if (sc.api) {
+        const statsapi = require('../lib/statsapi');
+        const rows = [];
+        if (sc.api === 'devto') {
+          const token = process.env.DEVTO_API_KEY || '';
+          if (!token) { results.push({ platform: plat, error: '缺少 DEVTO_API_KEY' }); continue; }
+          let arts;
+          try { arts = await statsapi.devtoArticles(token, sc.url); }
+          catch (e) { results.push({ platform: plat, error: 'dev.to API 失败：' + e.message }); continue; }
+          const keyOf = (t) => stats.normText(t).toLowerCase().slice(0, DEVTO_KEY_LEN);
+          const byUrl = new Map(arts.map((a) => [String(a.url || ''), a]));
+          const byTitle = new Map(arts.map((a) => [keyOf(a.title), a]));
+          for (const p of list.slice(0, maxPer)) {
+            const title = String(p.article_title || '').trim();
+            const a = byUrl.get(String(p.url || '')) || byTitle.get(keyOf(title));
+            if (!a) { rows.push({ pid: p.id, title: title.slice(0, OUT_TITLE_LEN), miss: true }); continue; }
+            const views = a.page_views_count != null ? Number(a.page_views_count) : null;
+            rows.push(await commitStat(p, {
+              audit: a.published === false ? 'under_review' : 'passed',
+              views, violation: '',
+            }, { source: 'api', page: sc.url,
+                 reactions: a.public_reactions_count, comments: a.comments_count,
+                 url: a.url }));
+          }
+        } else if (sc.api === 'freemodel_blog') {
+          // 静态博客没有阅读统计，只能确认页面存在且标题对得上。
+          for (const p of list.slice(0, maxPer)) {
+            const title = String(p.article_title || '').trim();
+            const url = String(p.url || '').trim();
+            if (!title || !url) continue;
+            let r;
+            try { r = await statsapi.fetchHtml(url, { originHost: sc.origin_host }); }
+            catch (e) { rows.push({ pid: p.id, title: title.slice(0, OUT_TITLE_LEN), error: e.message }); continue; }
+            const key = stats.normText(title).toLowerCase().slice(0, 12);
+            const hit = r.status === 200 && stats.normText(r.body).toLowerCase().includes(key);
+            if (!hit) { rows.push({ pid: p.id, title: title.slice(0, OUT_TITLE_LEN), miss: true, http: r.status }); continue; }
+            rows.push(await commitStat(p, { audit: 'passed', views: null, violation: '' },
+              { source: 'api', page: url, http: r.status }));
+          }
+        } else {
+          results.push({ platform: plat, error: '未知 api 模式：' + sc.api });
+          continue;
+        }
+        results.push({ platform: plat, mode: 'api',
+                       matched: rows.filter((x) => !x.miss && !x.error).length,
+                       rows: rows.slice(0, 5) });
+        continue;
+      }
+      // 逐篇模式：没有可用的「我的文章」列表页时，直接用台账里的已发布 URL 打开文章页取数。
+      if (sc.url_from_record) {
+        const rows = [];
+        for (const p of list.slice(0, maxPer)) {
+          const title = String(p.article_title || '').trim();
+          const url = String(p.url || '').trim();
+          if (!title || !url) continue;
+          if (!stats.isPublicHttpsUrl(url)) {
+            rows.push({ pid: p.id, title: title.slice(0, OUT_TITLE_LEN), error: 'url 不是公网 https，已跳过' });
+            continue;
+          }
+          const rr = await daemonExec({
+            step_id: 'stats-rec-' + plat,
+            do: { action: 'open', url, new_tab: true },
+            verify: { text: '' }, fail_when: {},
+          }, 60000);
+          if (!rr || !rr.ok) { rows.push({ pid: p.id, title: title.slice(0, OUT_TITLE_LEN), error: 'open failed' }); continue; }
+          const tid = stats.parseTabId(rr.detail);
+          await new Promise((res) => setTimeout(res, Number(val('--page-wait', String(DEFAULT_PAGE_WAIT)))));
+          const pr = await probePageTexts();
+          if (tid) await daemonCloseTabs([tid]);
+          if (!pr.ok) { rows.push({ pid: p.id, title: title.slice(0, OUT_TITLE_LEN), error: 'probe 失败：' + pr.error }); continue; }
+          const ext = stats.extractStats(sc, stats.makeSegs(pr.texts), title);
+          if (!ext) { rows.push({ pid: p.id, title: title.slice(0, OUT_TITLE_LEN), miss: true }); continue; }
+          rows.push(await commitStat(p, ext, { source: 'browser', page: url }));
+        }
+        results.push({ platform: plat, mode: 'record_url',
+                       matched: rows.filter((x) => !x.miss && !x.error).length,
+                       rows: rows.slice(0, 5) });
+        continue;
+      }
+      const r = await daemonExec({
+        step_id: 'stats-open-' + plat,
+        do: { action: 'open', url: sc.url, new_tab: true },
+        verify: { text: '' }, fail_when: {},
+      }, 60000);
+      if (!r || !r.ok) { results.push({ platform: plat, error: (r && r.error) || 'open failed' }); continue; }
+      const tabId = stats.parseTabId(r.detail);
+      // 部分平台的「已发布列表」在二级 tab 后才渲染（掘金/B站/小红书），先按配置点一下再取文本。
+      // 开页后立刻点会扑空（DOM 还没渲染），先等页面稳定。
+      if ((sc.clicks || []).length) {
+        await new Promise((res) => setTimeout(res,
+          Number(val('--click-delay', String(sc.click_delay || DEFAULT_CLICK_DELAY)))));
+      }
+      const clickLog = [];
+      let fail = '';
+      for (const c of (sc.clicks || [])) {
+        const cd = typeof c === 'string' ? { text: c } : c;
+        if (!cd || !cd.text) continue;
+        const cr = await daemonExec({
+          step_id: 'stats-click-' + plat,
+          do: { action: 'dom_click', text: String(cd.text) },
+          verify: { text: '' }, fail_when: {},
+        }, 30000);
+        clickLog.push({ text: cd.text, ok: !!(cr && cr.ok),
+                        error: (cr && !cr.ok && cr.error) || '' });
+        // 点空还继续取文本，会拿“点之前”的页面去匹配（例如微博草稿页），宁可报错也别回填。
+        if (!cr || !cr.ok) { fail = '点击失败：' + cd.text; break; }
+        await new Promise((res) => setTimeout(res, Number(cd.wait != null ? cd.wait : CLICK_GAP)));
+      }
+      if (fail) {
+        if (tabId) await daemonCloseTabs([tabId]);
+        results.push({ platform: plat, error: fail, clicks: clickLog });
+        continue;
+      }
+      // 后台页是动态渲染的，开页后等几秒再取文本，否则拿到空壳。
+      await new Promise((res) => setTimeout(res, Number(val('--page-wait', String(DEFAULT_PAGE_WAIT)))));
+      // 每个 tab 的文本单独保存：拼在一起会让上一 tab 的行吃到下一 tab 的「未通过」。
+      const firstProbe = await probePageTexts();
+      if (!firstProbe.ok) {
+        if (tabId) await daemonCloseTabs([tabId]);
+        results.push({ platform: plat, error: 'probe 失败：' + firstProbe.error, clicks: clickLog });
+        continue;
+      }
+      const pageTexts = [firstProbe.texts.join(' ')];
+      // 状态按 tab 分页的平台（51CTO 待审核/未通过/公开）：逐个 tab 点开各取一份文本。
+      for (const t of (sc.tabs || [])) {
+        const td = typeof t === 'string' ? { text: t } : t;
+        if (!td || !td.text) continue;
+        const cr = await daemonExec({
+          step_id: 'stats-tab-' + plat,
+          do: { action: 'click', match: { text: String(td.text) } },
+          verify: { text: '' }, fail_when: {},
+        }, 30000);
+        clickLog.push({ tab: td.text, ok: !!(cr && cr.ok) });
+        if (!cr || !cr.ok) { fail = '筛选 tab 点击失败：' + td.text; break; }
+        await new Promise((res) => setTimeout(res, Number(td.wait != null ? td.wait : 1800)));
+        const pr = await probePageTexts();
+        if (!pr.ok) { fail = 'probe 失败：' + pr.error; break; }
+        pageTexts.push(pr.texts.join(' '));
+      }
+      // 虚拟滚动列表（知乎内容管理）只渲染可视区，往下滚几次各取一份文本。
+      for (let i = 0; !fail && i < Number(sc.scroll_rounds || 0); i++) {
+        await daemonExec({
+          step_id: 'stats-scroll-' + plat,
+          do: { action: 'scroll', y: Number(sc.scroll_y || 900) },
+          verify: { text: '' }, fail_when: {},
+        }, 20000);
+        await new Promise((res) => setTimeout(res, Number(sc.scroll_wait || 1500)));
+        const pr = await probePageTexts();
+        if (!pr.ok) { fail = 'probe 失败：' + pr.error; break; }
+        pageTexts.push(pr.texts.join(' '));
+      }
+      if (fail) {
+        if (tabId) await daemonCloseTabs([tabId]);
+        results.push({ platform: plat, error: fail, clicks: clickLog });
+        continue;
+      }
+      // 平台标题经常被截断/加空格，用去空白后的前 12 字做前缀匹配。
+      const segs = stats.makeSegs(pageTexts);
+      const outRows = [];
+      for (const p of list.slice(0, maxPer)) {
+        const title = String(p.article_title || '').trim();
+        if (!title) continue;
+        const ext = stats.extractStats(sc, segs, title);
+        if (!ext) continue;
+        outRows.push(await commitStat(p, ext, { source: 'browser', page: sc.url }));
+      }
+      if (tabId) await daemonCloseTabs([tabId]);
+      results.push({ platform: plat, matched: outRows.filter((x) => !x.error).length,
+                     clicks: clickLog.length ? clickLog : undefined,
+                     rows: outRows.slice(0, 5) });
+    }
+    // 有任何平台/行级错误就返回失败：否则计划任务永远显示绿灯，登录墙/权限问题会被当成“没数据”。
+    const anyError = results.some((r) => r.error ||
+      (r.rows || []).some((x) => x.error));
+    out({ ok: !anyError, dry_run: dry, platforms: results.length, results });
+    return anyError ? 5 : 0;
+  }
+
+  if (cmd === 'article' && args[1] === 'dump-stats-page') {
+    // 校准用：打开平台创作后台，抓页面文本/URL，供更新 stats/platforms.json 的规则。
+    const plat = String(val('--platform', args[2] || '') || '');
+    const cfgPath = path.join(__dirname, '..', 'stats', 'platforms.json');
+    const scfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    const sc = (scfg.platforms || {})[plat];
+    if (!plat || !sc || !sc.url) { out({ ok: false, error: '缺 --platform 或该平台未配置 url' }); return 2; }
+    const url = String(val('--url', sc.url));
+    const health = await daemonGet('/health', 3000);
+    if (!health || health.ok !== true) { out({ ok: false, error: '本地桥未运行' }); return 6; }
+    const r = await daemonExec({
+      step_id: 'dump-open', do: { action: 'open', url, new_tab: true },
+      verify: { text: '' }, fail_when: {},
+    }, 60000);
+    if (!r || !r.ok) { out({ ok: false, error: (r && r.error) || 'open failed' }); return 5; }
+    const tabId = stats.parseTabId(r.detail);
+    // 校准点击：--click "已发布" 可重复；未给时用平台配置里的 clicks。
+    const clicks = vals('--click').length ? vals('--click')
+      : (sc.clicks || []).map((c) => (typeof c === 'string' ? c : c && c.text)).filter(Boolean);
+    // 开页后 DOM 未渲染时点会扑空，先等页面稳定。
+    if (clicks.length) await new Promise((res) => setTimeout(res,
+      Number(val('--click-delay', String(sc.click_delay || 5000)))));
+    const clickLog = [];
+    let fail = '';
+    for (const text of clicks) {
+      const cr = await daemonExec({
+        step_id: 'dump-click', do: { action: 'dom_click', text: String(text) },
+        verify: { text: '' }, fail_when: {},
+      }, 30000);
+      clickLog.push({ text, ok: !!(cr && cr.ok), error: (cr && !cr.ok && cr.error) || '' });
+      if (!cr || !cr.ok) { fail = '点击失败：' + text; break; }
+      await new Promise((res) => setTimeout(res, 1800));
+    }
+    // 与 collect-stats 用同一套采样：开页等待 → 逐 tab → 滚动，校准看到的才是采集用的那几屏。
+    const pageTexts = [];
+    let frames = [];
+    if (!fail) {
+      await new Promise((res) => setTimeout(res, Number(val('--wait', '5000'))));
+      const pr = await probePageTexts();
+      if (!pr.ok) fail = 'probe 失败：' + pr.error;
+      else { pageTexts.push(pr.texts.join(' ')); frames = pr.frames; }
+    }
+    for (const t of (sc.tabs || [])) {
+      if (fail) break;
+      const td = typeof t === 'string' ? { text: t } : t;
+      if (!td || !td.text) continue;
+      const cr = await daemonExec({
+        step_id: 'dump-tab', do: { action: 'click', match: { text: String(td.text) } },
+        verify: { text: '' }, fail_when: {},
+      }, 30000);
+      clickLog.push({ tab: td.text, ok: !!(cr && cr.ok) });
+      if (!cr || !cr.ok) { fail = '筛选 tab 点击失败：' + td.text; break; }
+      await new Promise((res) => setTimeout(res, Number(td.wait != null ? td.wait : 1800)));
+      const pr = await probePageTexts();
+      if (!pr.ok) { fail = 'probe 失败：' + pr.error; break; }
+      pageTexts.push(pr.texts.join(' '));
+    }
+    for (let i = 0; !fail && i < Number(sc.scroll_rounds || 0); i++) {
+      await daemonExec({
+        step_id: 'dump-scroll', do: { action: 'scroll', y: Number(sc.scroll_y || 900) },
+        verify: { text: '' }, fail_when: {},
+      }, 20000);
+      await new Promise((res) => setTimeout(res, Number(sc.scroll_wait || 1500)));
+      const pr = await probePageTexts();
+      if (!pr.ok) { fail = 'probe 失败：' + pr.error; break; }
+      pageTexts.push(pr.texts.join(' '));
+    }
+    if (!has('--keep') && tabId) await daemonCloseTabs([tabId]);
+    const chars = Number(val('--chars', '4000'));
+    const framesOut = frames.map((f) => ({
+      url: f.url, title: f.title,
+      text: String(f.text_sample || '').slice(0, chars),
+    }));
+    out({ ok: !fail, error: fail || undefined, platform: plat, page: url, kept: has('--keep'),
+          clicks: clickLog.length ? clickLog : undefined,
+          pages: pageTexts.length ? pageTexts.map((t) => t.slice(0, chars)) : undefined,
+          frames: framesOut });
+    return fail ? 5 : 0;
+  }
+
+  if (cmd === 'article' && args[1] === 'mcp-doctor') {
+    // 启动前置自检：本机 daemon 扩展 + MCP 桥扩展必须同时在线；
+    // 两者装在不同 Chrome 时，登录页登录后 MCP 仍会判未登录。
+    const mcpToken = process.env.CSDN_PUBLISH_MCP_TOKEN || '';
+    const mcpUrl = String(process.env.CSDN_PUBLISH_MCP_URL || 'http://127.0.0.1:3721');
+    const health = await daemonGet('/health', 3000);
+    const daemonOk = !!(health && health.ok);
+    if (!mcpToken) {
+      out({ ok: false, error: '缺少 CSDN_PUBLISH_MCP_TOKEN（用 vault 注入）' });
+      return 2;
+    }
+    const mcp = createMcpBridge({ baseUrl: mcpUrl, token: mcpToken });
+    let status;
+    try {
+      status = await mcp.status();
+    } catch (e) {
+      out({ ok: false, local_bridge: { connected: daemonOk },
+            mcp: { url: mcpUrl, connected: false, error: e.message },
+            hint: '先启动 npx -y csdn-article-sync-mcp（或计划任务 srvprice-csdn-mcp）' });
+      return 5;
+    }
+    let authed = 0;
+    let count = 0;
+    try {
+      const lp = await mcp.listPlatforms(false);
+      const arr = Array.isArray(lp) ? lp : (lp.platforms || []);
+      count = arr.length;
+      authed = arr.filter((p) => p && p.authenticated).length;
+    } catch (_) { /* 平台列表失败不影响连通性判定 */ }
+    const ok = daemonOk && !!status.connected;
+    out({
+      ok,
+      local_bridge: { connected: daemonOk },
+      mcp: { url: mcpUrl, connected: !!status.connected, instanceId: status.instanceId },
+      platforms: { count, authenticated: authed },
+      hint: ok ? '本地桥与 CSDN MCP 都在线；v0.1.82 起同一个扩展即可（确认扩展和 MCP 在同一个 Chrome profile）'
+        : (daemonOk ? 'srvprice 扩展在线，但 MCP 同步助手未连接：检查扩展 MCP 开关与 token'
+                    : 'srvprice 本地扩展未连接：先启动 srvprice-client / 打开 Chrome'),
+    });
+    return ok ? 0 : 5;
+  }
+
+  if (cmd === 'article' && args[1] === 'mcp-worker') {
+    const pubToken = process.env.PUBLISHER_TOKEN || '';
+    const mcpToken = process.env.CSDN_PUBLISH_MCP_TOKEN || '';
+    if (!pubToken || !mcpToken) {
+      out({
+        ok: false,
+        error: '缺少 token：请用 vault 注入 PUBLISHER_TOKEN 与 CSDN_PUBLISH_MCP_TOKEN',
+        how: 'vault-cli run CSDN_PUBLISH_MCP_TOKEN "vault-cli run PUBLISHER_TOKEN \"node bin/srvprice-client.js article mcp-worker\""',
+      });
+      return 2;
+    }
+    const health = await daemonGet('/health', 3000);
+    if (!health || health.ok !== true) {
+      out({ ok: false, error: '本地桥未运行：先执行 srvprice-client start' });
+      return 6;
+    }
+    const base = String(val('--base', process.env.PUBLISHER_BASE || 'https://pub.xgeo.asia'));
+    const mcpUrl = String(process.env.CSDN_PUBLISH_MCP_URL || 'http://127.0.0.1:3721');
+    const pub = createPublisherClient({ baseUrl: base, token: pubToken });
+    const mcp = createMcpBridge({ baseUrl: mcpUrl, token: mcpToken });
+    let st;
+    try { st = await mcp.status(); } catch (e) {
+      out({ ok: false, error: 'MCP 桥不可达：' + e.message, hint: '先启动 npx -y csdn-article-sync-mcp' });
+      return 5;
+    }
+    if (!st.connected) {
+      out({ ok: false, error: 'CSDN 同步助手扩展未连到 MCP：在扩展设置里启用 MCP，并保持普通 http(s) 标签页' });
+      return 5;
+    }
+    const platforms = [];
+    for (const v of vals('--platforms')) {
+      for (const p of String(v).split(',')) if (p.trim()) platforms.push(p.trim());
+    }
+    const opts = {
+      pub,
+      mcp,
+      workerId: String(val('--worker-id', 'local-' + Date.now().toString(36))),
+      nodeId: String(val('--node-id', process.env.SRVPRICE_NODE_ID || '')),
+      version: 'srvprice-client',
+      leaseSeconds: Number(val('--lease-seconds', '600')),
+      intervalSec: Number(val('--interval', '15')),
+      maxAttempts: Number(val('--max-attempts', '3')),
+      draftOnly: has('--draft-only'),
+      autoPublish: has('--auto-publish'),
+      forceRepublish: has('--force-republish'),
+      keepTabs: has('--keep-tabs'),
+      openDrafts: !has('--no-open-drafts'),
+      accountIds: vals('--account-ids').flatMap((v) => String(v).split(',')).map((v) => v.trim()).filter(Boolean),
+      platforms: platforms.length ? platforms : null,
+      trustAuth: vals('--trust-auth').flatMap((v) => String(v).split(',')).map((v) => v.trim()).filter(Boolean),
+      flowsDir: cfg.flowsDir(),
+      runFlow,
+      bridge: {
+        connected: () => true,
+        exec: (step, timeoutMs) => daemonExec(step, timeoutMs || 60000),
+        waitHuman: (step, ctx) => waitHumanGate('MCP 发布', step, ctx),
+      },
+      log: (m) => console.log(m),
+      once: has('--once'),
+    };
+    try {
+      const r = await mcpworker.loop(opts);
+      out(Object.assign({ base, mcp: mcpUrl, worker_id: opts.workerId }, r));
+      return 0;
+    } catch (e) {
+      out({ ok: false, error: e.message });
+      return 6;
+    }
+  }
+
+  if (cmd === 'plugin' && args[1] === 'guide') {
+    // 用 bridge 把「装插件」这件事引导到用户自己的浏览器里：
+    // 打开官方入口页 → 右下角卡片给步骤 → 用户装完点「我已完成」→ 打开商店页确认。
+    const target = String(args[2] || 'csdn-sync');
+    if (target !== 'csdn-sync') {
+      console.log('目前只支持 csdn-sync');
+      return 2;
+    }
+    const syncUrl = 'https://sync.csdn.net/';
+    const storeUrl = 'https://chromewebstore.google.com/detail/ncjocoihljjgjgopejkmcjbgaeaaomjj';
+    const exec = async (step, timeoutMs) => daemonExec(step, timeoutMs || 60000);
+    const r = await exec({
+      step_id: 'open_sync',
+      do: { action: 'open', url: syncUrl, new_tab: true },
+      verify: { text: '同步|安装|Chrome|CSDN', timeout_ms: 20000 },
+      fail_when: {}
+    });
+    if (!r.ok) { out({ ok: false, step: 'open_sync', error: r.error }); return 6; }
+    // 固定 id：重跑/换标签页重弹卡片时，ack 还落在同一个 localStorage 键上
+    const gateId = 'plugin-guide-csdn-sync';
+    const shown = await daemonExec({
+      step_id: 'guide',
+      do: {
+        action: 'prompt',
+        id: gateId,
+        title: '安装 CSDN 同步助手',
+        message: '① 在本页点「安装」/「添加到 Chrome」\n② 浏览器弹窗点「添加扩展程序」\n③ 装好后点下面按钮\n（本页没有安装按钮时，按终端里给的商店链接装）'
+      }
+    }, 15000);
+    if (!shown.ok) { out({ ok: false, step: 'guide', error: shown.error }); return 6; }
+    console.log('[guide] 已在 sync.csdn.net 弹出引导卡片；商店页：' + storeUrl);
+    console.log('[guide] 等你装完点卡片上的「我已完成」…');
+    const deadline = Date.now() + 600000;
+    let acked = false;
+    while (Date.now() < deadline) {
+      await new Promise((r2) => setTimeout(r2, 1500));
+      const a = await daemonExec({ step_id: 'ack', do: { action: 'ack_status', id: gateId } }, 8000);
+      if (a.ok && a.detail && a.detail.acked) { acked = true; break; }
+    }
+    await daemonExec({ step_id: 'dismiss', do: { action: 'prompt', id: gateId, dismiss: true } }, 8000);
+    if (!acked) { out({ ok: false, error: '等待安装确认超时' }); return 6; }
+    // 装完打开商店页，方便核对版本/权限
+    await exec({
+      step_id: 'open_store',
+      do: { action: 'open', url: storeUrl, new_tab: true },
+      verify: { text: '' },
+      fail_when: {}
+    });
+    out({
+      ok: true,
+      installed_ack: true,
+      next: [
+        '点扩展图标 → 设置 → MCP 服务 → 复制 Token',
+        '把 Token 存进 vault（我可以给你 vault 命令）',
+        '之后用 CSDN_PUBLISH_MCP_TOKEN 跑 csdn-article-sync-mcp 探测/同步'
+      ]
+    });
+    return 0;
   }
 
   if (cmd === 'overlay') {
@@ -818,6 +2350,217 @@ async function main() {
     return w.ok ? 0 : 6;
   }
 
+  if (cmd === 'quota' && args[1] === 'push') {
+    const file = val('--out') || path.join(cfg.appDir(), 'free-quotas.canonical.json');
+    if (!fs.existsSync(file)) { out({ ok: false, error: 'canonical 不存在：' + file }); return 4; }
+    const target = val('--target') || 'all';
+    const names = target === 'all' ? ['165', '43'] : target.split(',').map((x) => x.trim()).filter(Boolean);
+    const r = quotaPush.pushFile(file, names);
+    out(Object.assign({ file, target }, r));
+    return r.ok ? 0 : 6;
+  }
+
+  if (cmd === 'quota' && args[1] === 'reminders') {
+    const daysRaw = val('--days');
+    const days = daysRaw === '' ? 30 : Number(daysRaw);
+    if (!Number.isFinite(days) || days < 0) {
+      out({ ok: false, error: '--days 需要非负数字' });
+      return 2;
+    }
+    const r = reminders.buildReminders({ days });
+    const file = val('--out') || path.join(cfg.appDir(), 'free-quota-reminders.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(r, null, 2) + '\n');
+    let sent = null;
+    if (has('--notify')) sent = await notifylib.send(r);
+    out({ ok: true, file, days: r.days, count: r.count, items: r.items, notify: sent });
+    return sent && sent.ok === false && !sent.skipped ? 6 : 0;
+  }
+
+  if (cmd === 'quota' && args[1] === 'publish') {
+    const check = has('--check');
+    const outFile = val('--out') || path.join(cfg.appDir(), 'free-quotas.canonical.json');
+    const r = freepub.publish({ check, out: check ? null : outFile });
+    if (check) {
+      out({ ok: r.ok, errors: r.errors, count: (r.doc && r.doc.items || []).length, stats: r.doc && r.doc.stats });
+      return r.ok ? 0 : 1;
+    }
+    if (!r.ok) { out({ ok: false, errors: r.errors }); return 1; }
+    out({ ok: true, out: r.out, count: r.count, stats: r.stats });
+    return 0;
+  }
+
+  if (cmd === 'quota' && args[1] === 'models') {
+    const vendor = val('--vendor');
+    if (!vendor) { console.log('用法：quota models --vendor <vendor> [--keep-tab]'); return 2; }
+    const catalog = fq.loadCatalog();
+    const items = catalog.items.filter((x) => x.vendor === vendor && ['inspect', 'claim', 'free_models'].includes(x.mode));
+    if (!items.length) { out({ ok: false, error: '没有匹配的模型清单/领取条目' }); return 4; }
+    const results = [];
+    for (const item of items) results.push(await fq.runItem(item, { listOnly: true, keepTab: has('--keep-tab'), reuse: has('--reuse') }));
+    const ok = results.every((r) => !['open_failed', 'needs_login', 'inspect_failed'].includes(r.status));
+    out({ ok, results });
+    return ok ? 0 : 5;
+  }
+
+  if (cmd === 'quota' && args[1] === 'claim') {
+    const catalog = fq.loadCatalog();
+    let items = catalog.items;
+    const vendor = val('--vendor');
+    if (vendor) items = items.filter((x) => x.vendor === vendor);
+    if (!items.length) { out({ ok: false, error: '没有匹配的免费额度条目', catalog: catalog.path }); return 4; }
+    if (has('--dry-run')) {
+      out({
+        catalog: catalog.path,
+        items: items.map((x) => ({ vendor: x.vendor, label: x.label, mode: x.mode, claim_url: x.claim_url, notes: x.notes }))
+      });
+      return 0;
+    }
+    const results = [];
+    const models = vals('--model');
+    for (const item of items) {
+      if (!['inspect', 'claim', 'free_models'].includes(item.mode)) {
+        results.push({ vendor: item.vendor, label: item.label, mode: item.mode, status: 'skipped', reason: item.notes || item.mode });
+        continue;
+      }
+      results.push(await fq.runItem(item, {
+        keepTab: has('--keep-tab'), models, reuse: has('--reuse'), allModels: has('--all-models')
+      }));
+    }
+    const file = fq.saveResults(results);
+    const counts = results.reduce((a, r) => { a[r.status] = (a[r.status] || 0) + 1; return a; }, {});
+    out({ ok: results.every((r) => !['open_failed', 'needs_login'].includes(r.status)), results, counts, file });
+    return results.some((r) => r.status === 'needs_login') ? 5 : 0;
+  }
+
+  if (cmd === 'platforms') {
+    const sub = args[1] || 'list';
+    if (sub === 'clis') {
+      const cliInstaller = require('../tools/install-platform-clis');
+      if (args[2] === 'install') {
+        const r = cliInstaller.runInstaller({ dryRun: has('--dry-run'), only: val('--only'), scripts: has('--scripts') });
+        out(r);
+        return r.summary.failed ? 6 : 0;
+      }
+      out(cliInstaller.list());
+      return 0;
+    }
+    const doc = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'platform-capabilities.json'), 'utf8'));
+    const cliManifest = (() => {
+      try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'platform-clis.json'), 'utf8')); }
+      catch (_) { return { platforms: [] }; }
+    })();
+    const cliMap = new Map((cliManifest.platforms || []).map((x) => [x.id, x.cli]));
+    const cliAlias = { baidu: 'qianfan' };
+    const st = (p, f) => (p[f] && p[f].status) || 'unknown';
+    if (sub === 'list') {
+      const group = val('--group');
+      let ps = doc.platforms;
+      if (group) ps = ps.filter((p) => p.group === group);
+      out({
+        total: ps.length,
+        items: ps.map((p) => ({
+          id: p.id, label: p.label, group: p.group, priority: p.priority || null,
+          key: st(p, 'key'), free: st(p, 'free'), plans: st(p, 'plans'), invite: st(p, 'invite'),
+          pricing: p.pricing && p.pricing.url ? 'link' : 'gap'
+        }))
+      });
+      return 0;
+    }
+    if (sub === 'show') {
+      const id = val('--id');
+      let p = doc.platforms.find((x) => x.id === id);
+      if (!p && id === 'qianfan') p = doc.platforms.find((x) => x.id === 'baidu');
+      if (!p) { out({ ok: false, error: 'platform not found: ' + id }); return 4; }
+      const liveCli = cliMap.get(cliAlias[p.id] || p.id);
+      if (liveCli) p = Object.assign({}, p, { cli: liveCli });
+      out(p);
+      return 0;
+    }
+    if (sub === 'gaps') {
+      const res = {};
+      res.key = { missing: doc.platforms.filter((p) => st(p, 'key') !== 'known').map((p) => p.id) };
+      for (const f of ['free', 'plans', 'invite']) {
+        res[f] = { missing: doc.platforms.filter((p) => st(p, f) === 'unknown').map((p) => p.id) };
+      }
+      res.pricing = { missing: doc.platforms.filter((p) => !(p.pricing && p.pricing.url)).map((p) => p.id) };
+      out({ total: doc.platforms.length, gaps: res });
+      return 0;
+    }
+    console.log('用法：platforms list [--group official|relay] | platforms show --id <id> | platforms gaps | platforms clis [install]');
+    return 2;
+  }
+
+  if (cmd === 'tokenexchage') {
+    const sub = args[1], what = args[2];
+    if (sub !== 'market' || !['listings', 'subs', 'offerings', 'health'].includes(what)) {
+      console.log('用法：tokenexchage market listings|subs|offerings|health [--keep-tab]');
+      console.log('  listings   公开在售列表（无需登录）');
+      console.log('  health     市场只读健康检查（无需登录）');
+      console.log('  subs       我的租用（需要 tokenexchage 已登录）');
+      console.log('  offerings  我的出租（需要 tokenexchage 已登录）');
+      return 2;
+    }
+    let key = '', tabId = null;
+    if (what !== 'listings' && what !== 'health') {
+      const cap = await tx.captureKey();
+      if (!cap.ok) {
+        out({ ok: false, error: cap.error });
+        if (!has('--keep-tab')) await tx.closeTab(cap.tabId);
+        return 5;
+      }
+      key = cap.key; tabId = cap.tabId;
+    }
+    const paths = {
+      listings: '/api/gateway/usage/listings',
+      health: '/api/gateway/usage/health',
+      subs: '/api/gateway/usage/my-subs',
+      offerings: '/api/gateway/usage/my-offerings'
+    };
+    const r = await tx.getJson(paths[what], key);
+    if (!has('--keep-tab')) await tx.closeTab(tabId);
+    if (!r.json) { out({ ok: false, status: r.status, error: r.text }); return 6; }
+    out({
+      ok: r.status === 200 && (r.json.code === 200 || r.json.code === undefined),
+      status: r.status,
+      code: r.json.code,
+      data: tx.sanitize(r.json.data !== undefined ? r.json.data : r.json)
+    });
+    return (r.json.code === 200 || r.json.code === undefined) ? 0 : 6;
+  }
+
+  if (cmd === 'freemodel') {
+    const sub = args[1] || 'copy';
+    if (!['key', 'copy', 'status'].includes(sub)) {
+      console.log('用法：freemodel key|copy|status [--keep-tab]');
+      console.log('  key     读取 alli 控制台的 freemodel key（只显示掩码）');
+      console.log('  copy    读取并复制 BASE_URL + API_KEY 到剪贴板（key 不打印）');
+      console.log('  status  校验 key 并返回模型数量');
+      return 2;
+    }
+    const cap = await fm.captureKey();
+    if (!cap.ok) {
+      out({ ok: false, error: cap.error });
+      if (!has('--keep-tab')) await fm.closeTab(cap.tabId);
+      return 5;
+    }
+    const v = await fm.validateKey(cap.key);
+    if (sub === 'copy') {
+      const copied = fm.copyText(`BASE_URL=${cap.base_url}\nAPI_KEY=${cap.key}`);
+      out({
+        ok: v.ok, copied, base_url: cap.base_url, api_key_masked: cap.masked,
+        models: v.models, status: v.status, note: copied ? '已复制到剪贴板' : '剪贴板不可用'
+      });
+    } else {
+      out({
+        ok: v.ok, base_url: cap.base_url, api_key_masked: cap.masked,
+        models: v.models, status: v.status
+      });
+    }
+    if (!has('--keep-tab')) await fm.closeTab(cap.tabId);
+    return v.ok ? 0 : 6;
+  }
+
   if (cmd === 'flows') {
     const flows = loadFlows(cfg.flowsDir());
     let bad = 0;
@@ -1023,6 +2766,8 @@ async function main() {
     const sub = args[1];
     if (sub !== 'run' || !args[2]) {
       console.log('用法：flow run <id> [--dry-run] [--var k=v ...] [--vars k=v,k2=v2]');
+      console.log('      --execute 真正执行；人机门会停下等页面操作，检测到完成自动继续（右下角「我已完成」兜底）');
+      console.log('      --keep-tabs 流程结束后不关闭本次打开的标签页（默认成功即关闭）；--close-tabs 强制关闭');
       console.log('      --allow-commands 执行 run_command 步骤（默认拒绝）；--allow-destructive 放行破坏性动词');
       console.log('      破坏性流程（destructive:true）必须用 --confirm <实例ID> 二次确认');
       console.log('      flow save <vendor.task> [--vendor x] [--title T]   # 把本机记录固化成草稿');
@@ -1042,20 +2787,26 @@ async function main() {
     // 流程变量：--var k=v（可重复）/ --vars k=v,k2=v2
     const pv = parseVars();
     if (pv.error) { console.log(pv.error); return 2; }
+    // 邀请链接：flow 声明了 invite_url 且调用方没给 → 从运行时配置注入（不进代码/包）
+    const injected = referrals.injectInviteVars(hit.flow, pv.provided);
+    if (injected) Object.assign(pv.provided, injected);
     const rf = resolveFlowVars(hit.flow, pv.provided);
     const decl = hit.flow.variables || {};
     if (rf.missing.length) {
+      const missingNote = rf.missing.includes('invite_url')
+        ? `未配置邀请链接：请在 ${referrals.configPath()} 写入 vendors.${hit.flow.vendor}.invite_url（或 --var invite_url=...）`
+        : '先用 --var k=v（可重复）或 --vars k=v,k2=v2 补齐参数';
       if (!has('--execute') || has('--dry-run')) {
         out({
           mode: 'dry-run',
           flow: wanted,
           missing: rf.missing,
           variables: decl,
-          note: '先用 --var k=v（可重复）或 --vars k=v,k2=v2 补齐参数'
+          note: missingNote
         });
         return 0;
       }
-      console.log(`缺参数：${rf.missing.join(', ')}（用 --var k=v 或 --vars k=v,k2=v2）`);
+      console.log(`缺参数：${rf.missing.join(', ')}。${missingNote}`);
       return 2;
     }
     if (rf.unresolved.length) {
@@ -1073,23 +2824,42 @@ async function main() {
       return 0;
     }
     const total = (rf.flow.steps || []).length;
+    // 记录这次流程开出来的标签页（扩展 open 的 detail 是 new_tab:<id>），收尾时关掉
+    const openedTabs = [];
+    const execTracked = async (step) => {
+      const r = await daemonExec(step);
+      const m = /(?:new_tab|tab):(\d+)/.exec(String((r && r.detail) || ''));
+      if (m) openedTabs.push(Number(m[1]));
+      return r;
+    };
     const res = await runFlow(rf.flow, {
-      bridge: { connected: () => true, exec: daemonExec },
+      bridge: { connected: () => true, exec: execTracked },
       runCommand: has('--allow-commands')
         ? (cmd, o) => commandlib.run(cmd, o)
         : undefined,
       allowDestructive: has('--allow-destructive'),
       confirmValue: String(val('--confirm', '') || ''),
+      // 人机门：卡片用 prompt 现注入（CSDN/npm 这类没有 content script 的页面也能显示），
+      // 满足 auto 条件自动继续；按钮始终兜底。
+      waitHuman: (step, ctx) => waitHumanGate(hit.flow.title, step, ctx),
       onEvent: (e) => {
         state.appendEvent({ flow: hit.flow.id, ...e });
         const stepLabel = `第 ${(e.index || 0) + 1}/${total} 步 · ${e.step_id || ''}`;
         if (e.type === 'exec') {
-          daemonOverlay({ title: hit.flow.title, step: stepLabel, message: '正在执行', status: 'running', id: e.step_id });
-        } else if (e.type === 'needs_human') {
-          daemonOverlay({ title: hit.flow.title, step: stepLabel, message: '需要你完成：' + e.step_id, status: 'waiting', ack: '我已完成', id: e.step_id });
+          daemonOverlay({ title: hit.flow.title, step: stepLabel, message: e.retry ? '登录完成，重试本步' : '正在执行', status: 'running', id: e.step_id });
         }
       }
     });
+    // 收尾：成功后关掉本次流程开的页面；停在人机门时保留当前那个（还要人在上面操作）
+    const keepTabs = (has('--keep-tabs') || rf.flow.keep_tabs === true) && !has('--close-tabs');
+    if (!keepTabs && openedTabs.length) {
+      const ids = res.ok ? openedTabs : openedTabs.slice(0, -1);
+      if (ids.length) {
+        const c = await daemonCloseTabs(ids);
+        res.closed_tabs = (c && c.closed) || ids;
+        state.appendEvent({ flow: wanted, type: 'tabs_closed', ids: res.closed_tabs, ok: !!res.ok });
+      }
+    }
     // P3：健康度记账 + 连续失败自动降级（human_gate 不算失败）
     let entry = null;
     if (res.ok) {
@@ -1131,6 +2901,18 @@ async function main() {
     const label = `第 ${index + 1}/${total} 步 · ${step.step_id}`;
 
     if (step.human || step.sensitive) {
+      // 有 auto 条件的普通门：直接等（页面满足条件自动继续）；敏感步仍只认按钮
+      if (step.auto && !step.sensitive) {
+        const w = await waitHumanGate(hit.flow.title, step, { reason: 'human_gate' });
+        out({
+          step_id: step.step_id,
+          waiting: !w.ok,
+          via: w.via || null,
+          reason: w.reason || null,
+          note: w.ok ? '已检测到完成，继续下一步' : '还没检测到完成；可继续点页面右下角「我已完成」'
+        });
+        return w.ok ? 0 : 7;
+      }
       // 人机门：在页面浮层里提示，用户点「我已完成」后桥会记下 ack（用 `ack` 查看）
       const ov = await daemonOverlay({
         title: hit.flow.title,
@@ -1152,7 +2934,15 @@ async function main() {
       id: step.step_id
     });
     const before = await daemonState();
-    const result = await daemonExec(step);
+    let result = await daemonExec(step);
+    // 登录墙：不是失败，是等人。登录完成后刷新页面状态并重试本步一次。
+    if (!result.ok && step.login_wall && /登录|登入|sign\s*in|log\s*in/i.test(String(result.error || ''))) {
+      const w = await waitHumanGate(hit.flow.title, step, { reason: 'login_wall', error: result.error });
+      if (w.ok) {
+        await daemonOverlay({ title: hit.flow.title, step: label, message: '登录完成，重试本步', status: 'running', id: step.step_id });
+        result = await daemonExec(step);
+      }
+    }
     // 导航类步骤：等 SPA 把页面渲染出来再往下走（否则下一步会在空页上点）
     if (result.ok && (step.do && (step.do.action === 'open' || step.do.action === 'navigate'))) {
       // 用注入探针判断页面是否渲染出来（不依赖 content script 的状态回传）

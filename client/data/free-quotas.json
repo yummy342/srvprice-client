@@ -1,0 +1,248 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-03",
+  "items": [
+    {
+      "vendor": "bailian",
+      "label": "阿里云百炼",
+      "mode": "inspect",
+      "claim_url": "https://bailian.console.aliyun.com/cn-beijing/costing-balance/free-quota",
+      "login_url": "https://bailian.console.aliyun.com/",
+      "notes": "控制台「免费额度」页；新用户额度自动发放，无领取按钮；记录有额度模型数/到期时间。"
+    },
+    {
+      "vendor": "qiniu",
+      "label": "七牛云 AI 推理",
+      "mode": "claim",
+      "claim_url": "https://www.qiniu.com/ai/promotion/invite",
+      "login_url": "https://www.qiniu.com/ai/promotion/invite",
+      "claim_text": [
+        "立即领取",
+        "领取奖励"
+      ],
+      "notes": "邀请奖励 300 万 Token；仅个人用户，奖励累积到「可领取」后手动点「立即领取」。"
+    },
+    {
+      "vendor": "qiniu",
+      "label": "七牛 Conatus Free",
+      "mode": "inspect",
+      "claim_url": "https://www.qiniu.com/ai/model/qiniu/conatus-free",
+      "model_id": "qiniu/conatus-free",
+      "base_url": "https://api.qnaigc.com/v1",
+      "notes": "限时免费融合模型（2026-10-24 至 2026-12-31）：认证用户每日 1 亿 Token，单笔充值满 100 元升 10 亿；仅活动免费额度，额度用完即停，不扣余额/资源包/订阅/积分，也不自动转付费。无领取按钮，额度自动发放。"
+    },
+    {
+      "vendor": "zhipu",
+      "label": "智谱 BigModel",
+      "mode": "inspect",
+      "claim_url": "https://bigmodel.cn/console/overview",
+      "notes": "新用户 2000 万 Tokens 通常注册/实名后自动发放，无独立领取按钮；控制台「财务→资源包」查看额度与到期。邀请好友活动在特惠区，另见 GLM Coding Plan。"
+    },
+    {
+      "vendor": "zhipu",
+      "label": "智谱免费模型",
+      "mode": "free_models",
+      "claim_url": "https://bigmodel.cn/pricing",
+      "static_models": [
+        "glm-4.7-flash",
+        "glm-4.6v-flash"
+      ],
+      "wait_ms": 8000,
+      "notes": "官方价格页当前免费 API 模型：GLM-4.7-Flash（文本，200K）、GLM-4.6V-Flash（视觉）；输入/输出/缓存全免。其余付费模型仅缓存存储限时免费。"
+    },
+    {
+      "vendor": "ark",
+      "label": "火山方舟",
+      "mode": "inspect",
+      "claim_url": "https://console.volcengine.com/ark/region:ark+cn-beijing/openManagement",
+      "notes": "新用户免费推理额度自动发放，控制台「开通管理」查看/开启；协作奖励计划在开通管理或模型广场「立即参与」，需实名并关闭安心体验。"
+    },
+    {
+      "vendor": "tokenhub",
+      "label": "腾讯 TokenHub",
+      "mode": "claim",
+      "claim_url": "https://console.cloud.tencent.com/tokenhub",
+      "login_url": "https://cloud.tencent.com/login?s_url=https%3A%2F%2Fconsole.cloud.tencent.com%2Ftokenhub",
+      "notes": "腾讯云 TokenHub 新人包：控制台模型广场右上角「新用户福利免费体验」→勾选模型→立即领取；或开通管理页「领取免费资源」。语言模型通常 100 万 Tokens/1 年，每模型限领一次，活动至 2026-12-31；需实名登录。",
+      "claim_text": [
+        "新用户福利免费体验",
+        "领取免费资源",
+        "立即领取"
+      ],
+      "entry_text": [
+        "领取",
+        "新用户福利免费体验",
+        "领取免费资源",
+        "免费额度"
+      ],
+      "requires_model_selection": true,
+      "submit_text": "立即领取",
+      "claim_dialog": ".user-activity-modal",
+      "claim_categories": [
+        "语言模型",
+        "视觉模型",
+        "多模态理解",
+        "向量模型",
+        "语音模型"
+      ],
+      "claim_counter": "已领资源（个）\\s*(\\d+)\\s*/\\s*(\\d+)",
+      "wait_ms": 180000,
+      "wait_for_text": [
+        "全部模型",
+        "获取 API Key"
+      ]
+    },
+    {
+      "vendor": "qianfan",
+      "label": "百度千帆",
+      "mode": "inspect",
+      "claim_url": "https://console.bce.baidu.com/qianfan/overview",
+      "login_url": "https://console.bce.baidu.com/",
+      "notes": "首次开通自动发放：17 个指定模型各 100 万 Tokens，90 天有效；ERNIE Speed/Lite 等长期免费但限速（官方规则，需重核）。2026-12-05 实测：账号已登录但「尚未开通模型服务按量后付费」，概览页会提示「立即开通」（涉及计费，需人工决定）。",
+      "wait_ms": 120000,
+      "wait_for_text": [
+        "按量后付费",
+        "快速接入"
+      ]
+    },
+    {
+      "vendor": "xunfei",
+      "label": "讯飞星辰 MaaS",
+      "mode": "inspect",
+      "claim_url": "https://maas.xfyun.cn/",
+      "login_url": "https://maas.xfyun.cn/",
+      "validity_days": 31,
+      "notes": "Spark-X2.6 10 亿 tokens（31 天，每账号一次）：模型服务→领取免费额度，选 API Key + 勾选阅读须知后确认；仅绑定的 Key 可用，额度用完即停，不转按量。已实测领取成功。"
+    },
+    {
+      "vendor": "xiaomi",
+      "label": "小米 MiMo",
+      "mode": "inspect",
+      "claim_url": "https://mimo.mi.com/models",
+      "login_url": "https://platform.xiaomimimo.com/",
+      "notes": "2026-10-21 MiMo-V2.5 系列已下线，当前 V2.6 系列（Pro/Flash/Pro-UltraSpeed）；TTS 系列仍在（旧记录 TTS 限时免费，需登录重核）；语言模型无免费层；MiMo Claw 的 Token Plan 有 3h/天免费时长（客户端口径，不是 API 额度）。",
+      "wait_ms": 30000,
+      "wait_for_text": [
+        "V2.6",
+        "MiMo"
+      ]
+    },
+    {
+      "vendor": "agnes",
+      "label": "Agnes AI",
+      "mode": "free_models",
+      "claim_url": "https://platform.agnes-ai.com/",
+      "login_url": "https://platform.agnes-ai.com/",
+      "wait_ms": 8000,
+      "static_models": [
+        "agnes-2.0-flash",
+        "agnes-2.5-flash",
+        "agnes-image-2.0-flash",
+        "agnes-image-2.1-flash",
+        "agnes-video-v2.0"
+      ],
+      "notes": "文本/图像/视频核心模型无限期免费，限流约 20 RPM、无 SLA；Pro 收费。国内站 platform.agnes-ai.cn。"
+    },
+    {
+      "vendor": "cohere",
+      "label": "Cohere",
+      "mode": "inspect",
+      "claim_url": "https://dashboard.cohere.com/api-keys",
+      "login_url": "https://dashboard.cohere.com/",
+      "notes": "注册后自动提供 free trial key（限速），无需绑卡；登录后可在 dashboard 直接创建/查看，额度/限速以控制台为准。"
+    },
+    {
+      "vendor": "mistral",
+      "label": "Mistral",
+      "mode": "inspect",
+      "claim_url": "https://console.mistral.ai/api-keys",
+      "login_url": "https://console.mistral.ai/",
+      "notes": "Free mode：无需信用卡，按限速免费调用；具体额度未公布。"
+    },
+    {
+      "vendor": "openrouter",
+      "label": "OpenRouter",
+      "mode": "free_models",
+      "claim_url": "https://openrouter.ai/models",
+      "api_url": "https://openrouter.ai/api/v1/models",
+      "parser": "openrouter-api",
+      "wait_ms": 8000,
+      "notes": "免费变体：pricing.prompt/completion 为 0 或 ID 以 :free 结尾；最近实测 15 个。限速以官方为准。"
+    },
+    {
+      "vendor": "api2d",
+      "label": "API2D",
+      "mode": "inspect",
+      "claim_url": "https://api2d.com/",
+      "login_url": "https://api2d.com/login/email",
+      "notes": "2026-12-06 已邮箱登录实测（zhaowei / UID 244021）：可用点数 54P，Forward Key 已生成，API 地址 https://oa.api2d.net；控制台 https://api2d.com/dashboard（catalog 的 claim_url 仍留首页，避免会话过期被日任务误判 needs_login）。需代理才能打开（直连 Cloudflare TLS 超时）。★GitHub 登录服务端已坏：回调 /github/login/back 报「创建用户失败 undefined 请改用email注册和登录」。"
+    },
+    {
+      "vendor": "novita",
+      "label": "Novita AI",
+      "mode": "research",
+      "claim_url": "https://novita.ai/billing",
+      "login_url": "https://novita.ai/user/login",
+      "notes": "免费额度为 $1 Model API Voucher，需绑定支付卡领取；未绑卡账户无可用免费额度，免费 OCR 未检出。"
+    },
+    {
+      "vendor": "modelverse",
+      "label": "ModelVerse（UCloud 星图）",
+      "mode": "inspect",
+      "claim_url": "https://astraflow.ucloud.cn/experience-modelverse/text-model",
+      "login_url": "https://astraflow.ucloud.cn/",
+      "notes": "注册即送 Modelverse 免费调用额度 + Sandbox 体验资格；档案另记 50 万 tokens + 生图 5 张（旧资料，需登录核对）。"
+    },
+    {
+      "vendor": "dmx",
+      "label": "DMXAPI",
+      "mode": "research",
+      "claim_url": "https://www.dmxapi.cn/rmb",
+      "notes": "最近实测：价格页仅“能力发现”免费与个别决策模型输出免费，未见通用免费额度/免费模型；档案标“有”待重核。"
+    },
+    {
+      "vendor": "claude",
+      "label": "Anthropic Claude",
+      "mode": "unsupported",
+      "claim_url": "https://console.anthropic.com/",
+      "notes": "API 无免费额度（聊天 Free 不含 API）；档案“API 免费未提及”按无处理，待重核。"
+    },
+    {
+      "vendor": "stepfun",
+      "label": "阶跃星辰",
+      "mode": "unsupported",
+      "claim_url": "https://platform.stepfun.com/",
+      "notes": "15 天体验为邀请制，无自助领取页。"
+    },
+    {
+      "vendor": "silicon",
+      "label": "硅基流动",
+      "mode": "free_models",
+      "claim_url": "https://cloud.siliconflow.cn/models",
+      "card_selector": "div.cursor-pointer",
+      "parser": "siliconflow",
+      "wait_ms": 10000,
+      "notes": "模型广场卡片带 Free / 限时免费 的模型；最近实测 11 个（Xing4.1-Preview 限时免费 + 10 个 Free，其中 9 个已 Deprecated）。"
+    },
+    {
+      "vendor": "aihubmix",
+      "label": "AIHubmix",
+      "mode": "free_models",
+      "claim_url": "https://aihubmix.com/blog/free-ai-models-on-aihubmix",
+      "parser": "aihubmix-doc",
+      "full_text": true,
+      "wait_ms": 9000,
+      "notes": "免费模型为 -free 后缀；官网模型列表不标注免费，清单见官方博客。新账号 10 次免费调用；充值 $1 后每日 100 次 / 1M tokens（全免费模型共享）。最近实测文档列出 27 个 -free ID。2026-12-06 实测：国内 DNS 污染（解析到 Facebook IP），真实 IP 34.110.243.254 亦 TLS 重置，需代理才能抓取。"
+    },
+    {
+      "vendor": "poixe",
+      "label": "Poixe",
+      "mode": "free_models",
+      "claim_url": "https://poixe.com/pricing",
+      "card_selector": "tr",
+      "parser": "poixe-pricing",
+      "wait_ms": 15000,
+      "notes": "模型名以 :free 结尾免费调用；价格表标 free 的模型可加 :free。每日免费配额分大杯/小杯两组、各组独立、每日自动刷新（首页说明）。最近实测 82 个。2026-12-06 实测：国内 DNS 污染（解析到 Facebook IP），真实 IP 104.21.75.2/172.67.209.147 亦重置，需代理才能抓取。"
+    }
+  ]
+}

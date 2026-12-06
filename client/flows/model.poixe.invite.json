@@ -1,0 +1,51 @@
+{
+  "id": "model.poixe.invite",
+  "version": 1,
+  "status": "draft",
+  "vendor": "poixe",
+  "title": "Poixe：打开流量主页（邀请链接运行时提供）",
+  "entry": "https://poixe.com/affiliate",
+  "variables": {
+    "entry": "https://poixe.com/affiliate"
+  },
+  "steps": [
+    {
+      "step_id": "open",
+      "do": {
+        "action": "open",
+        "url": "{{entry}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "Poixe|API|登录|注册",
+        "timeout_ms": 20000
+      },
+      "fail_when": {},
+      "login_wall": {
+        "message": "请在浏览器里完成 poixe 登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "邀请码|邀请链接|返佣|affiliate|API",
+          "timeout_ms": 600000
+        }
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "settle",
+      "do": {
+        "action": "wait",
+        "ms": 800
+      },
+      "verify": {
+        "text": "Poixe|API|登录|注册",
+        "timeout_ms": 8000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    }
+  ],
+  "note": "推荐码/邀请链接不写入仓库，由调用方在运行时提供。"
+}

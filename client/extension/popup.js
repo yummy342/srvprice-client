@@ -63,6 +63,53 @@ $('pair').addEventListener('click', () => {
 
 $('check').addEventListener('click', refresh);
 
+// UI-only：打开平台/CLI 一览页，只展示与复制命令，不在扩展里执行任何命令。
+$('platforms').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('platforms.html') });
+});
+
+// 内置 CSDN 同步助手：入口打开它自带的设置/登录状态页（同一个扩展内）。
+$('csdn').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('dist/popup/index.html') });
+});
+
+// 软件发布：GitHub 授权 / 企业微信 / 飞书凭据引导页。
+$('release').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('release-guide.html') });
+});
+
+async function refreshCsdn() {
+  const el = $('csdnStatus');
+  if (!el) return;
+  let d = {};
+  try { d = await chrome.storage.local.get(['mcpEnabled', 'mcpToken', 'mcpServerUrl']); } catch (_) {}
+  if (!(d && d.mcpEnabled && d.mcpToken)) {
+    el.textContent = '未配置：点下方按钮填写 Token 并启用';
+    el.className = 'hint wait';
+    return;
+  }
+  const server = String(d.mcpServerUrl || 'ws://127.0.0.1:3721');
+  const httpBase = server.replace(/^ws(s?):\/\//, 'http$1://').replace(/\/+$/, '');
+  let connected = false;
+  try {
+    const r = await fetch(httpBase + '/mcp-bridge/status', {
+      headers: { Authorization: 'Bearer ' + d.mcpToken },
+      cache: 'no-store'
+    });
+    const j = await r.json();
+    connected = !!(j && j.connected);
+  } catch (_) { /* 本地 MCP 未启动 */ }
+  el.textContent = connected
+    ? '● 已连接 MCP（' + server + '）'
+    : '● 已启用，但 MCP 未连接（' + server + '）';
+  el.className = 'hint ' + (connected ? 'on' : 'off');
+}
+setInterval(refreshCsdn, 3000);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.mcpEnabled || changes.mcpToken || changes.mcpServerUrl)) refreshCsdn();
+});
+refreshCsdn();
+
 // debugger 是可选权限：只在需要真实点击/输入（CDP）时按用户点击授权
 function refreshPerm() {
   chrome.permissions.contains({ permissions: ['debugger'] }, (has) => {
@@ -78,6 +125,45 @@ $('perm').addEventListener('click', () => {
   });
 });
 refreshPerm();
+
+// 从剪贴板抓 key：只在用户点击时读一次，不自动读剪贴板。
+// 适配 OpenRouter 这类 DOM 里只放打码值、完整值只在剪贴板的站点。
+function looksLikeKey(v) {
+  const s = String(v || '').trim();
+  if (s.length < 20 || s.length > 400) return false;
+  if (/\s/.test(s)) return false;
+  if (!/^[A-Za-z0-9._:+/=-]+$/.test(s)) return false;
+  if (!/[A-Za-z]/.test(s) || !/[0-9]/.test(s)) return false;
+  return true;
+}
+
+$('clip').addEventListener('click', async () => {
+  const hint = $('clipHint');
+  const say = (t, cls) => { hint.textContent = t; hint.className = 'hint ' + (cls || ''); };
+  try {
+    say('读取剪贴板…', 'wait');
+    const text = await navigator.clipboard.readText();
+    const value = String(text || '').trim();
+    if (!looksLikeKey(value)) {
+      say('剪贴板里不像 API Key（长度/字符不匹配），未写入。', 'off');
+      return;
+    }
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const url = (tabs && tabs[0] && tabs[0].url) || '';
+    say('正在写入本机 vault…', 'wait');
+    chrome.runtime.sendMessage({ type: 'srvprice:vault-secret', value, url }, (r) => {
+      void chrome.runtime.lastError;
+      if (r && r.ok) {
+        const warn = r.item === 'MODEL_WEB_KEY' ? '（当前页不是已登记平台，存为通用条目）' : '';
+        say('已存入 ' + r.item + '（' + (r.masked || '') + '）' + warn, 'on');
+      } else {
+        say('写入失败：' + ((r && (r.error || r.message)) || '本地桥未连接'), 'off');
+      }
+    });
+  } catch (e) {
+    say('读不到剪贴板：确认已手动复制 key 后重试。', 'off');
+  }
+});
 
 $('ver').textContent = '扩展 v' + chrome.runtime.getManifest().version;
 

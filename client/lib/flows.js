@@ -8,9 +8,14 @@ const fs = require('fs');
 const path = require('path');
 
 const ACTIONS = new Set([
-  'open', 'navigate', 'click', 'real_click', 'real_type', 'press_key', 'click_at', 'dom_click', 'fill_form', 'attach_policy',
+  'open', 'navigate', 'click', 'real_click', 'real_type', 'press_key', 'click_at', 'dom_click', 'click_selector', 'pointer_click', 'hover', 'fill_form', 'attach_policy',
   'read_fields', 'run_command', 'wait', 'scroll_container', 'check_row', 'check_by_label',
-  'fill_by_placeholder', 'type_at', 'row_click'
+  'fill_by_placeholder', 'type_at', 'row_click', 'dom_type', 'probe_inputs', 'close',
+  // 扩展已支持、供模型线邀请/诊断流程使用（只读，不回传 key 值）
+  'extract_invite', 'list_links', 'page_diag', 'page_fetch', 'frames_text', 'frames_perf',
+  'share_modal', 'local_storage',
+  // 文件上传（封面/正文图）：扩展在页面内取 file_url → File/FormData，不落本地
+  'set_file_input', 'drop_file', 'multipart_upload', 'multipart_upload_async', 'read_local'
 ]);
 
 // 步骤文件里出现这些形状 = 大概率把真实密钥写进去了
@@ -112,12 +117,14 @@ function planFlow(flow) {
   };
 }
 
-// 骨架执行器：只做“走到人机门就停”；不执行 shell、不代填密钥。
-// 真正执行顺序：浏览器动作 → 扩展；run_command → vault 物化后由受控 runner 执行（第二期）。
+// 执行器：浏览器动作 → 扩展；run_command → 受控 runner（默认拒绝）。
+// 人机门：有 opts.waitHuman 时停下来等人（页面右下角「我已完成」+ 可选自动检测），
+// 人在页面上做完后自动继续；没有 waitHuman 时保持旧行为——走到门就停。
 async function runFlow(flow, opts = {}) {
   const bridge = opts.bridge || null;
   const emit = opts.onEvent || (() => {});
   const steps = flow.steps || [];
+  const results = [];
   // 破坏性流程：必须由人在终端亲手输入确认值（二次人工确认的第一道）
   if (flow.destructive) {
     if (!opts.confirmValue) {
@@ -128,15 +135,31 @@ async function runFlow(flow, opts = {}) {
     }
   }
   const stop = (s, i, reason, extra) => {
-    const out = Object.assign({ ok: false, stoppedAt: s.step_id, index: i, reason }, extra || {});
+    const out = Object.assign({ ok: false, stoppedAt: s.step_id, index: i, reason, results }, extra || {});
     emit({ type: 'step_failed', step_id: s.step_id, index: i, reason });
     return out;
+  };
+  const loginWall = (s, res) => {
+    if (!s.login_wall && !/登录|登入|sign\s*in|log\s*in/i.test(String((s.fail_when || {}).text || ''))) return false;
+    return /登录|登入|sign\s*in|log\s*in/i.test(String((res && res.error) || ''));
+  };
+  const waitHuman = async (s, i, ctx) => {
+    const w = await opts.waitHuman(s, Object.assign({ index: i }, ctx || {}));
+    return w && w.ok ? w : null;
   };
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     if (s.human || s.sensitive) {
+      // 敏感步不允许自动放行（必须人点按钮）；普通门可用 s.auto 的页面条件自动继续
       emit({ type: 'needs_human', step_id: s.step_id, index: i });
-      return { ok: false, stoppedAt: s.step_id, index: i, reason: 'human_gate' };
+      if (!opts.waitHuman) {
+        return { ok: false, stoppedAt: s.step_id, index: i, reason: 'human_gate', results };
+      }
+      const w = await waitHuman(s, i, { reason: 'human_gate', sensitive: !!s.sensitive });
+      if (!w) return { ok: false, stoppedAt: s.step_id, index: i, reason: 'human_gate', results };
+      emit({ type: 'human_done', step_id: s.step_id, index: i, via: w.via || 'button' });
+      results.push({ step_id: s.step_id, index: i, ok: true, human: true, via: w.via || 'button' });
+      continue; // 人已经做过这一步，不再替人执行 do
     }
     const action = s.do && s.do.action;
     if (action === 'run_command') {
@@ -151,18 +174,34 @@ async function runFlow(flow, opts = {}) {
         return stop(s, i, 'command_rejected', { detail: { error: String((e && e.message) || e) } });
       }
       if (!r || !r.ok) return stop(s, i, 'command_failed', { detail: r });
+      results.push({ step_id: s.step_id, index: i, ok: true, command: true });
       continue;
     }
     if (!bridge || !bridge.connected()) {
       return stop(s, i, 'bridge_not_connected');
     }
     emit({ type: 'exec', step_id: s.step_id, index: i });
-    const res = await bridge.exec(s);
+    let res = await bridge.exec(s);
+    // 登录墙：页面被踢到登录页（fail_when 命中「登录」）时，不是失败，是等人。
+    // 等人完成后刷新页面状态并重试本步一次（比如登录后重新进编辑器）。
+    if ((!res || !res.ok) && opts.waitHuman && loginWall(s, res)) {
+      emit({ type: 'needs_human', step_id: s.step_id, index: i, login_wall: true });
+      const w = await waitHuman(s, i, { reason: 'login_wall', error: (res && res.error) || '' });
+      if (!w) return { ok: false, stoppedAt: s.step_id, index: i, reason: 'human_gate', results };
+      emit({ type: 'human_done', step_id: s.step_id, index: i, via: w.via || 'button', login_wall: true });
+      emit({ type: 'exec', step_id: s.step_id, index: i, retry: true });
+      // 登录后重试时复用原来那个标签页（不再开第二个），否则登录页会残留
+      const retryStep = s.do && s.do.action === 'open' && s.do.new_tab
+        ? Object.assign({}, s, { do: Object.assign({}, s.do, { new_tab: false }) })
+        : s;
+      res = await bridge.exec(retryStep);
+    }
     if (!res || !res.ok) {
       return stop(s, i, 'step_failed', { detail: res });
     }
+    results.push({ step_id: s.step_id, index: i, ok: true, detail: res.detail || null });
   }
-  return { ok: true, completed: steps.length };
+  return { ok: true, completed: steps.length, results };
 }
 
 // ---------------------------------------------------------------------------

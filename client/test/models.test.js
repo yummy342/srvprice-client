@@ -70,10 +70,16 @@ test('MiniMax 不发 temperature / top_p，其它厂商不过滤', () => {
 });
 
 test('UNVERIFIED 厂商拒绝接入调用', () => {
-  for (const id of ['baichuan', 'qianfan', 'tencent-tokenhub']) {
+  for (const id of ['baichuan', 'qianfan', 'tencent-hunyuan']) {
     const v = models.getVendor(id);
     assert.throws(() => models.resolveConfig(v, {}), (e) => e.code === 'unverified_vendor');
   }
+});
+
+test('TokenHub 已核实可接入（广州主入口）', () => {
+  const v = models.getVendor('tencent-tokenhub');
+  assert.strictEqual(v.status, 'verified');
+  assert.strictEqual(models.resolveConfig(v, {}).base_url, 'https://tokenhub.tencentmaas.com/v1');
 });
 
 test('key 打码只显示前缀 + 长度', () => {
