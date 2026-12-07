@@ -380,7 +380,7 @@ async function npmWorkflow(opts = {}) {
 async function npmDispatch(opts = {}) {
   const config = configlib.load({ cwd: opts.cwd || process.cwd(), configPath: opts.configPath, overrides: {} });
   if (opts.ref) config.npm.ref = String(opts.ref);
-  const plan = { config };
+  const plan = { config, channels: ['npm'] };
   const mat = opts.materialize ? opts.materialize(plan) : ensureMaterialized(plan, opts.argv || process.argv.slice(2));
   if (mat && !mat.skipped) return { ok: mat.ok, code: mat.ok ? 0 : (mat.code || 6), stage: 'materialize', error: mat.error || null };
   const client = ghClient({ config }, opts);

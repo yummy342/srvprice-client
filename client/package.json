@@ -1,6 +1,6 @@
 {
   "name": "srvprice-client",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "srvprice 客户端（第一期骨架）：agent 宿主插件 + 浏览器扩展 + 本地桥 + 流程库",
   "type": "commonjs",
   "bin": {
