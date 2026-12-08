@@ -20,7 +20,7 @@ test('包内扩展已打补丁且可重复校验', () => {
   const j = JSON.parse(r.stdout);
   assert.strictEqual(j.ok, true);
   assert.strictEqual(j.patched, true);
-  assert.strictEqual(j.version, '0.2.0');
+  assert.strictEqual(j.version, require('../package.json').version);
 });
 
 test('--write 幂等：不会重复改写', () => {
