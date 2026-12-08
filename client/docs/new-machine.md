@@ -18,16 +18,19 @@
 netstat -ano | findstr ":8790 :8791 :8792 :3721 :3722"
 ```
 
-## 1. 解压并安装
+## 1. 安装（npm，推荐）
 
-1. 解压 `srvprice-node.zip` 到固定目录（例如 `C:\srvprice-node`），路径不要带空格/中文。
-2. 安装 Chrome 扩展，**只需要一个**：包内的 `extension/`（v0.1.82 起已内置 CSDN 同步助手，旧 `csdn-sync-extension_1.2.1` 不用再装）。
-3. Chrome 158+ 用参数启动：
-
-```bat
-chrome.exe --load-extension="C:\srvprice-node\extension" ^
-  --disable-features=DisableLoadExtensionCommandLineSwitch
+```bash
+npm i -g srvprice-client@0.2.0     # 或 npx -y srvprice-client@0.2.0 <cmd>
+srvprice-client setup
+srvprice-client login              # 终端里输入 TokenExchage 账号密码
+srvprice-client up
 ```
+
+`up` 会启动独立 Chrome profile，并通过 DevTools Protocol 自动装载扩展
+（Chrome 159 已不再认 `--load-extension`；不要再用旧参数）。用户只需在打开的 Chrome 里登录平台。
+
+旧 `srvprice-node.zip` / 计划任务方式仍可用，但不再推荐。
 
 4. 运行安装脚本（端口按实际填）：
 
