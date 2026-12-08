@@ -339,7 +339,7 @@ async function main() {
       '                            从当前浏览器批量导出登录 Cookie（含 HttpOnly，不打印值）',
       '  cookies import --file <导出文件> [--platforms a,b]',
       '                            把 Cookie 导入当前浏览器，用于专用 Chrome 继承登录态',
-      '  cookies save [--out file] 保存所有平台登录 Cookie（默认 cookies-state.json）',
+      '  cookies save [--out file] 保存所有平台登录 Cookie（默认 cookies/state.json）',
       '  cookies restore [--file f] 从状态文件回填 Cookie（Chrome 重启后用）',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
       '                            用本机浏览器把文章推到 CSDN（默认存草稿）',
@@ -1549,6 +1549,7 @@ async function main() {
     // 文件含登录凭据：不打印值，只报数量/域名；文件权限 0600。
     const userconfig = require('../lib/userconfig');
     const formats = require('../lib/formats');
+    const cookiestore = require('../lib/cookiestore');
     const rt = userconfig.runtime();
     const port = rt.bridge_port || cfg.defaultPort();
     const execOnBridge = (step, timeoutMs) => bc.execStep(step, timeoutMs || 60000, { port });
@@ -1562,7 +1563,7 @@ async function main() {
       for (const d of ((matrix[p] || {}).domains || [])) domains.push(d);
     }
     if (args[1] === 'save' || args[1] === 'restore') {
-      const stateFile = path.resolve(String(val('--file', path.join(cfg.appDir(), 'cookies-state.json'))));
+      const stateFile = path.resolve(String(val('--file', cookiestore.stateFile())));
       if (!plats.length && !urls.length && !domains.length) {
         for (const [, v] of Object.entries(matrix)) {
           if (!v.login_url) continue;
@@ -1606,7 +1607,7 @@ async function main() {
         return 6;
       }
       const cookies = r.detail.cookies || [];
-      const outFile = path.resolve(String(val('--out', path.join(cfg.appDir(), 'cookies-export.json'))));
+      const outFile = path.resolve(String(val('--out', cookiestore.exportFile('export.json'))));
       fs.mkdirSync(path.dirname(outFile), { recursive: true });
       fs.writeFileSync(outFile, JSON.stringify({ exported_at: new Date().toISOString(), urls, domains, cookies }), { mode: 0o600 });
       out({
@@ -1931,6 +1932,7 @@ async function main() {
   if (cmd === 'article' && args[1] === 'login-all') {
     // 每个平台开一个登录/创作者页面（新标签），人工登录用；不关任何标签。
     const LOGIN_URLS = {
+      csdn: 'https://passport.csdn.net/login',
       wechat: 'https://mp.weixin.qq.com/',
       weibo: 'https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog',
       zhihu: 'https://www.zhihu.com/signin',

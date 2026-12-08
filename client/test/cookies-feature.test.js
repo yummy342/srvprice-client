@@ -34,8 +34,12 @@ test('包内不包含任何真实 cookie 状态文件', () => {
     for (const name of fs.readdirSync(dir)) {
       const f = path.join(dir, name);
       const st = fs.statSync(f);
-      if (st.isDirectory()) walk(f);
-      else if (/^cookies-state\.json$/i.test(name)) hits.push(f);
+      if (st.isDirectory()) {
+        if (/^cookies$/i.test(name)) hits.push(f + ' (dir)');
+        walk(f);
+      } else if (/^(cookies-state|state\.cookies)\.json$/i.test(name)) {
+        hits.push(f);
+      }
     }
   };
   for (const r of roots) {

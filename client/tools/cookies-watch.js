@@ -14,9 +14,10 @@ const bc = require('../lib/bridgeclient');
 const cfg = require('../lib/config');
 const userconfig = require('../lib/userconfig');
 const formats = require('../lib/formats');
+const cookiestore = require('../lib/cookiestore');
 
 const HOME = userconfig.home();
-const STATE = path.join(HOME, 'cookies-state.json');
+const STATE = cookiestore.stateFile();
 const LOG = path.join(HOME, 'logs', 'cookies-watch.log');
 const EXPORT_EVERY_MS = 120000;
 
@@ -59,7 +60,7 @@ async function exportAll() {
   if (!r || !r.ok || !r.detail) return { ok: false, error: (r && r.error) || 'export failed' };
   const cookies = r.detail.cookies || [];
   if (cookies.length) {
-    fs.mkdirSync(path.dirname(STATE), { recursive: true });
+    cookiestore.ensure();
     const tmp = STATE + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify({ saved_at: new Date().toISOString(), cookies }), { mode: 0o600 });
     fs.renameSync(tmp, STATE);
