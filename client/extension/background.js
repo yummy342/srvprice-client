@@ -1184,6 +1184,101 @@ async function dumpStorageState(step) {
   return { ok: true, detail: { cookies, origins } };
 }
 
+// ── Cookie 批量导出/导入（2026-12-09）──────────────────────────────────
+// 用途：把日常 Chrome 的登录态搬到 srvprice 专用 Chrome，避免重新登录。
+// 扩展只能读写自己所在浏览器的 cookie：源浏览器导出 → 目标浏览器导入。
+//   do = { action: 'cookies_export', urls: [..], domains: [..] }
+//   do = { action: 'cookies_import', cookies: [ {name,value,domain,path,expires,httpOnly,secure,sameSite} ] }
+// 返回只含计数/域名列表，不打印 cookie 值。
+function cookieSetUrl(c) {
+  const host = String(c.domain || '').replace(/^\./, '');
+  return (c.secure === false ? 'http' : 'https') + '://' + host + (c.path || '/');
+}
+function sameSiteForSet(v) {
+  const s = String(v || '').toLowerCase();
+  if (s === 'none' || s === 'no_restriction') return 'no_restriction';
+  if (s === 'strict') return 'strict';
+  return 'lax';
+}
+async function cookiesExportStep(step) {
+  const urls = Array.isArray(step.do.urls) ? step.do.urls : [];
+  const domains = Array.isArray(step.do.domains) ? step.do.domains : [];
+  const seen = new Map();
+  const add = (c) => {
+    if (!c || !c.name) return;
+    seen.set([c.storeId || '', c.domain, c.path, c.name].join('|'), c);
+  };
+  for (const q of [...urls.map((u) => ({ url: u })), ...domains.map((d) => ({ domain: d }))]) {
+    try { for (const c of await cookiesViaApi(q)) add(c); } catch (_) {}
+  }
+  if (!seen.size) {
+    // 托管 Chrome 里 getAll 可能为空 → 退回 CDP 全量，再按 url/domain 过滤
+    try {
+      const tabs = await chrome.tabs.query({});
+      const tab = (tabs || []).find((t) => /^https?:/.test(t.url || '')) || null;
+      if (tab && tab.id) {
+        await dbgAttach(tab.id);
+        try {
+          await dbgSend(tab.id, 'Network.enable', {});
+          const r = await dbgSend(tab.id, 'Network.getAllCookies', {});
+          const raw = (r && r.cookies) || [];
+          const hosts = urls.map((u) => { try { return new URL(u).hostname; } catch (_) { return ''; } }).filter(Boolean);
+          const doms = domains.map((d) => String(d).replace(/^\./, ''));
+          for (const c of raw) {
+            const cd = String(c.domain || '').replace(/^\./, '');
+            const ok = (!hosts.length && !doms.length)
+              || hosts.some((h) => cd === h || cd.endsWith('.' + h) || h.endsWith('.' + cd))
+              || doms.some((d) => cd === d || cd.endsWith('.' + d));
+            if (ok) add(c);
+          }
+        } finally { await dbgDetach(tab.id); }
+      }
+    } catch (_) {}
+  }
+  const cookies = [...seen.values()].map((c) => ({
+    name: c.name,
+    value: c.value,
+    domain: c.domain,
+    path: c.path || '/',
+    expires: typeof c.expirationDate === 'number' ? Math.floor(c.expirationDate)
+      : (typeof c.expires === 'number' ? c.expires : -1),
+    httpOnly: !!c.httpOnly,
+    secure: !!c.secure,
+    sameSite: c.sameSite === 'no_restriction' ? 'None' : (c.sameSite === 'strict' ? 'Strict' : 'Lax')
+  }));
+  return { ok: true, detail: { cookies } };
+}
+async function cookiesImportStep(step) {
+  const list = Array.isArray(step.do.cookies) ? step.do.cookies : [];
+  let imported = 0, failed = 0;
+  for (const c of list) {
+    try {
+      if (!c || !c.name || c.value === undefined || c.value === null) throw new Error('bad cookie');
+      const d = {
+        url: cookieSetUrl(c),
+        name: String(c.name),
+        value: String(c.value),
+        path: c.path || '/',
+        secure: c.secure !== false,
+        httpOnly: !!c.httpOnly,
+        sameSite: sameSiteForSet(c.sameSite)
+      };
+      if (String(c.domain || '').startsWith('.')) d.domain = String(c.domain);
+      if (d.sameSite === 'no_restriction') d.secure = true;
+      const exp = Number(c.expires);
+      if (Number.isFinite(exp) && exp > 0) d.expirationDate = Math.floor(exp);
+      await new Promise((res, rej) => {
+        chrome.cookies.set(d, (x) => {
+          const e = chrome.runtime.lastError;
+          if (e || !x) rej(new Error((e && e.message) || 'set failed')); else res(x);
+        });
+      });
+      imported++;
+    } catch (_) { failed++; }
+  }
+  return { ok: failed === 0, detail: { imported, failed, total: list.length } };
+}
+
 // 按需注入执行器：不依赖 content script，扩展重载后无需刷新页面；穿透 shadow root。
 async function execViaScripting(step) {
   if (step && step.do && step.do.action === 'perm_check') {
@@ -1219,6 +1314,12 @@ async function execViaScripting(step) {
   }
   if (step && step.do && step.do.action === 'storage_state') {
     return dumpStorageState(step);
+  }
+  if (step && step.do && step.do.action === 'cookies_export') {
+    return cookiesExportStep(step);
+  }
+  if (step && step.do && step.do.action === 'cookies_import') {
+    return cookiesImportStep(step);
   }
   // 2026-12-03 诊断：拦截 fetch/XHR 记录接口 URL/方法（仅内存）。
   // 默认不记录请求体；body 可能含登录凭据/API key，必须显式 capture_bodies=true。

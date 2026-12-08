@@ -335,6 +335,12 @@ async function main() {
       '  probe                     取当前页面的文本样本和按钮文案（校准用）',
       '  storage-state [--platform csdn] [--out file]',
       '                            导出当前页登录态到本地文件（含 Cookie，不打印内容）',
+      '  cookies export --platforms a,b [--urls u1,u2] [--domains d1,d2] [--out file]',
+      '                            从当前浏览器批量导出登录 Cookie（含 HttpOnly，不打印值）',
+      '  cookies import --file <导出文件> [--platforms a,b]',
+      '                            把 Cookie 导入当前浏览器，用于专用 Chrome 继承登录态',
+      '  cookies save [--out file] 保存所有平台登录 Cookie（默认 cookies-state.json）',
+      '  cookies restore [--file f] 从状态文件回填 Cookie（Chrome 重启后用）',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
       '                            用本机浏览器把文章推到 CSDN（默认存草稿）',
       '  article publish csdn|zhihu --article <draftId> [--keep-tabs]',
@@ -1535,6 +1541,101 @@ async function main() {
       note: '文件含登录 Cookie（含 HttpOnly），只用于导入 publisher，别外传/别打印'
     });
     return 0;
+  }
+
+  if (cmd === 'cookies' && ['export', 'import', 'save', 'restore'].includes(args[1])) {
+    // Cookie 搬家：在「已登录的浏览器」export/save，在「目标浏览器」import/restore。
+    // save/restore 用固定状态文件（默认 ~/AppData/Local/srvprice-client/cookies-state.json）。
+    // 文件含登录凭据：不打印值，只报数量/域名；文件权限 0600。
+    const userconfig = require('../lib/userconfig');
+    const formats = require('../lib/formats');
+    const rt = userconfig.runtime();
+    const port = rt.bridge_port || cfg.defaultPort();
+    const execOnBridge = (step, timeoutMs) => bc.execStep(step, timeoutMs || 60000, { port });
+    const matrix = formats.matrix().platforms || {};
+    const plats = vals('--platforms').flatMap((v) => String(v).split(',')).map((s) => s.trim()).filter(Boolean);
+    const urls = vals('--urls').flatMap((v) => String(v).split(',')).map((s) => s.trim()).filter(Boolean);
+    const domains = vals('--domains').flatMap((v) => String(v).split(',')).map((s) => s.trim()).filter(Boolean);
+    for (const p of plats) {
+      const lu = (matrix[p] || {}).login_url;
+      if (lu) urls.push(lu);
+      for (const d of ((matrix[p] || {}).domains || [])) domains.push(d);
+    }
+    if (args[1] === 'save' || args[1] === 'restore') {
+      const stateFile = path.resolve(String(val('--file', path.join(cfg.appDir(), 'cookies-state.json'))));
+      if (!plats.length && !urls.length && !domains.length) {
+        for (const [, v] of Object.entries(matrix)) {
+          if (!v.login_url) continue;
+          urls.push(v.login_url);
+          for (const d of (v.domains || [])) domains.push(d);
+        }
+      }
+      if (args[1] === 'save') {
+        if (!urls.length && !domains.length) { out({ ok: false, error: '没有可导出的平台' }); return 2; }
+        const r = await execOnBridge({ step_id: 'cookies-save', do: { action: 'cookies_export', urls, domains } }, 180000);
+        if (!r || !r.ok || !r.detail) { out({ ok: false, error: (r && r.error) || 'cookies_export failed' }); return 6; }
+        const cookies = r.detail.cookies || [];
+        fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+        fs.writeFileSync(stateFile, JSON.stringify({ saved_at: new Date().toISOString(), cookies }), { mode: 0o600 });
+        out({
+          ok: true, file: stateFile, cookies: cookies.length,
+          domains: [...new Set(cookies.map((c) => c.domain))].sort().slice(0, 40),
+          note: '已保存登录 Cookie；Chrome 重启后可用 cookies restore 回填，文件别外传'
+        });
+        return 0;
+      }
+      if (!fs.existsSync(stateFile)) { out({ ok: false, error: '没有 cookie 状态文件：先 cookies save' }); return 2; }
+      let payload;
+      try { payload = JSON.parse(fs.readFileSync(stateFile, 'utf8')); }
+      catch (e) { out({ ok: false, error: 'JSON 解析失败：' + e.message }); return 2; }
+      const list = Array.isArray(payload) ? payload : (payload.cookies || []);
+      const r = await execOnBridge({ step_id: 'cookies-restore', do: { action: 'cookies_import', cookies: list } }, 300000);
+      const detail = (r && r.detail) || {};
+      out({ ok: !!(r && r.ok), target: 'bridge:' + port, file: stateFile, imported: detail.imported, failed: detail.failed, total: detail.total, error: (r && r.error) || null });
+      return r && r.ok ? 0 : 6;
+    }
+
+    if (args[1] === 'export') {
+      if (!urls.length && !domains.length) {
+        out({ ok: false, error: '缺 --platforms / --urls / --domains' });
+        return 2;
+      }
+      const r = await execOnBridge({ step_id: 'cookies-export', do: { action: 'cookies_export', urls, domains } }, 180000);
+      if (!r || !r.ok || !r.detail) {
+        out({ ok: false, error: (r && r.error) || 'cookies_export failed' });
+        return 6;
+      }
+      const cookies = r.detail.cookies || [];
+      const outFile = path.resolve(String(val('--out', path.join(cfg.appDir(), 'cookies-export.json'))));
+      fs.mkdirSync(path.dirname(outFile), { recursive: true });
+      fs.writeFileSync(outFile, JSON.stringify({ exported_at: new Date().toISOString(), urls, domains, cookies }), { mode: 0o600 });
+      out({
+        ok: true, file: outFile, cookies: cookies.length,
+        domains: [...new Set(cookies.map((c) => c.domain))].sort().slice(0, 40),
+        note: '文件含登录 Cookie，只用于导入另一个 Chrome，别外传/别打印'
+      });
+      return 0;
+    }
+    const file = path.resolve(String(val('--file', '')));
+    if (!file || !fs.existsSync(file)) {
+      out({ ok: false, error: '缺 --file（cookies export 导出的 JSON）' });
+      return 2;
+    }
+    let payload;
+    try { payload = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (e) { out({ ok: false, error: 'JSON 解析失败：' + e.message }); return 2; }
+    let list = Array.isArray(payload) ? payload : (payload.cookies || []);
+    if (plats.length) {
+      const wanted = plats.map((p) => { try { return new URL((matrix[p] || {}).login_url).hostname.replace(/^www\./, ''); } catch (_) { return ''; } }).filter(Boolean);
+      list = list.filter((c) => {
+        const d = String(c.domain || '').replace(/^\./, '');
+        return wanted.some((w) => d === w || d.endsWith('.' + w) || w.endsWith('.' + d));
+      });
+    }
+    const r = await execOnBridge({ step_id: 'cookies-import', do: { action: 'cookies_import', cookies: list } }, 300000);
+    const detail = (r && r.detail) || {};
+    out({ ok: !!(r && r.ok), target: 'bridge:' + port, imported: detail.imported, failed: detail.failed, total: detail.total, error: (r && r.error) || null });
+    return r && r.ok ? 0 : 6;
   }
 
   if (cmd === 'article' && args[1] === 'push') {
