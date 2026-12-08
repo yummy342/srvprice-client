@@ -76,7 +76,9 @@ async function restore() {
   const list = Array.isArray(j) ? j : (j.cookies || []);
   if (!list.length) return { ok: true, count: 0 };
   const r = await bc.execStep({ step_id: 'cw-import', do: { action: 'cookies_import', cookies: list } }, 300000, { port: port() });
-  return Object.assign({ ok: !!(r && r.ok), error: r && r.error }, (r && r.detail) || {});
+  // 个别过期/分区 cookie 失败不影响整体回填，只要成功导入过就算 ok。
+  const detail = (r && r.detail) || {};
+  return Object.assign({ ok: !!(r && (r.ok || Number(detail.imported) > 0)), error: r && r.error }, detail);
 }
 
 (async () => {
@@ -89,7 +91,7 @@ async function restore() {
     if (connected && lastConnected !== true) {
       const r = await restore().catch((e) => ({ ok: false, error: e.message }));
       log(r.ok
-        ? `restore ok imported=${r.imported != null ? r.imported : r.count}`
+        ? `restore ok imported=${r.imported != null ? r.imported : r.count} failed=${r.failed != null ? r.failed : 0}`
         : `restore skip ${r.error || ''}`);
       lastExport = 0;
     }
