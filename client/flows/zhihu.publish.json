@@ -1,6 +1,6 @@
 {
   "id": "zhihu.publish",
-  "version": 1,
+  "version": 2,
   "status": "draft",
   "vendor": "zhihu",
   "title": "知乎：打开草稿并发布",

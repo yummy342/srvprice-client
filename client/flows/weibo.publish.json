@@ -1,6 +1,6 @@
 {
   "id": "weibo.publish",
-  "version": 1,
+  "version": 2,
   "status": "draft",
   "vendor": "weibo",
   "title": "微博：打开头条文章草稿并发布",

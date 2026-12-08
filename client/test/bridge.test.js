@@ -366,3 +366,19 @@ test('/release/github/device 未配置 client_id 时明确报错', async () => {
   assert.match(j.error, /client_id/);
   await bridge.close();
 });
+
+test('/shutdown 需要桥 token 且只触发 onShutdown', async () => {
+  let stopped = false;
+  const bridge = await createBridge({
+    port: 0, token: 'right', log: () => {},
+    onShutdown: () => { stopped = true; },
+  });
+  const bad = await httpPostJson(`http://127.0.0.1:${bridge.port}/shutdown`, {}, {});
+  assert.strictEqual(bad.ok, false);
+  const good = await httpPostJson(`http://127.0.0.1:${bridge.port}/shutdown`, {},
+    { 'x-srvprice-token': 'right' });
+  assert.strictEqual(good.ok, true);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.strictEqual(stopped, true);
+  await bridge.close();
+});

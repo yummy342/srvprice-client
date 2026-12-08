@@ -36,6 +36,14 @@ function verifyExtension(dir) {
   return { ok: true, version: manifest.version, patched, dir };
 }
 
+function flowVersion(file) {
+  try { return Number(JSON.parse(fs.readFileSync(file, 'utf8')).version) || 0; } catch (_) { return 0; }
+}
+
+function flowStatus(file) {
+  try { return String(JSON.parse(fs.readFileSync(file, 'utf8')).status || 'draft'); } catch (_) { return 'draft'; }
+}
+
 function syncFlows({ force = false } = {}) {
   const src = path.join(packageRoot(), 'flows');
   const dest = userconfig.load().flows.dir;
@@ -44,8 +52,12 @@ function syncFlows({ force = false } = {}) {
   for (const name of fs.readdirSync(src)) {
     if (!/\.json$/.test(name)) continue;
     const to = path.join(dest, name);
-    if (fs.existsSync(to) && !force) continue;
-    if (name === 'README.md') continue;
+    if (fs.existsSync(to) && !force) {
+      // 版本化升级：用户手工 promote 成 active 的 flow 不覆盖（避免未验证新步骤被自动跑）
+      const localV = flowVersion(to);
+      const pkgV = flowVersion(path.join(src, name));
+      if (pkgV <= localV || flowStatus(to) === 'active') continue;
+    }
     fs.copyFileSync(path.join(src, name), to);
     copied += 1;
   }

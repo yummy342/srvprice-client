@@ -30,54 +30,12 @@ const { runFlow } = require('./flows');
 
 const BIN = path.join(__dirname, '..', 'bin', 'srvprice-client.js');
 
-function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+const { makeWaitHuman, sleep } = require('./humangate');
 
 function nodeAlive(pid) {
   const n = Number(pid);
   if (!n) return false;
   try { process.kill(n, 0); return true; } catch (_) { return false; }
-}
-
-// 人机门：在页面右下角弹卡片，用户完成后点「我已完成」；登录门支持 autoCheck 自动续跑。
-function makeWaitHuman(exec) {
-  return async function waitHuman(step, ctx) {
-    const reason = (ctx && ctx.reason) || 'human_gate';
-    const id = 'gate-' + (step.step_id || 'step') + '-' + reason;
-    const message = (ctx && ctx.message) ||
-      (step.login_wall && step.login_wall.message) ||
-      '请在页面上完成操作，完成后点「我已完成」';
-    const title = (ctx && ctx.title) || 'srvprice';
-    const shown = await exec({
-      step_id: 'gate', do: { action: 'prompt', id, title, message },
-      verify: { text: '' }, fail_when: {},
-    }, 15000);
-    if (!shown || !shown.ok) return { ok: false, reason: 'prompt_failed', error: shown && shown.error };
-    const timeoutMs = Math.max(5000, Number(
-      (step.login_wall && step.login_wall.timeout_ms) ||
-      (ctx && ctx.timeout_ms) || 600000));
-    const dismiss = () => exec({
-      step_id: 'gate-dismiss', do: { action: 'prompt', id, dismiss: true },
-      verify: { text: '' }, fail_when: {},
-    }, 8000).catch(() => {});
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      await sleep(1500);
-      const ack = await exec({
-        step_id: 'gate-ack', do: { action: 'ack_status', id },
-        verify: { text: '' }, fail_when: {},
-      }, 8000).catch(() => null);
-      if (ack && ack.ok && ack.detail && ack.detail.acked) {
-        await dismiss();
-        return { ok: true, via: 'button' };
-      }
-      if (ctx && typeof ctx.autoCheck === 'function') {
-        try {
-          if (await ctx.autoCheck()) { await dismiss(); return { ok: true, via: 'auto_check' }; }
-        } catch (_) { /* 继续等 */ }
-      }
-    }
-    return { ok: false, reason: 'human_timeout' };
-  };
 }
 
 function postJson(url, body, headers = {}, timeoutMs = 10000) {
@@ -178,7 +136,7 @@ async function ensureChrome({ conf, log, logFile, bridgePort, bridgeToken }) {
       };
     }
   }
-  const debugPort = await ports.findFreePort([9222, 9223, 9224, 9225], 0);
+  const debugPort = await ports.findFreePort(chrome.debugPortCandidates(rt.debug_port), 0);
   const profileDir = conf.chrome && conf.chrome.profile_dir
     ? conf.chrome.profile_dir : path.join(userconfig.home(), 'chrome-profile');
   const exe = (conf.chrome && conf.chrome.exe) || 'auto';
@@ -261,17 +219,20 @@ async function start(opts = {}) {
   });
   child.unref();
   userconfig.setRuntime({ pid: child.pid, phase: 'starting', started_at: new Date().toISOString() });
-  // 等桥和 MCP 起来（最多 60s）
+  // 等桥 + MCP + 扩展都连上（最多 60s）；只到桥可达就返回会让 publish 抢跑
   const deadline = Date.now() + 60000;
   let snap = null;
   while (Date.now() < deadline) {
     snap = await snapshot();
-    if (snap.services.bridge.connected || snap.services.bridge.reachable) break;
+    const s = snap.services;
+    if (s.bridge.connected && s.mcp.connected) break;
     if (!nodeAlive(child.pid)) break;
     await sleep(800);
   }
+  const ready = !!(snap && snap.services.bridge.connected && snap.services.mcp.connected);
   return {
-    ok: !!(snap && snap.services.bridge.reachable),
+    ok: ready || !!(snap && snap.services.bridge.reachable),
+    ready,
     started: true,
     pid: child.pid,
     status: snap,
@@ -308,9 +269,11 @@ async function runForever(opts = {}) {
   }
   const bridgePort = await ports.findFreePort(conf.bridge.ports || userconfig.DEFAULT_BRIDGE_PORTS,
     userconfig.runtime().bridge_port);
+  let requestStop = null;
   const bridge = await createBridge({
     port: bridgePort, token: bridgeToken, log,
     onClient: () => { log('扩展已连接，准备下发 csdn-config'); pushCsdnConfig(); },
+    onShutdown: () => { log('收到 /shutdown'); if (requestStop) requestStop(); },
   });
   const mcpUrl = mcp.port ? `http://127.0.0.1:${mcp.port}` : '';
 
@@ -358,6 +321,7 @@ async function runForever(opts = {}) {
     phase: 'running',
     bridge_port: bridgePort,
     mcp_port: mcp.port,
+    mcp_pid: mcp.server && mcp.server.proc ? mcp.server.proc.pid : null,
     debug_port: chromeInfo.debugPort || 0,
     chrome_pids: chromeInfo.pids || [],
     extension_id: chromeInfo.extensionId || userconfig.runtime().extension_id || null,
@@ -387,15 +351,12 @@ async function runForever(opts = {}) {
     runFlow,
     bridge: {
       connected: () => bridge.connected(),
-      exec: (step, timeoutMs) => bridge.exec ? bridge.exec(step, timeoutMs) : Promise.resolve({ ok: false, error: 'bridge exec 不可用' }),
-      waitHuman: (step, ctx) => bridge.waitHuman ? bridge.waitHuman(step, ctx) : Promise.resolve({ ok: true }),
+      exec: (step, timeoutMs) => bridge.exec(step, timeoutMs),
+      waitHuman: makeWaitHuman((step, t) => bridge.exec(step, t)),
     },
     onHumanAction: (a) => recordHuman(a),
     log,
   };
-  // bridge.exec 走内部 RPC；waitHuman 由 supervisor 提供（卡片 + autoCheck）
-  workerOpts.bridge.exec = (step, timeoutMs) => bridge.exec(step, timeoutMs);
-  workerOpts.bridge.waitHuman = makeWaitHuman((step, t) => bridge.exec(step, t));
 
   if (mcp.port) {
     mcpworker.loop(workerOpts).then((r) => { workerDone = true; log('worker 退出：' + JSON.stringify(r)); })
@@ -436,8 +397,9 @@ async function runForever(opts = {}) {
     delete rt.pid; delete rt.phase; delete rt.started_at;
     userconfig.setRuntime(rt);
   };
-  process.once('SIGINT', () => { stop().finally(() => process.exit(0)); });
-  process.once('SIGTERM', () => { stop().finally(() => process.exit(0)); });
+  requestStop = () => { stop().finally(() => process.exit(0)); };
+  process.once('SIGINT', () => requestStop());
+  process.once('SIGTERM', () => requestStop());
   process.on('exit', () => { try { if (mcp.server) mcp.server.stop(); } catch (_) {} });
 
   // 常驻
@@ -445,34 +407,44 @@ async function runForever(opts = {}) {
   return { ok: true };
 }
 
-function stop({ all } = {}) {
+async function stop({ all } = {}) {
   const rt = userconfig.runtime();
   const killed = [];
+  let graceful = false;
   if (rt.pid && nodeAlive(rt.pid)) {
-    try {
-      if (process.platform === 'win32') {
-        execFileSync('taskkill', ['/PID', String(rt.pid), '/T', '/F'], { stdio: 'ignore', timeout: 10000 });
-      } else {
-        process.kill(rt.pid, 'SIGTERM');
-      }
-      killed.push(rt.pid);
-    } catch (_) {}
+    // 优先 /shutdown：由 supervisor 自己停 MCP/桥，Chrome 不受影响
+    if (rt.bridge_port) {
+      try {
+        const r = await postJson(`http://127.0.0.1:${rt.bridge_port}/shutdown`, {},
+          { 'x-srvprice-token': cfg.readToken() }, 3000);
+        graceful = !!(r && r.ok);
+      } catch (_) {}
+    }
+    const deadline = Date.now() + 6000;
+    while (graceful && Date.now() < deadline && nodeAlive(rt.pid)) await sleep(300);
+    if (nodeAlive(rt.pid)) {
+      // 兜底：只杀 supervisor + 自己的 MCP，绝不用 /T 带走 Chrome
+      try {
+        if (process.platform === 'win32') {
+          execFileSync('taskkill', ['/PID', String(rt.pid), '/F'], { stdio: 'ignore', timeout: 8000 });
+          if (rt.mcp_pid) {
+            try { execFileSync('taskkill', ['/PID', String(rt.mcp_pid), '/F'], { stdio: 'ignore', timeout: 8000 }); } catch (_) {}
+          }
+        } else {
+          process.kill(rt.pid, 'SIGTERM');
+        }
+      } catch (_) {}
+    }
+    killed.push(rt.pid);
   }
   if (all && rt.chrome_pids && rt.chrome_pids.length) {
     try { chrome.stop({ pids: rt.chrome_pids }); killed.push(...rt.chrome_pids); } catch (_) {}
   }
   userconfig.setRuntime({ phase: 'stopped' });
-  return { ok: true, killed };
+  return { ok: true, killed, graceful };
 }
 
 // ── status / doctor ─────────────────────────────────────────────────────
-
-function sameHome(a, b) {
-  try {
-    const norm = (p) => path.resolve(String(p || '')).replace(/[\\/]+$/, '').toLowerCase();
-    return !!a && !!b && norm(a) === norm(b);
-  } catch (_) { return false; }
-}
 
 async function findBridge() {
   const rt = userconfig.runtime();
@@ -486,7 +458,7 @@ async function findBridge() {
     if (!h || !h.ok) continue;
     const j = h.json || {};
     // 新版桥带 home：只认本客户端的桥。旧版桥没有 home，只接受 runtime 里记录的端口。
-    if (j.home ? sameHome(j.home, home) : p === rt.bridge_port) return { port: p, health: j };
+    if (j.home ? chrome.samePath(j.home, home) : p === rt.bridge_port) return { port: p, health: j };
   }
   return { port: rt.bridge_port || 0, health: null };
 }
@@ -554,6 +526,10 @@ async function snapshot() {
       chrome: { running: chromeV.running, extension_loaded: chromeV.extension_loaded, debug_port: rt.debug_port || null },
       publisher: pubAuth,
       worker: { running: supervisorAlive && !!rt.worker, node_id: (rt.worker && rt.worker.node_id) || null, account_ids: (rt.worker && rt.worker.account_ids) || null },
+      secrets: {
+        publisher_secure: secrets.isSecure('publisher'),
+        mcp_secure: secrets.isSecure('mcp'),
+      },
     },
     platforms: plats,
     jobs: { counts, recent: jobs.slice(0, 20).map((j) => ({ id: j.id, platform: j.platform, status: j.status, attempts: j.attempts, note: j.note || null })) },
@@ -604,6 +580,10 @@ async function doctor({ fixSafe = false } = {}) {
     catch (e) { pubErr = `${e.status || ''} ${e.message}`.trim(); }
   }
   add('publisher_auth', pubOk, 'critical', pubOk ? 'ok' : pubErr, '重新 login；403 需要管理员放行');
+  const securePub = secrets.isSecure('publisher');
+  add('secrets_secure', securePub, 'warn',
+    securePub ? 'DPAPI' : '明文/普通文件（非 Windows 或 PowerShell 不可用）',
+    '在 Windows 上重新运行 setup/login 以 DPAPI 加密');
   const flowsDir = conf.flows.dir;
   const flows = fs.existsSync(flowsDir) ? fs.readdirSync(flowsDir).filter((f) => f.endsWith('.publish.json')) : [];
   add('flows', flows.length >= 8, 'warn', `${flows.length} 个 publish flow`, 'srvprice-client flow sync');

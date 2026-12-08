@@ -1,6 +1,6 @@
 {
   "id": "jianshu.publish",
-  "version": 1,
+  "version": 2,
   "status": "active",
   "vendor": "jianshu",
   "title": "简书：打开 MCP 草稿、填文集并提交",

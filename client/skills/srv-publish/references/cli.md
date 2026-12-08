@@ -85,6 +85,7 @@ draft_only: true
 - 未写 title 时用正文首个 `# 标题`。
 - 相对图片（`assets/x.png`，≤2MB，总量 ≤8MB）自动转 data URI。
 - 默认目标 = 17 个 MCP 平台；CSDN 需显式写。
+- `--draft-only` 按篇强制草稿（写入 `meta.draft_only`，worker 会遵守）。
 - `--wait` 轮询到终态；输出 `jobs[]`、`human_actions[]`、`skip_reasons[]`。
 
 ## chrome / mcp

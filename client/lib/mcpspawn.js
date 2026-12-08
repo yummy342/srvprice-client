@@ -11,6 +11,19 @@ const path = require('path');
 const { spawn } = require('child_process');
 const ports = require('./ports');
 
+// 子进程只继承运行必需的环境变量（凭据一律显式传入）。
+const ENV_KEEP = [
+  'PATH', 'Path', 'PATHEXT', 'COMSPEC', 'ComSpec', 'SystemRoot', 'SYSTEMROOT', 'WINDIR',
+  'TEMP', 'TMP', 'TMPDIR', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
+  'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'LANG', 'LC_ALL',
+];
+
+function minimalEnv(extra = {}) {
+  const out = {};
+  for (const k of ENV_KEEP) if (process.env[k] !== undefined) out[k] = process.env[k];
+  return Object.assign(out, extra);
+}
+
 function resolveEntry() {
   if (process.env.CSDN_MCP_ENTRY && fs.existsSync(process.env.CSDN_MCP_ENTRY)) {
     return process.env.CSDN_MCP_ENTRY;
@@ -45,6 +58,11 @@ class McpServer {
     try {
       if (!this._log && this.logFile) {
         fs.mkdirSync(path.dirname(this.logFile), { recursive: true });
+        try {
+          if (fs.statSync(this.logFile).size > 10 * 1024 * 1024) {
+            fs.renameSync(this.logFile, this.logFile + '.1');
+          }
+        } catch (_) {}
         this._log = fs.createWriteStream(this.logFile, { flags: 'a' });
       }
       if (this._log) this._log.write(`[${new Date().toISOString()}] ${line}\n`);
@@ -54,7 +72,8 @@ class McpServer {
   start() {
     if (this.proc) return { ok: true, already: true };
     this.stopping = false;
-    const env = Object.assign({}, process.env, {
+    // 最小环境：不要把 PUBLISHER_TOKEN 等凭据继承给第三方 MCP 包。
+    const env = minimalEnv({
       CSDN_PUBLISH_MCP_TOKEN: this.token,
       CSDN_PUBLISH_MCP_PORT: String(this.port),
     });

@@ -1,6 +1,6 @@
 {
   "id": "douyin.publish",
-  "version": 1,
+  "version": 2,
   "status": "draft",
   "vendor": "douyin",
   "title": "抖音：打开创作页并发布",

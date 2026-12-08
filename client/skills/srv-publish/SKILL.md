@@ -60,7 +60,7 @@ SPC doctor --json
 如果返回 403：说明账号未被加入发布白名单——把 `human_actions[0]` 原样告诉用户，
 让管理员在 `PUBLISHER_ALLOWED_LOGINS` 里放行，然后重试。
 
-已有管理员发的 token 时可用 `srvprice-client login --token <TOKEN>`（不要贴到聊天里）。
+已有管理员发的 token 时，让用户自己在终端执行 `srvprice-client login --token -`（从 stdin 读，不要放进命令行或聊天）。
 
 ### 3. 启动运行时（一次性）
 
@@ -88,7 +88,8 @@ SPC publish --file article.md --platforms zhihu,juejin,jianshu,csdn --wait --jso
 ```
 
 - 平台列表省略时，默认投 17 个 MCP 平台。
-- `--draft-only` 只建草稿；`--wait-timeout <秒>` 控制等待。
+- 默认 `auto_publish:true`：只有 `status:"active"` 的 flow 会真正点发布，其余仍只建草稿。
+- `--draft-only` 按篇强制只建草稿（MCP 与 101 两条路径都生效）；`--wait-timeout <秒>` 控制等待。
 - 返回 `jobs[]`（platform/status/url/note）与 `human_actions[]`。
 - 返回 `skip_reasons[]` 时原样转述（渠道停用 / tier3 / 合规），不要自己猜。
 

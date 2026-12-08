@@ -45,3 +45,11 @@ test('publisher session 过期视为未登录', () => {
 test('非法名称被拒绝', () => {
   assert.throws(() => secrets.secretFile('../x'));
 });
+
+test('DPAPI 不可用时的 insecure 回落可读且可识别', () => {
+  const fs = require('fs');
+  const file = secrets.secretFile('fallback');
+  fs.writeFileSync(file, JSON.stringify({ v: 1, insecure: true, data: { a: 1 } }));
+  assert.deepStrictEqual(secrets.getSecret('fallback'), { a: 1 });
+  assert.strictEqual(secrets.isSecure('fallback'), false);
+});

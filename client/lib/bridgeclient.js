@@ -6,12 +6,13 @@
 const http = require('http');
 const cfg = require('./config');
 
-function request(pathname, payload, timeoutMs, msg = {}) {
+function request(pathname, payload, timeoutMs, msg = {}, port) {
+  const p = Number.isFinite(Number(port)) && Number(port) > 0 ? Number(port) : cfg.defaultPort();
   return new Promise((resolve) => {
     const body = JSON.stringify(payload);
     const req = http.request({
       host: '127.0.0.1',
-      port: cfg.defaultPort(),
+      port: p,
       path: pathname,
       method: 'POST',
       headers: {
@@ -36,12 +37,13 @@ function request(pathname, payload, timeoutMs, msg = {}) {
   });
 }
 
-function execStep(step, timeoutMs = 45000) {
-  return request('/exec', { step }, timeoutMs, { errorPrefix: '连不上本地桥：' });
+function execStep(step, timeoutMs = 45000, opts = {}) {
+  return request('/exec', { step }, timeoutMs, { errorPrefix: '连不上本地桥：' }, opts.port);
 }
 
-function postJson(pathname, payload, timeoutMs = 8000) {
-  return request(pathname, payload, timeoutMs, { badJson: 'bad response', timeout: 'timeout' });
+function postJson(pathname, payload, timeoutMs = 8000, opts = {}) {
+  return request(pathname, payload, timeoutMs,
+    { badJson: 'bad response', timeout: 'timeout' }, opts.port);
 }
 
 module.exports = { request, execStep, postJson };

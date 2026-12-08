@@ -78,6 +78,7 @@ function createBridge(opts = {}) {
   const helloTimeoutMs = opts.helloTimeoutMs || 5000;
   const log = opts.log || (() => {});
   const onClient = typeof opts.onClient === 'function' ? opts.onClient : null;
+  const onShutdown = typeof opts.onShutdown === 'function' ? opts.onShutdown : null;
 
   const state = {
     latest: null, client: null, lastAck: null,
@@ -475,6 +476,18 @@ function createBridge(opts = {}) {
           res.end(JSON.stringify({ ok: !!(r && r.ok), error: (r && r.error) || null }));
         });
       }).catch(() => badBody(res));
+      return;
+    }
+    // 优雅停机：down 不再直接 taskkill 进程树（会把 Chrome 一起杀掉）
+    if (req.method === 'POST' && req.url === '/shutdown') {
+      if (!safeEqual(req.headers['x-srvprice-token'] || '', token)) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'unauthorized' }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, stopping: !!onShutdown }));
+      if (onShutdown) setTimeout(() => { try { onShutdown(); } catch (_) {} }, 50);
       return;
     }
     // 维护接口：启用/停用指定扩展（body 的 enabled:true 为启用；需 management 权限；token 必须匹配）

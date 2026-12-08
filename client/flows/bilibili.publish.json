@@ -1,6 +1,6 @@
 {
   "id": "bilibili.publish",
-  "version": 1,
+  "version": 2,
   "status": "draft",
   "vendor": "bilibili",
   "title": "B站专栏：打开草稿并提交",

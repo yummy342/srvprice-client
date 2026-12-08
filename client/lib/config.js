@@ -22,16 +22,30 @@ function tokenFile() {
   return path.join(appDir(), 'bridge-token');
 }
 
+// Windows 上 mode 不生效：用 icacls 去掉继承，只给当前用户和 SYSTEM 读
+function hardenTokenFile(f) {
+  if (process.platform !== 'win32') return;
+  try {
+    const user = process.env.USERNAME || '';
+    const { execFileSync } = require('child_process');
+    const aclArgs = [f, '/inheritance:r', '/grant:r'];
+    if (user) aclArgs.push(user + ':F');
+    aclArgs.push('SYSTEM:F');
+    execFileSync('icacls', aclArgs, { stdio: 'ignore', timeout: 5000 });
+  } catch (_) { /* best-effort，失败由 doctor 提示 */ }
+}
+
 // 每次安装生成一次；扩展弹窗里粘贴它才能连上（配合 chrome-extension:// 来源校验）。
 function ensureToken() {
   ensureDir(appDir());
   const f = tokenFile();
   try {
     const t = fs.readFileSync(f, 'utf8').trim();
-    if (t) return t;
+    if (t) { hardenTokenFile(f); return t; }
   } catch (_) { /* 不存在就生成 */ }
   const t = crypto.randomBytes(24).toString('hex');
   fs.writeFileSync(f, t, { mode: 0o600 });
+  hardenTokenFile(f);
   return t;
 }
 

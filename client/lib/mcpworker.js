@@ -213,13 +213,8 @@ async function ensureAuth(platform, cfg, opts) {
   return ok;
 }
 
-// 按平台标题上限裁剪：优先在标点处收尾，补省略号，避免半句断字。
-function clipTitle(title, max) {
-  const t = String(title || '').replace(/\s+/g, ' ').trim();
-  if (!max || t.length <= max) return t;
-  const head = t.slice(0, Math.max(0, max - 1)).replace(/[，。、；：,.;:\s]+$/, '');
-  return head + '…';
-}
+// 标题裁剪统一走 formats.clipTitle（码点安全），保留导出供旧调用方使用。
+const clipTitle = formats.clipTitle;
 
 // 这些平台不接受 data URI 封面（会报「图片链接异常 / 图片 uri 非法」），
 // 建草稿时不带封面，人工发布时在平台里补图。
@@ -331,8 +326,12 @@ function withBodyImages(md, article) {
   return out;
 }
 
-async function buildArticle(article, cfgs, platforms, opts, includeCover = true, format = 'markdown') {
-  const titleMax = Math.min(...platforms.map((p) => Number((cfgs[p] || {}).title_max) || 100));
+async function buildArticle(article, cfgs, platforms, opts, includeCover = true, format = 'markdown',
+                            titleMaxOverride) {
+  // syncGroup 已按 publisher 平台算过 titleMax；这里不要用 MCP id 去查 cfgs
+  // （wechat ↔ wechat_draft 这类映射会查空，退化成 100）。
+  const titleMax = Number(titleMaxOverride) ||
+    Math.min(...platforms.map((p) => Number((cfgs[p] || {}).title_max) || 100));
   const meta = article.meta || {};
   let markdown = sanitizeMarkdown(withBodyImages(article.body_md, article),
                                   localArticleDir(article));
@@ -471,15 +470,20 @@ async function publishFromDraft(platform, cfg, articleUrl, title, job, opts, cov
   // 只跟踪本 flow 自己打开的 tab；发布成功后关闭，失败/人机门保留给人工看。
   const tracker = trackTabs(opts.bridge);
   const timeoutMs = Number(opts.jobTimeoutMs) || 15 * 60 * 1000;
+  const controller = new AbortController();
   let timer = null;
   const res = await Promise.race([
     runFlow(replaced, {
       bridge: tracker.bridge,
       waitHuman: (step, ctx) => opts.bridge.waitHuman(step, ctx),
+      signal: controller.signal,
       onEvent: (ev) => opts.log('[flow] ' + (ev.type || '') + ' ' + (ev.step_id || '')),
     }).catch((e) => ({ ok: false, reason: 'flow_failed', detail: e.message, thrown: true })),
     new Promise((resolve) => {
-      timer = setTimeout(() => resolve({ ok: false, reason: 'job_timeout', stoppedAt: 'timeout' }), timeoutMs);
+      timer = setTimeout(() => {
+        try { controller.abort(); } catch (_) {}
+        resolve({ ok: false, reason: 'job_timeout', stoppedAt: 'timeout' });
+      }, timeoutMs);
     }),
   ]);
   if (timer) clearTimeout(timer);
@@ -598,7 +602,7 @@ async function processBatch(payload, opts) {
 // 一个 title_max 组：一次 MCP sync → 逐任务回填/发布。
 async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, format = 'markdown') {
   const platforms = [...new Set(authed.map((j) => extPlatform(j, cfgs)))];
-  const art = await buildArticle(article, cfgs, platforms, opts, includeCover, format);
+  const art = await buildArticle(article, cfgs, platforms, opts, includeCover, format, titleMax);
   // 封面用稳定标识（cover_path）参与哈希：签名 URL 每次不同，不能直接进哈希，
   // 否则每次重跑都会生成新任务、重复建草稿。
   const coverId = art.cover ? ('cover:' + (article.cover_path || article.id || '1')) : '';
@@ -662,6 +666,9 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, fo
     let pub = { ok: false, reason: 'draft_only' };
     const pubOpts = Object.assign({}, opts, {
       articleAutoPublish: article.meta ? article.meta.auto_publish : undefined,
+      // 按篇的 draft_only（publish --draft-only）必须和全局 --draft-only 等价，
+      // 否则 active flow 会违背用户意图直接点发布。
+      draftOnly: opts.draftOnly || !!(article.meta && article.meta.draft_only),
     });
     try {
       pub = await publishFromDraft(j.platform, cfg, draftUrl, art.title, j, pubOpts, art.cover,

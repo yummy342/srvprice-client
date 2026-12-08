@@ -254,3 +254,56 @@ test('sanitizeMarkdown 把本地配图转成 data URI', () => {
   assert.ok(out.includes('data:image/png;base64,'));
   assert.ok(!out.includes('assets/c1.png'));
 });
+
+test('meta.draft_only 阻止 MCP 路径自动发布（publish --draft-only）', async () => {
+  const { opts, outcomes } = baseOpts({
+    autoPublish: true,
+    loadFlow: () => ({ id: 'juejin.publish', version: 2, status: 'active', steps: [] }),
+  });
+  let flowed = false;
+  opts.runFlow = async () => { flowed = true; return { ok: true }; };
+  opts.mcp = mcpStub({ task: TASK_DRAFT });
+  opts.pub = pubStub(outcomes);
+  const batch = JSON.parse(JSON.stringify(BATCH));
+  batch.article.meta = { draft_only: true };
+  opts.pub.claim = async () => batch;
+
+  await worker.processBatch(batch, opts);
+  assert.equal(flowed, false, '不应执行发布 flow');
+  const last = outcomes[outcomes.length - 1];
+  assert.equal(last.outcome, 'drafted');
+  assert.match(String(last.note || ''), /draft_only/);
+});
+
+test('不同 MCP id 的平台标题上限按 publisher 平台计算（wechat_draft=60）', async () => {
+  const cfgs = { wechat_draft: { mcp_id: 'wechat', name: '微信', title_max: 60 } };
+  let seen = '';
+  const { opts } = baseOpts({
+    autoPublish: false,
+    loadFlow: () => null,
+  });
+  opts.pub.claim = async () => ({
+    batch: { article_id: 'a1', jobs: [{ id: 'j1', platform: 'wechat_draft', attempts: 1 }] },
+    article: { id: 'a1', title: '一'.repeat(120), body_md: '正文', meta: {} },
+    platform_configs: cfgs,
+  });
+  let taskCalls = 0;
+  opts.mcp = {
+    checkAuth: async () => ({ authenticated: true }),
+    syncArticle: async ({ article }) => { seen = article.title; return { status: 'preparing' }; },
+    getSyncTask: async () => {
+      taskCalls += 1;
+      return taskCalls === 1 ? null : {
+        status: 'completed',
+        results: [{ platform: 'wechat', success: true, articleUrl: 'https://mp.weixin.qq.com/x' }],
+      };
+    },
+  };
+  await worker.processBatch({
+    batch: { article_id: 'a1', jobs: [{ id: 'j1', platform: 'wechat_draft', attempts: 1 }] },
+    article: { id: 'a1', title: '一'.repeat(120), body_md: '正文', meta: {} },
+    platform_configs: cfgs,
+  }, opts);
+  assert.ok(seen, '应调用 syncArticle');
+  assert.ok([...seen].length <= 60, `标题应 <=60，实际 ${[...seen].length}`);
+});

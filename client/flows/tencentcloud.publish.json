@@ -1,6 +1,6 @@
 {
   "id": "tencentcloud.publish",
-  "version": 1,
+  "version": 2,
   "status": "draft",
   "vendor": "tencentcloud",
   "title": "腾讯云开发者社区：打开草稿并发布",

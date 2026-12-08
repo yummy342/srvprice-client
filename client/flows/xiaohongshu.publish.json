@@ -1,6 +1,6 @@
 {
   "id": "xiaohongshu.publish",
-  "version": 1,
+  "version": 2,
   "status": "draft",
   "vendor": "xiaohongshu",
   "title": "小红书：打开发布页并提交笔记",

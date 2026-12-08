@@ -51,6 +51,7 @@ const chrome = require('../lib/chrome');
 const ports = require('../lib/ports');
 const humana = require('../lib/humanactions');
 const formats = require('../lib/formats');
+const humangate = require('../lib/humangate');
 const flowdoctor = require('../lib/flowdoctor');
 const stats = require('../lib/stats');
 const { createMcpBridge } = require('../lib/mcpbridge');
@@ -148,61 +149,20 @@ function splitText(t) {
 //   - 右下角「我已完成」永远是兜底
 //   - 页面一满足 auto 条件（文本/URL）就自动继续，不需要回 agent 里说“我登录好了”
 //   - 敏感步（写操作/密钥）绝不自动放行，只认按钮
-async function waitHumanGate(flowTitle, step, ctx) {
-  const reason = (ctx && ctx.reason) || 'human_gate';
-  const sensitive = !!(ctx && ctx.sensitive) || !!step.sensitive;
-  const auto = (!sensitive && step.auto) ||
-    (reason === 'login_wall' && step.login_wall && step.login_wall.auto) || {};
-  const texts = splitText(auto.text || (reason === 'login_wall' ? (step.verify || {}).text : ''));
-  const avoid = splitText(auto.not_text);
-  const urlContains = String(auto.url_contains || '');
-  const autoEnabled = !sensitive && (texts.length > 0 || avoid.length > 0 || !!urlContains);
-  const timeoutMs = Math.max(5000, Number(auto.timeout_ms ||
-    (step.login_wall && step.login_wall.timeout_ms) || 600000));
-  const id = 'gate-' + step.step_id + '-' + reason;
-  const message = auto.message ||
-    (step.login_wall && step.login_wall.message) ||
-    '请在页面上完成操作：完成后会自动继续；检测不到时请点下方「我已完成」';
-  const shown = await daemonExec({ step_id: 'gate', do: { action: 'prompt', id, title: flowTitle, message } }, 15000);
-  if (!shown || !shown.ok) {
-    return { ok: false, reason: 'prompt_failed', error: (shown && shown.error) || 'prompt failed' };
-  }
-  const dismiss = () => daemonExec({ step_id: 'gate-dismiss', do: { action: 'prompt', id, dismiss: true } }, 8000);
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 1500));
-    const ack = await daemonExec({ step_id: 'gate-ack', do: { action: 'ack_status', id } }, 8000);
-    if (ack && ack.ok && ack.detail && ack.detail.acked) {
-      await dismiss();
-      return { ok: true, via: 'button' };
-    }
-    // 登录门自动续跑：调用方注入 ctx.autoCheck（例如 MCP checkAuth），
-    // 通过即收起卡片继续，不要求用户点「我已完成」。
-    if (ctx && typeof ctx.autoCheck === 'function') {
-      try {
-        if (await ctx.autoCheck()) {
-          await dismiss();
-          return { ok: true, via: 'auto_check' };
-        }
-      } catch (_) { /* 轮询失败继续等人/超时 */ }
-    }
-    if (!autoEnabled) continue;
-    // /probe 每次现取页面状态：登录跳转后页面是新的，旧状态不能复用
+// 人机门统一实现（lib/humangate）；这里补 /probe 自动检测
+const gate = humangate.makeWaitHuman(daemonExec, {
+  probe: async () => {
     const p = await daemonPost('/probe', {}, 10000);
     const frames = (p && p.detail && p.detail.frames) || [];
-    const text = frames.map((f) => String(f.text_sample || '')).join(' ');
-    const urls = frames.map((f) => String(f.url || ''));
-    const avoidHit = avoid.some((t) => text.includes(t));
-    const textHit = texts.length ? texts.some((t) => text.includes(t)) : true;
-    const urlHit = urlContains ? urls.some((u) => u.includes(urlContains)) : true;
-    if (!avoidHit && textHit && urlHit) {
-      await dismiss();
-      state.appendEvent({ flow: step.step_id, type: 'gate_auto_done', id, via: 'auto' });
-      return { ok: true, via: 'auto' };
-    }
-  }
-  // 超时不收起：用户回来后仍可点卡片上的「我已完成」
-  return { ok: false, reason: 'human_timeout' };
+    return {
+      texts: frames.map((f) => String(f.text_sample || '')),
+      urls: frames.map((f) => String(f.url || '')),
+    };
+  },
+});
+
+function waitHumanGate(flowTitle, step, ctx) {
+  return gate(step, Object.assign({}, ctx || {}, { title: flowTitle }));
 }
 
 // 终端读一行（非机密，如账号）
@@ -467,13 +427,21 @@ async function main() {
 
   if (cmd === 'login') {
     const base = String(val('--base', 'https://pub.xgeo.asia'));
-    let token = String(val('--token', ''));
+    let token = '';
+    if (has('--token')) {
+      const tv = String(val('--token', ''));
+      // --token - 或 --token（不带值）从 stdin 读，避免凭据出现在进程命令行
+      token = tv && tv !== '-' ? tv : await askPassword('Token（不回显）: ');
+      if (tv && tv !== '-') {
+        console.error('提示：--token 的值会出现在进程命令行；建议改用 --token - 从 stdin 读取');
+      }
+    }
     let user = String(val('--user', ''));
     if (!token) {
       if (!user) user = await askLine('TokenExchage 账号/邮箱: ');
       if (!user) { console.error('缺少账号'); return 2; }
       let pass = String(val('--password', ''));
-      if (!pass) pass = await askPassword('密码（不回显）: ');
+      if (!pass || pass === '-') pass = await askPassword('密码（不回显）: ');
       if (!pass) { console.error('缺少密码'); return 2; }
       try {
         const r = await publisherlib.login(base, user, pass);
@@ -532,7 +500,7 @@ async function main() {
   }
 
   if (cmd === 'down') {
-    const r = supervisor.stop({ all: has('--all') });
+    const r = await supervisor.stop({ all: has('--all') });
     out(r);
     return 0;
   }
@@ -662,7 +630,7 @@ async function main() {
     if (has('--restart') && rt.chrome_pids && rt.chrome_pids.length) {
       chrome.stop({ pids: rt.chrome_pids });
     }
-    const debugPort = await ports.findFreePort([9222, 9223, 9224, 9225], rt.debug_port || 0);
+    const debugPort = await ports.findFreePort(chrome.debugPortCandidates(rt.debug_port), 0);
     const r = chrome.launch({
       exe: conf.chrome.exe, profileDir: conf.chrome.profile_dir || path.join(userconfig.home(), 'chrome-profile'),
       debugPort, url: val('--url', 'about:blank'),

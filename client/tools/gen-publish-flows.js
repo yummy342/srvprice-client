@@ -81,7 +81,7 @@ function typeStep(id, placeholder, value, verify, { optional = true } = {}) {
 function flow({ id, vendor, title, entry, status = 'draft', loginUrl, steps }) {
   return {
     id: id + '.publish',
-    version: 1,
+    version: 2,
     status,
     vendor,
     title,

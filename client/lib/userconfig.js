@@ -95,8 +95,11 @@ function load() {
   const d = defaults();
   const file = readJson(configFile(), {});
   const merged = merge(d, file);
-  // 老配置里没有 node_id 时补一个稳定值
-  if (!merged.publisher.node_id) merged.publisher.node_id = d.publisher.node_id;
+  // 老配置里没有 node_id 时补一个稳定值，并写回文件（否则每次 load 都会生成新 id）
+  if (!merged.publisher.node_id) {
+    merged.publisher.node_id = d.publisher.node_id;
+    try { if (fs.existsSync(configFile())) writeJson(configFile(), merged); } catch (_) {}
+  }
   if (!Array.isArray(merged.publisher.account_ids) || !merged.publisher.account_ids.length) {
     merged.publisher.account_ids = ['default'];
   }

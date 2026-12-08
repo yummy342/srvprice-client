@@ -1,6 +1,6 @@
 {
   "id": "toutiao.publish",
-  "version": 1,
+  "version": 2,
   "status": "draft",
   "vendor": "toutiao",
   "title": "头条号：打开草稿（人工发布）",

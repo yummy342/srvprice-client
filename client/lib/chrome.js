@@ -36,6 +36,18 @@ function findChrome(explicit) {
   return '';
 }
 
+// 调试端口随机起点：固定 9222 容易被同机进程猜到并接管登录态
+function debugPortCandidates(preferred) {
+  const list = [];
+  if (preferred) list.push(Number(preferred));
+  const offset = Math.floor(Math.random() * 20);
+  for (let i = 0; i < 20; i++) {
+    const p = 9222 + ((offset + i) % 20);
+    if (!list.includes(p)) list.push(p);
+  }
+  return list;
+}
+
 function chromeArgs({ profileDir, debugPort, url }) {
   const args = [
     '--user-data-dir=' + path.resolve(profileDir),
@@ -52,7 +64,11 @@ function launch({ exe, profileDir, debugPort, url = 'about:blank' }) {
   if (!chrome) throw new Error('找不到 Chrome：设置 SRVPRICE_CHROME 指向 chrome.exe');
   fs.mkdirSync(profileDir, { recursive: true });
   const args = chromeArgs({ profileDir, debugPort, url });
-  const child = spawn(chrome, args, { detached: true, stdio: 'ignore' });
+  // Chrome 不需要发布凭据；不要把会话 token 继承给浏览器进程
+  const env = Object.assign({}, process.env);
+  delete env.PUBLISHER_TOKEN;
+  delete env.CSDN_PUBLISH_MCP_TOKEN;
+  const child = spawn(chrome, args, { detached: true, stdio: 'ignore', env });
   child.unref();
   return { ok: true, pid: child.pid, exe: chrome, args };
 }
@@ -253,15 +269,18 @@ async function verify(debugPort, { waitMs = 15000, extensionDir } = {}) {
 function chromeProcessForProfile(profileDir) {
   if (process.platform !== 'win32') return [];
   try {
+    // 路径通过环境变量传入，避免拼进 PowerShell 字符串（防 $(...) 注入）
     const ps = [
-      "$p=" + JSON.stringify(path.resolve(profileDir)) + ";",
-      "Get-CimInstance Win32_Process -Filter \"name='chrome.exe'\" |",
-      ' Where-Object { $_.CommandLine -and $_.CommandLine.Contains($p) } |',
+      'Get-CimInstance Win32_Process -Filter "name=\'chrome.exe\'" |',
+      ' Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:SRVPRICE_CHROME_PROFILE) } |',
       ' Select-Object -ExpandProperty ProcessId',
     ].join('');
     const out = execFileSync('powershell.exe', [
       '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps,
-    ], { encoding: 'utf8', timeout: 8000, windowsHide: true });
+    ], {
+      encoding: 'utf8', timeout: 8000, windowsHide: true,
+      env: Object.assign({}, process.env, { SRVPRICE_CHROME_PROFILE: path.resolve(profileDir) }),
+    });
     return String(out || '').split(/\s+/).filter(Boolean).map(Number);
   } catch (_) {
     return [];
@@ -287,5 +306,5 @@ function stop({ pids }) {
 module.exports = {
   findChrome, chromeArgs, launch, verify, listTargets, chromeProcessForProfile, stop,
   cdp, waitDebug, listExtensions, ensureUnpacked, extensionInfo, samePath,
-  evalInWs, findExtensionTarget, provisionExtension,
+  evalInWs, findExtensionTarget, provisionExtension, debugPortCandidates,
 };

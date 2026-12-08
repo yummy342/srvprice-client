@@ -52,8 +52,13 @@ async function latestDraftUrl(platform) {
   };
 }
 
+function bridgePort() {
+  const rt = userconfig.runtime();
+  return rt.bridge_port || require('./config').defaultPort();
+}
+
 async function bridgeAlive() {
-  const r = await bc.postJson('/probe', {}, 5000).catch(() => null);
+  const r = await bc.postJson('/probe', {}, 5000, { port: bridgePort() }).catch(() => null);
   return !!(r && r.ok !== false);
 }
 
@@ -88,7 +93,7 @@ async function doctor({ platform, draftUrl, live = false, promote = false, keepT
     url: draftUrl, title: '', cover: '', cover_url: '',
     category: '', tag: '', tags: '',
   });
-  const exec = (step, timeoutMs) => bc.execStep(step, timeoutMs || 60000);
+  const exec = (step, timeoutMs) => bc.execStep(step, timeoutMs || 60000, { port: bridgePort() });
   const waitHuman = makeWaitHuman(exec);
   const res = await runFlow(replaced, {
     bridge: { connected: () => true, exec, waitHuman },

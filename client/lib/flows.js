@@ -149,6 +149,10 @@ async function runFlow(flow, opts = {}) {
   };
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
+    // 超时/取消后不再执行后续步骤，避免「已回填 draft 又去点发布」的重复发布
+    if (opts.signal && opts.signal.aborted) {
+      return stop(s, i, 'aborted');
+    }
     if (s.human || s.sensitive) {
       // 敏感步不允许自动放行（必须人点按钮）；普通门可用 s.auto 的页面条件自动继续
       emit({ type: 'needs_human', step_id: s.step_id, index: i });

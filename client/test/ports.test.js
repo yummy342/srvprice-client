@@ -27,3 +27,12 @@ test('httpJson 对不可达端口返回 null', async () => {
   const r = await ports.httpJson('http://127.0.0.1:1/health', { timeoutMs: 500 });
   assert.strictEqual(r, null);
 });
+
+test('httpJson 对刚关闭的端口返回 null', async () => {
+  const srv = net.createServer();
+  await new Promise((r) => srv.listen({ port: 0, host: '127.0.0.1' }, r));
+  const port = srv.address().port;
+  await new Promise((r) => srv.close(r));
+  const r = await ports.httpJson(`http://127.0.0.1:${port}/health`, { timeoutMs: 500 });
+  assert.strictEqual(r, null);
+});
