@@ -14,11 +14,14 @@ test('chromeArgs 用独立 profile + 远程调试，不再依赖 --load-extensio
   assert.strictEqual(args[args.length - 1], 'about:blank');
 });
 
-test('samePath 忽略大小写与尾部分隔符', () => {
-  const p = path.resolve('C:/Temp/Ext/');
-  assert.strictEqual(chrome.samePath(p, 'c:\\temp\\ext'), true);
-  assert.strictEqual(chrome.samePath(p, 'C:/Temp/Other'), false);
+test('samePath 忽略尾部分隔符（Windows 还忽略大小写）', () => {
+  const p = path.resolve(require('os').tmpdir(), 'ExtCase');
+  assert.strictEqual(chrome.samePath(p, p + path.sep), true);
+  assert.strictEqual(chrome.samePath(p, p + '-other'), false);
   assert.strictEqual(chrome.samePath('', p), false);
+  if (process.platform === 'win32') {
+    assert.strictEqual(chrome.samePath(p, p.toLowerCase()), true);
+  }
 });
 
 test('findChrome 支持显式路径与环境变量', () => {
