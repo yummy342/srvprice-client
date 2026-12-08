@@ -3,11 +3,12 @@
   "version": 1,
   "status": "active",
   "vendor": "jianshu",
-  "title": "简书：打开 MCP 草稿并发布",
+  "title": "简书：打开 MCP 草稿、填文集并提交",
   "entry": "https://www.jianshu.com/writer",
   "variables": {
     "url": "MCP 返回的草稿链接",
-    "title": "文章标题"
+    "title": "文章标题（只用于人工核对，不写页面）",
+    "cover": "封面 URL（可选）"
   },
   "steps": [
     {
@@ -19,35 +20,89 @@
       },
       "verify": {
         "text": "发布文章|草稿|字数",
-        "timeout_ms": 20000
+        "timeout_ms": 25000
       },
       "fail_when": {
         "text": "扫码登录|密码登录|请先登录"
       },
+      "human": false,
+      "sensitive": false,
       "login_wall": {
-        "message": "请在浏览器里完成简书登录；登录后会自动继续",
+        "message": "请在浏览器里完成 简书 登录；登录后会自动继续",
         "timeout_ms": 600000,
         "auto": {
-          "text": "发布文章|草稿",
+          "text": "",
           "timeout_ms": 600000
         }
-      },
-      "human": false,
-      "sensitive": false
+      }
     },
     {
       "step_id": "click_publish",
       "do": {
-        "action": "dom_click",
-        "text": "发布文章"
+        "action": "click",
+        "match": {
+          "text": "发布文章"
+        }
+      },
+      "verify": {
+        "text": "发布文章|文集|提交|封面",
+        "timeout_ms": 15000
+      },
+      "fail_when": {
+        "text": "请登录|无权限|验证码|人机验证"
+      },
+      "optional": false,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_notebook",
+      "do": {
+        "action": "dom_type",
+        "match": {
+          "placeholder": "请输入文集名"
+        },
+        "value": "AI 工具"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 5000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_ready",
+      "do": {
+        "action": "wait",
+        "ms": 800
+      },
+      "verify": {
+        "text": "提交|发布",
+        "timeout_ms": 5800
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "submit_publish",
+      "do": {
+        "action": "click",
+        "match": {
+          "text": "提交|提 交|确定"
+        }
       },
       "verify": {
         "text": "已发布|发布成功|文章管理|简书",
         "timeout_ms": 30000
       },
       "fail_when": {
-        "text": "扫码登录|密码登录|请先登录|发布失败"
+        "text": "请登录|无权限|验证码|人机验证"
       },
+      "optional": false,
       "human": false,
       "sensitive": false
     }

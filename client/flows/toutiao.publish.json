@@ -1,0 +1,73 @@
+{
+  "id": "toutiao.publish",
+  "version": 1,
+  "status": "draft",
+  "vendor": "toutiao",
+  "title": "头条号：打开草稿（人工发布）",
+  "entry": "https://mp.toutiao.com/profile_v4/graphic/publish",
+  "variables": {
+    "url": "MCP 返回的草稿链接",
+    "title": "文章标题（只用于人工核对，不写页面）",
+    "cover": "封面 URL（可选）"
+  },
+  "steps": [
+    {
+      "step_id": "open_draft",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "发布|草稿|标题|正文",
+        "timeout_ms": 25000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成 头条号 登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 600000
+        }
+      }
+    },
+    {
+      "step_id": "wait_ready",
+      "do": {
+        "action": "wait",
+        "ms": 1500
+      },
+      "verify": {
+        "text": "发布|草稿",
+        "timeout_ms": 6500
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "click",
+        "match": {
+          "text": "发布"
+        }
+      },
+      "verify": {
+        "text": "发布|确认|预览",
+        "timeout_ms": 20000
+      },
+      "fail_when": {
+        "text": "请登录|无权限|验证码|人机验证"
+      },
+      "optional": false,
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

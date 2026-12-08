@@ -43,7 +43,11 @@ setTimeout(async () => {
 }, 5000);
 
 const DEFAULT_PORT = 8790;
+// 客户端会自动选端口（8790 可能被 aiglade 占用）。配对时按候选列表扫描，
+// 不再假设桥一定在 8790。
+const BRIDGE_PORTS = [8790, 8791, 8792, 8793];
 let ws = null;
+let failedConnects = 0;
 
 // 记录模式（P1 自学习）：开关 + 语义事件缓冲
 let recorder = null;
@@ -87,15 +91,20 @@ function setBadge(on) {
 // 一键配对：扩展自己读配对页的 nonce → 换 token（不依赖页面里的 content script）。
 // 客户端在跑就自动完成；用户不需要复制任何东西。
 async function autoPair(port) {
+  // 只试指定/默认端口，不再扫描 8790-8793：同机多节点时会撞上别人的桥
+  // （会把别的节点的扩展踢下线）。自动扫描只用于 CLI 的 CDP 配对。
+  const p = Number(port || DEFAULT_PORT);
   try {
-    const p = Number(port || DEFAULT_PORT);
-    const html = await fetch(`http://127.0.0.1:${p}/pair`, { cache: 'no-store' }).then((r) => r.text());
+    const html = await fetch(`http://127.0.0.1:${p}/pair`, {
+      cache: 'no-store', signal: AbortSignal.timeout(1500)
+    }).then((r) => r.text());
     const m = html.match(/name="srvprice-pair-nonce" content="([a-f0-9]{32})"/);
     if (!m) return '';
     const j = await fetch(`http://127.0.0.1:${p}/pair`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ nonce: m[1] })
+      body: JSON.stringify({ nonce: m[1] }),
+      signal: AbortSignal.timeout(3000)
     }).then((r) => r.json());
     if (!j || !j.ok) return '';
     await new Promise((resolve) => {
@@ -148,6 +157,7 @@ async function connect() {
       let msg = null;
       try { msg = JSON.parse(ev.data); } catch (_) { return; }
       if (msg.type === 'hello_ok') {
+        failedConnects = 0;
         setBadge(true);
         startPing();
         return;
@@ -301,13 +311,22 @@ async function connect() {
         });
       }
     };
-    sock.onclose = () => {
+    sock.onclose = (ev) => {
       if (ws === sock) {
         setBadge(false);
         stopPing();
         ws = null;
       }
-      scheduleReconnect();
+      const code = ev && ev.code;
+      failedConnects += 1;
+      if (code === 4003) {
+        // token 与桥不匹配（换了端口/重建了桥）：清掉凭据，重新配对
+        chrome.storage.local.remove(['bridgeToken', 'bridgePort'], () => scheduleReconnect(1000));
+        return;
+      }
+      // 1006（桥没起/端口暂时不通）不能清凭据：CLI 可能刚通过 CDP 写入了本节点
+      // 的端口和 token，清掉会把它抹掉。保持重试即可。
+      scheduleReconnect(code === 4004 ? 10000 : undefined);
     };
     sock.onerror = () => { try { sock.close(); } catch (_) {} };
   } finally {
@@ -324,12 +343,12 @@ function startPing() {
 function stopPing() {
   if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
 }
-function scheduleReconnect() {
+function scheduleReconnect(ms) {
   if (reconnectTimer) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     connect();
-  }, 5000);
+  }, Number.isFinite(ms) ? ms : 5000);
 }
 
 async function activeTab() {
@@ -892,8 +911,12 @@ async function domType(step) {
         const ins = Array.from(document.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]),textarea')).filter(vis);
         let el = null;
         if (m.placeholder) {
-          const p = String(m.placeholder).toLowerCase();
-          el = ins.find((x) => String(x.getAttribute('placeholder') || '').toLowerCase().includes(p)) || null;
+          // 支持 "搜索标签|添加标签" 这种多候选占位符
+          const ps = String(m.placeholder).toLowerCase().split('|').map((x) => x.trim()).filter(Boolean);
+          for (const p of ps) {
+            el = ins.find((x) => String(x.getAttribute('placeholder') || '').toLowerCase().includes(p)) || null;
+            if (el) break;
+          }
         }
         if (!el && m.id_hint) {
           const h = String(m.id_hint).toLowerCase();

@@ -1,52 +1,96 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>srvprice 软件发布设置</title>
+<title>srvprice 软件发布控制台</title>
 <style>
-  body { font: 13px/1.6 system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; color: #222; }
+  body { font: 13px/1.6 system-ui, sans-serif; max-width: 780px; margin: 24px auto; padding: 0 16px; color: #222; }
   h1 { font-size: 20px; margin: 0 0 6px; }
   h2 { font-size: 15px; margin: 0 0 8px; }
-  .sub { color: #777; margin: 0 0 20px; }
+  .sub { color: #777; margin: 0 0 18px; }
   .card { border: 1px solid #e5e5e5; border-radius: 8px; padding: 14px 16px; margin: 14px 0; }
-  .hint { color: #777; margin: 8px 0 0; }
+  .hint { color: #777; margin: 6px 0 0; white-space: pre-wrap; }
   label { display: block; margin: 8px 0 2px; color: #555; }
   input { width: 100%; padding: 7px 9px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; font: inherit; }
-  button { padding: 7px 14px; cursor: pointer; margin-top: 10px; }
+  button { padding: 7px 14px; cursor: pointer; margin: 10px 6px 0 0; }
   .on { color: #0a7d32; }
   .off { color: #b00020; }
   .wait { color: #8a6d00; }
   code { background: #f5f5f5; padding: 1px 5px; border-radius: 4px; }
-  .ok { color: #0a7d32; }
-  .bad { color: #b00020; }
+  .result { background: #f7f7f7; border-radius: 6px; padding: 10px; max-height: 260px; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; }
+  a { color: #0b62c4; }
 </style>
-<h1>软件发布设置</h1>
-<p class="sub">GitHub 授权、企业微信/飞书机器人凭据都从这里配置；密钥只写入本机 vault，扩展不保存。</p>
+<h1>软件发布控制台</h1>
+<p class="sub">GitHub / npm / 企业微信 / 飞书：凭据只写入本机 vault，发布由本地 bridge 执行。npm 的 publish 走 GitHub Actions OIDC。</p>
 
 <div class="card">
-  <h2>1. GitHub（Device Flow）</h2>
-  <p class="hint">先在终端运行 <code>srvprice-client release login</code>，它会显示一个一次性代码；点下面的按钮打开 GitHub 设备授权页，输入代码并授权。</p>
-  <button id="gh-open">打开 GitHub 设备授权页</button>
-  <p class="hint" id="gh-msg">token 只会由 CLI 写入 vault；扩展页面不会接触 token。</p>
+  <h2>状态</h2>
+  <div id="bridgeStatus" class="hint">检查中…</div>
+  <div id="ghStatus" class="hint">GitHub：检查中…</div>
+  <div id="wecomStatus" class="hint">企业微信：检查中…</div>
+  <div id="feishuStatus" class="hint">飞书：检查中…</div>
+  <button id="refresh">刷新状态</button>
 </div>
 
 <div class="card">
-  <h2>2. 企业微信（群机器人）</h2>
-  <label for="wecom-url">群机器人 Webhook（https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…）</label>
-  <input id="wecom-url" type="password" autocomplete="off" placeholder="粘贴群机器人 webhook">
+  <h2>GitHub</h2>
+  <p class="hint">发布与 npm workflow 使用 vault 里的 <code>GITHUB_RELEASE_TOKEN</code>。未连接时可用 OAuth App 的 Device Flow；需配置 <code>SRVPRICE_GITHUB_CLIENT_ID</code> 或 <code>release-github.json</code>。</p>
+  <button id="gh-connect">连接 GitHub</button>
+  <p class="hint" id="gh-msg"></p>
+</div>
+
+<div class="card">
+  <h2>npm（GitHub Actions OIDC）</h2>
+  <p class="hint">npm 发布由 GitHub Actions 的 OIDC Trusted Publisher 完成；扩展只做引导与状态。trusted publisher 需在 npm 网站配置（需 2FA/Security Key）。</p>
+  <p class="hint">npm 设置：<a id="npm-link" href="https://www.npmjs.com/package/srvprice-client/access" target="_blank" rel="noopener">srvprice-client → Access / Trusted Publisher</a></p>
+  <p class="hint">Actions：<a id="npm-actions" href="https://github.com/yummy342/srvprice-client/actions" target="_blank" rel="noopener">yummy342/srvprice-client Actions</a></p>
+  <p class="hint" id="npm-msg">发布：<code>srvprice-client release npm dispatch --version &lt;ver&gt; --yes</code></p>
+</div>
+
+<div class="card">
+  <h2>企业微信</h2>
+  <label for="wecom-url">群机器人 Webhook</label>
+  <input id="wecom-url" type="password" autocomplete="off" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…">
   <button id="wecom-save">保存到 vault</button>
-  <p class="hint" id="wecom-msg">在目标群 → 群设置 → 群机器人 → 添加机器人，复制 Webhook。</p>
+  <button id="wecom-test">发送测试</button>
+  <p class="hint" id="wecom-msg">群设置 → 群机器人 → 添加机器人 → 复制 Webhook。</p>
 </div>
 
 <div class="card">
-  <h2>3. 飞书（应用机器人）</h2>
+  <h2>飞书</h2>
   <label for="feishu-app-id">App ID</label>
-  <input id="feishu-app-id" type="text" autocomplete="off" placeholder="cli_xxxxxxxx">
+  <input id="feishu-app-id" type="text" autocomplete="off" placeholder="cli_…">
   <label for="feishu-app-secret">App Secret</label>
   <input id="feishu-app-secret" type="password" autocomplete="off" placeholder="应用密钥">
-  <label for="feishu-chat-id">Chat ID（可选，之后可用 release channels discover 选择）</label>
-  <input id="feishu-chat-id" type="text" autocomplete="off" placeholder="oc_xxxxxxxx">
+  <label for="feishu-chat-id">Chat ID（可选）</label>
+  <input id="feishu-chat-id" type="text" autocomplete="off" placeholder="oc_…">
   <button id="feishu-save">保存到 vault</button>
+  <button id="feishu-test">发送测试</button>
   <p class="hint" id="feishu-msg">飞书开放平台创建自建应用 → 开启机器人能力 → 申请 im:message / im:resource / im:chat:readonly → 发布并把机器人拉进群。</p>
 </div>
 
-<p class="hint">保存后可在终端运行 <code>srvprice-client release channels test --channel wecom|feishu --yes</code> 做连通性测试。</p>
+<div class="card">
+  <h2>发布</h2>
+  <label for="rel-workdir">项目目录（可选，含 package.json/release.json）</label>
+  <input id="rel-workdir" type="text" autocomplete="off" placeholder="C:/path/to/project">
+  <label for="rel-config">release.json 路径（可选）</label>
+  <input id="rel-config" type="text" autocomplete="off" placeholder="C:/path/to/release.json">
+  <label for="rel-repo">仓库 owner/repo（可选）</label>
+  <input id="rel-repo" type="text" autocomplete="off" placeholder="yummy342/srvprice-client">
+  <label for="rel-version">版本</label>
+  <input id="rel-version" type="text" autocomplete="off" placeholder="0.1.2">
+  <label for="rel-artifact">产物路径（可选）</label>
+  <input id="rel-artifact" type="text" autocomplete="off" placeholder="C:/path/to/artifact.zip">
+  <label for="rel-notes-file">Release notes 文件（可选）</label>
+  <input id="rel-notes-file" type="text" autocomplete="off" placeholder="C:/path/to/CHANGELOG.md">
+  <label for="rel-only">仅通道（可选）</label>
+  <input id="rel-only" type="text" autocomplete="off" placeholder="github,wecom,feishu">
+  <button id="rel-plan">预检（dry-run）</button>
+  <button id="rel-publish">发布</button>
+  <pre id="rel-result" class="result"></pre>
+</div>
+
+<div class="card">
+  <h2>最近发布</h2>
+  <div id="ledger" class="hint">加载中…</div>
+</div>
+
 <script src="release-guide.js"></script>

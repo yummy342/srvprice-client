@@ -26,9 +26,9 @@ function requestJson(baseUrl, pathname, { method = 'GET', body, token, timeoutMs
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: url.pathname + url.search,
       method,
-      headers: Object.assign({
+      headers: Object.assign(token ? {
         Authorization: 'Bearer ' + token,
-      }, payload ? {
+      } : {}, payload ? {
         'content-type': 'application/json',
         'content-length': Buffer.byteLength(payload),
       } : {}),
@@ -84,6 +84,48 @@ function requestBuffer(baseUrl, pathname, { token, timeoutMs = 30000 } = {}) {
   });
 }
 
+function login(baseUrl, userName, password) {
+  return requestJson(baseUrl, '/api/auth/login', {
+    method: 'POST',
+    body: { user_name: userName, password },
+    timeoutMs: 30000,
+  });
+}
+
+function me(baseUrl, token) {
+  return requestJson(baseUrl, '/api/auth/me', { token, timeoutMs: 10000 });
+}
+
+function listArticles(baseUrl, token, limit = 20) {
+  return requestJson(baseUrl, '/api/articles?limit=' + Number(limit), { token });
+}
+
+function createArticle(baseUrl, token, payload) {
+  return requestJson(baseUrl, '/api/articles', { method: 'POST', body: payload, token });
+}
+
+function enqueueArticle(baseUrl, token, aid, payload) {
+  return requestJson(baseUrl, '/api/articles/' + encodeURIComponent(aid) + '/enqueue', {
+    method: 'POST', body: payload || {}, token,
+  });
+}
+
+function listJobs(baseUrl, token, { limit = 100, status } = {}) {
+  const q = new URLSearchParams({ limit: String(limit) });
+  if (status) q.set('status', status);
+  return requestJson(baseUrl, '/api/jobs?' + q.toString(), { token });
+}
+
+function listNodes(baseUrl, token) {
+  return requestJson(baseUrl, '/api/nodes', { token });
+}
+
+function retryJob(baseUrl, token, jid) {
+  return requestJson(baseUrl, '/api/jobs/' + encodeURIComponent(jid) + '/retry', {
+    method: 'POST', body: {}, token,
+  });
+}
+
 function createPublisherClient({ baseUrl, token, timeoutMs = 30000 }) {
   if (!baseUrl) throw new Error('publisher baseUrl 缺失');
   if (!token) throw new Error('缺少 PUBLISHER_TOKEN');
@@ -129,4 +171,7 @@ function createPublisherClient({ baseUrl, token, timeoutMs = 30000 }) {
   };
 }
 
-module.exports = { createPublisherClient, PublisherError };
+module.exports = {
+  createPublisherClient, PublisherError,
+  login, me, listArticles, createArticle, enqueueArticle, listJobs, listNodes, retryJob,
+};

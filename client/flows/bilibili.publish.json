@@ -1,0 +1,92 @@
+{
+  "id": "bilibili.publish",
+  "version": 1,
+  "status": "draft",
+  "vendor": "bilibili",
+  "title": "B站专栏：打开草稿并提交",
+  "entry": "https://member.bilibili.com/platform/upload/text/edit",
+  "variables": {
+    "url": "MCP 返回的草稿链接",
+    "title": "文章标题（只用于人工核对，不写页面）",
+    "cover": "封面 URL（可选）"
+  },
+  "steps": [
+    {
+      "step_id": "open_draft",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "发布|草稿|专栏|标题",
+        "timeout_ms": 25000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成 B站 登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 600000
+        }
+      }
+    },
+    {
+      "step_id": "wait_ready",
+      "do": {
+        "action": "wait",
+        "ms": 2000
+      },
+      "verify": {
+        "text": "发布|草稿",
+        "timeout_ms": 7000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "click",
+        "match": {
+          "text": "提交|发布"
+        }
+      },
+      "verify": {
+        "text": "提交|确认|分区|封面",
+        "timeout_ms": 15000
+      },
+      "fail_when": {
+        "text": "请登录|无权限|验证码|人机验证"
+      },
+      "optional": false,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_publish",
+      "do": {
+        "action": "click",
+        "match": {
+          "text": "确认|发布"
+        }
+      },
+      "verify": {
+        "text": "提交成功|已提交|审核|专栏管理",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "请登录|无权限|验证码|人机验证"
+      },
+      "optional": false,
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

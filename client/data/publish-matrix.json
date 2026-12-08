@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-08",
+  "platforms": {
+    "csdn": {
+      "name": "CSDN",
+      "mcp_id": null,
+      "mcp_route": false,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://passport.csdn.net/login",
+      "editor_url": "https://editor.csdn.net/md/",
+      "draft_url": "https://mp.csdn.net/mp_blog/manage/article",
+      "article_url_re": "https?://blog\\.csdn\\.net/[\\w-]+/article/details/\\d+",
+      "flow": "csdn.publish"
+    },
+    "zhihu": {
+      "name": "知乎",
+      "mcp_id": "zhihu",
+      "mcp_route": true,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": true
+      },
+      "login_url": "https://www.zhihu.com/signin",
+      "editor_url": "https://zhuanlan.zhihu.com/write",
+      "draft_url": "https://www.zhihu.com/creator/manage/creation/draft?type=article",
+      "article_url_re": "https?://zhuanlan\\.zhihu\\.com/p/\\d+(?![/\\w])",
+      "flow": "zhihu.publish"
+    },
+    "toutiao": {
+      "name": "头条号",
+      "mcp_id": "toutiao",
+      "mcp_route": true,
+      "title_max": 30,
+      "format": "plain",
+      "auto_publish": "draft",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://mp.toutiao.com/",
+      "editor_url": "https://mp.toutiao.com/profile_v4/graphic/publish",
+      "draft_url": "https://mp.toutiao.com/profile_v4/manage/draft",
+      "article_url_re": "https?://(?:www\\.)?toutiao\\.com/(?:article|a|w|item)/\\d+",
+      "flow": "toutiao.publish"
+    },
+    "baijiahao": {
+      "name": "百家号",
+      "mcp_id": "baijiahao",
+      "mcp_route": true,
+      "title_max": 30,
+      "format": "plain",
+      "auto_publish": "draft",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://baijiahao.baidu.com/",
+      "editor_url": "https://baijiahao.baidu.com/builder/rc/edit?type=news",
+      "draft_url": "https://baijiahao.baidu.com/builder/rc/content?type=news&collection=draft&status=draft",
+      "article_url_re": "https?://baijiahao\\.baidu\\.com/s\\?id=\\d+",
+      "flow": "baijiahao.publish"
+    },
+    "cnblogs": {
+      "name": "博客园",
+      "mcp_id": "cnblogs",
+      "mcp_route": true,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://account.cnblogs.com/signin",
+      "editor_url": "https://i.cnblogs.com/posts/edit",
+      "draft_url": "https://i.cnblogs.com/posts?status=draft",
+      "article_url_re": "https?://www\\.cnblogs\\.com/[\\w-]+/p/\\d+\\.html",
+      "flow": "cnblogs.publish"
+    },
+    "tencentcloud": {
+      "name": "腾讯云开发者社区",
+      "mcp_id": "tencentcloud",
+      "mcp_route": true,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": true,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://cloud.tencent.com/login",
+      "editor_url": "https://cloud.tencent.com/developer/article/write",
+      "draft_url": "https://cloud.tencent.com/developer/article/write",
+      "article_url_re": "https?://cloud\\.tencent\\.com/developer/article/\\d+",
+      "flow": "tencentcloud.publish"
+    },
+    "wechat_draft": {
+      "name": "公众号草稿箱",
+      "mcp_id": "wechat_draft",
+      "mcp_route": true,
+      "title_max": 60,
+      "format": "markdown",
+      "auto_publish": "draft",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": null,
+      "editor_url": null,
+      "draft_url": "https://mp.weixin.qq.com/",
+      "article_url_re": null,
+      "flow": null
+    },
+    "weibo": {
+      "name": "微博",
+      "mcp_id": "weibo",
+      "mcp_route": true,
+      "title_max": 30,
+      "format": "plain",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog",
+      "editor_url": "https://weibo.com/ttarticle/publish/initial",
+      "draft_url": "https://card.weibo.com/article/v5/editor",
+      "article_url_re": "https?://weibo\\.com/ttarticle/p/show\\?id=\\d+",
+      "flow": "weibo.publish"
+    },
+    "juejin": {
+      "name": "掘金",
+      "mcp_id": "juejin",
+      "mcp_route": true,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": true,
+        "tags": true
+      },
+      "login_url": "https://juejin.cn/login",
+      "editor_url": null,
+      "draft_url": "https://juejin.cn/editor/drafts",
+      "article_url_re": "https?://juejin\\.cn/post/\\d+",
+      "flow": "juejin.publish"
+    },
+    "xiaohongshu": {
+      "name": "小红书",
+      "mcp_id": "xiaohongshu",
+      "mcp_route": true,
+      "title_max": 20,
+      "format": "plain",
+      "auto_publish": "draft",
+      "requires": {
+        "cover": true,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://www.xiaohongshu.com/login",
+      "editor_url": null,
+      "draft_url": "https://creator.xiaohongshu.com/publish/publish",
+      "article_url_re": "https?://www\\.xiaohongshu\\.com/(explore|discovery/item)/[0-9a-z]+",
+      "flow": "xiaohongshu.publish"
+    },
+    "douyin": {
+      "name": "抖音",
+      "mcp_id": "douyin",
+      "mcp_route": true,
+      "title_max": 30,
+      "format": "plain",
+      "auto_publish": "draft",
+      "requires": {
+        "cover": true,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://creator.douyin.com/",
+      "editor_url": null,
+      "draft_url": "https://creator.douyin.com/creator-micro/content/manage",
+      "article_url_re": "https?://www\\.douyin\\.com/(article|note)/\\d+",
+      "flow": "douyin.publish"
+    },
+    "bilibili": {
+      "name": "B站专栏",
+      "mcp_id": "bilibili",
+      "mcp_route": true,
+      "title_max": 40,
+      "format": "plain",
+      "auto_publish": "draft",
+      "requires": {
+        "cover": true,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://passport.bilibili.com/login",
+      "editor_url": null,
+      "draft_url": "https://member.bilibili.com/platform/upload/text/edit",
+      "article_url_re": "https?://www\\.bilibili\\.com/read/cv\\d+",
+      "flow": "bilibili.publish"
+    },
+    "netease": {
+      "name": "网易号",
+      "mcp_id": "netease",
+      "mcp_route": true,
+      "title_max": 50,
+      "format": "plain",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://mp.163.com/",
+      "editor_url": null,
+      "draft_url": "https://mp.163.com/index.html",
+      "article_url_re": "https?://www\\.163\\.com/(dy/)?article/[A-Z0-9]+\\.html",
+      "flow": "netease.publish"
+    },
+    "51cto": {
+      "name": "51CTO",
+      "mcp_id": "51cto",
+      "mcp_route": true,
+      "title_max": 60,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": true,
+        "tags": false
+      },
+      "login_url": "https://home.51cto.com/login",
+      "editor_url": null,
+      "draft_url": "https://blog.51cto.com/creator",
+      "article_url_re": "https?://blog\\.51cto\\.com/u_\\d+/\\d+",
+      "flow": "51cto.publish"
+    },
+    "jianshu": {
+      "name": "简书",
+      "mcp_id": "jianshu",
+      "mcp_route": true,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://www.jianshu.com/sign_in",
+      "editor_url": null,
+      "draft_url": "https://www.jianshu.com/writer",
+      "article_url_re": "https?://www\\.jianshu\\.com/p/[0-9a-z]+",
+      "flow": "jianshu.publish"
+    },
+    "segmentfault": {
+      "name": "思否",
+      "mcp_id": "segmentfault",
+      "mcp_route": true,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": true
+      },
+      "login_url": "https://segmentfault.com/user/login",
+      "editor_url": null,
+      "draft_url": "https://segmentfault.com/write",
+      "article_url_re": "https?://segmentfault\\.com/a/\\d+",
+      "flow": "segmentfault.publish"
+    },
+    "oschina": {
+      "name": "开源中国",
+      "mcp_id": "oschina",
+      "mcp_route": true,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "draft",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://www.oschina.net/home/login",
+      "editor_url": null,
+      "draft_url": "https://my.oschina.net/u/0/blog/write",
+      "article_url_re": "https?://(my\\.)?oschina\\.net/[\\w-]+/blog/\\d+",
+      "flow": "oschina.publish"
+    },
+    "aliyun": {
+      "name": "阿里云开发者社区",
+      "mcp_id": "aliyun",
+      "mcp_route": true,
+      "title_max": 100,
+      "format": "markdown",
+      "auto_publish": "auto",
+      "requires": {
+        "cover": false,
+        "category": false,
+        "tags": false
+      },
+      "login_url": "https://account.aliyun.com/login/login.htm",
+      "editor_url": null,
+      "draft_url": "https://developer.aliyun.com/article/new",
+      "article_url_re": "https?://developer\\.aliyun\\.com/article/\\d+",
+      "flow": "aliyun.publish"
+    }
+  }
+}

@@ -13,6 +13,8 @@ const { loadFlows, planFlow, resolveFlowVars } = require('../lib/flows');
 const FLOWS_DIR = path.join(__dirname, '..', 'flows');
 
 const ACTIVE = new Set([
+  'model.dashscope.key',
+  'model.volcengine.key',
   'model.qiniu.key',
   'model.silicon.invite',
   'model.silicon.key',
@@ -33,9 +35,9 @@ function modelFlows() {
   return loadFlows(FLOWS_DIR).filter((x) => x.flow && String(x.flow.id || '').startsWith('model.'));
 }
 
-test('extension 第一期：11 条 model flow 全部加载且校验通过', () => {
+test('extension 第一期：13 条 model flow 全部加载且校验通过', () => {
   const flows = modelFlows();
-  assert.strictEqual(flows.length, 11);
+  assert.strictEqual(flows.length, 13);
   for (const x of flows) {
     assert.deepStrictEqual(x.errors, [], `${x.file} 校验失败：${x.errors.join('; ')}`);
     assert.ok(x.flow.entry, `${x.flow.id} 缺 entry`);

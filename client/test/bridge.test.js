@@ -330,3 +330,39 @@ test('/release-capture 拒绝未知 channel 与非法 webhook（不触发 vaultA
   assert.match(badFeishu.error, /app_id/);
   await bridge.close();
 });
+
+test('/release/status 必须带桥 token', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const base = `http://127.0.0.1:${bridge.port}`;
+  const j = JSON.parse(await httpGet(`${base}/release/status`));
+  assert.strictEqual(j.ok, false);
+  assert.match(j.error, /unauthorized/);
+  await bridge.close();
+});
+
+test('/release/publish 未确认时拒绝（不触发子进程）', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const base = `http://127.0.0.1:${bridge.port}`;
+  const j = await httpPostJson(`${base}/release/publish`, { version: '0.0.1' }, { 'x-srvprice-token': 'right' });
+  assert.strictEqual(j.ok, false);
+  assert.match(j.error, /need_confirmation/);
+  await bridge.close();
+});
+
+test('/release/channel-test 拒绝未知 channel', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const base = `http://127.0.0.1:${bridge.port}`;
+  const j = await httpPostJson(`${base}/release/channel-test`, { channel: 'nope', yes: true }, { 'x-srvprice-token': 'right' });
+  assert.strictEqual(j.ok, false);
+  assert.match(j.error, /未知 channel/);
+  await bridge.close();
+});
+
+test('/release/github/device 未配置 client_id 时明确报错', async () => {
+  const bridge = await createBridge({ port: 0, token: 'right', log: () => {} });
+  const base = `http://127.0.0.1:${bridge.port}`;
+  const j = await httpPostJson(`${base}/release/github/device`, {}, { 'x-srvprice-token': 'right' });
+  assert.strictEqual(j.ok, false);
+  assert.match(j.error, /client_id/);
+  await bridge.close();
+});

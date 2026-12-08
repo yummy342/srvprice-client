@@ -3,11 +3,12 @@
   "version": 1,
   "status": "draft",
   "vendor": "juejin",
-  "title": "掘金：打开 MCP 草稿并发布",
+  "title": "掘金：打开 spost 草稿、选分类加标签并发布",
   "entry": "https://juejin.cn/editor/drafts",
   "variables": {
     "url": "MCP 返回的草稿链接",
-    "title": "文章标题（仅用于人工核对，不写入页面）"
+    "title": "文章标题（只用于人工核对，不写页面）",
+    "cover": "封面 URL（可选）"
   },
   "steps": [
     {
@@ -18,68 +19,109 @@
         "new_tab": true
       },
       "verify": {
-        "text": "发布|草稿|写文章",
-        "timeout_ms": 20000
+        "text": "发布|草稿|写文章|保存",
+        "timeout_ms": 25000
       },
       "fail_when": {
-        "text": "扫码登录|短信登录|请登录"
+        "text": "扫码登录|密码登录|请先登录"
       },
+      "human": false,
+      "sensitive": false,
       "login_wall": {
-        "message": "请在浏览器里完成掘金登录；登录后会自动继续",
+        "message": "请在浏览器里完成 掘金 登录；登录后会自动继续",
         "timeout_ms": 600000,
         "auto": {
-          "text": "发布|草稿|写文章",
+          "text": "",
           "timeout_ms": 600000
         }
+      }
+    },
+    {
+      "step_id": "wait_ready",
+      "do": {
+        "action": "wait",
+        "ms": 2500
       },
+      "verify": {
+        "text": "发布|草稿|保存",
+        "timeout_ms": 7500
+      },
+      "fail_when": {},
       "human": false,
       "sensitive": false
     },
     {
       "step_id": "click_publish",
       "do": {
-        "action": "dom_click",
-        "text": "发布"
+        "action": "click",
+        "match": {
+          "text": "发布"
+        }
       },
       "verify": {
-        "text": "发布文章|确认发布|分类|标签",
+        "text": "发布文章|分类|标签|确定",
         "timeout_ms": 15000
       },
       "fail_when": {
-        "text": "请登录|无权限"
+        "text": "请登录|无权限|验证码|人机验证"
       },
+      "optional": false,
       "human": false,
       "sensitive": false
     },
     {
-      "step_id": "select_category",
+      "step_id": "pick_category",
       "do": {
-        "action": "dom_click",
-        "text": "代码人生"
+        "action": "click",
+        "match": {
+          "text": "后端|代码人生|前端"
+        }
       },
       "verify": {
-        "text": "确定并发布",
-        "timeout_ms": 10000
+        "text": "",
+        "timeout_ms": 5000
       },
       "fail_when": {
-        "text": "请登录|无权限"
+        "text": "请登录|无权限|验证码|人机验证"
       },
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "add_tag",
+      "do": {
+        "action": "dom_type",
+        "match": {
+          "placeholder": "添加标签|搜索标签"
+        },
+        "value": "Java"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 5000
+      },
+      "fail_when": {},
+      "optional": true,
       "human": false,
       "sensitive": false
     },
     {
       "step_id": "confirm_publish",
       "do": {
-        "action": "dom_click",
-        "text": "确定并发布"
+        "action": "click",
+        "match": {
+          "text": "确定并发布"
+        }
       },
       "verify": {
         "text": "发布成功|审核中|已发布|创作中心|文章",
         "timeout_ms": 30000
       },
       "fail_when": {
-        "text": "请登录|无权限|内容为空"
+        "text": "请登录|无权限|验证码|人机验证"
       },
+      "optional": false,
       "human": false,
       "sensitive": false
     }

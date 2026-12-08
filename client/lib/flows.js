@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ACTIONS = new Set([
-  'open', 'navigate', 'click', 'real_click', 'real_type', 'press_key', 'click_at', 'dom_click', 'click_selector', 'pointer_click', 'hover', 'fill_form', 'attach_policy',
+  'open', 'navigate', 'click', 'real_click', 'real_type', 'press_key', 'click_at', 'dom_click', 'dom_click_contains', 'click_selector', 'pointer_click', 'hover', 'fill_form', 'attach_policy',
   'read_fields', 'run_command', 'wait', 'scroll_container', 'check_row', 'check_by_label',
   'fill_by_placeholder', 'type_at', 'row_click', 'dom_type', 'probe_inputs', 'close',
   // 扩展已支持、供模型线邀请/诊断流程使用（只读，不回传 key 值）
@@ -197,6 +197,12 @@ async function runFlow(flow, opts = {}) {
       res = await bridge.exec(retryStep);
     }
     if (!res || !res.ok) {
+      // optional：平台版本差异导致的可缺省步骤（如“文集名输入框”在已存在文集时不出现）。
+      if (s.optional) {
+        emit({ type: 'step_skipped', step_id: s.step_id, index: i, detail: (res && res.error) || null });
+        results.push({ step_id: s.step_id, index: i, ok: true, optional: true, skipped: true });
+        continue;
+      }
       return stop(s, i, 'step_failed', { detail: res });
     }
     results.push({ step_id: s.step_id, index: i, ok: true, detail: res.detail || null });

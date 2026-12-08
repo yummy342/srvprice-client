@@ -1,4 +1,43 @@
-# srvprice 客户端 · 第一期骨架
+# srvprice 客户端
+
+语音 + 网页控制 + **多平台发布**客户端。
+
+## 发布快速开始（0.2.0）
+
+```bash
+npm i -g srvprice-client@0.2.0     # 或直接 npx -y srvprice-client@0.2.0 <cmd>
+srvprice-client setup && srvprice-client login   # login 在终端里输入账号密码
+srvprice-client up
+```
+
+之后 Agent（Claude Code 的 `srv-publish` skill）只需要三条命令驱动发布：
+
+```bash
+srvprice-client status --json
+srvprice-client publish --file article.md --wait --json
+srvprice-client doctor --json
+```
+
+- `up` 会自动：选空闲端口 → 起本地桥 → 拉起 MCP → 用**专用 Chrome profile** 加载扩展 →
+  下发 MCP 配置 → 启动 worker。用户只需在专用 Chrome 里登录平台。
+- 用户只需要做三件事：**登录 / 过验证码 / 授权（扩展 debugger）**。
+- `status --json` / `publish --json` 会给出 `human_actions[]`；skill 逐条处理，不会把步骤清单丢给用户。
+- 包内自带 skill；`srvprice-client skill install` 安装到 `~/.claude/skills/srv-publish`
+  （`--project` 装到当前项目）。
+
+平台矩阵与自动发布等级见 `data/publish-matrix.json` 和
+`skills/srv-publish/references/platforms.md`。只有通过
+`srvprice-client flow doctor --platform X --live --promote` 实证过的 flow 才会自动点发布；
+其余平台诚实返回草稿链接。
+
+### 手动装扩展（`up` 启动失败时的兜底）
+
+Chrome → 扩展管理 → 开发者模式 → 加载已解压的扩展程序 → 选
+`%LOCALAPPDATA%\srvprice-client\extension`（或仓库内 `extension/`）。
+
+---
+
+## 第一期骨架（历史）
 
 语音 + 网页控制客户端。规格见仓库内 `docs/spec-v1.1-20261120.md`（v1.1）。
 

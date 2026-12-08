@@ -13,3 +13,7 @@ bridge-token
 credentials.json
 all_hosts.json
 all_hosts.err
+
+# 预构建扩展产物必须进包（无源码，CI 无法重建）
+!extension/dist/
+!extension/dist/**

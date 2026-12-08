@@ -148,7 +148,13 @@ function vaultAdd(name, envName, value, opts = {}) {
       if (!localOnly) {
         argv.push('--escape', opts.reason || 'srvprice client 按用户要求把凭据存入 vault');
       }
-      const child = spawn(process.execPath, argv, { windowsHide: true });
+      // 本机 vault 是 43 的镜像，默认禁止独立写入；local-only 凭据（MODEL_/RELEASE_*）
+      // 走 vault 的受审计逃生口写本机（不参与镜像）。
+      const env = Object.assign({}, process.env);
+      if (localOnly && !env.SRV_VAULT_WRITE_ESCAPE) {
+        env.SRV_VAULT_WRITE_ESCAPE = opts.reason || 'srvprice local-only credential';
+      }
+      const child = spawn(process.execPath, argv, { windowsHide: true, env });
       let out = '';
       let err = '';
       child.stdout.on('data', (d) => { out += d; });

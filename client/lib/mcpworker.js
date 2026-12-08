@@ -5,6 +5,8 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const formats = require('./formats');
+const flowhealth = require('./flowhealth');
 
 function sha1(s) {
   return crypto.createHash('sha1').update(String(s)).digest('hex');
@@ -160,8 +162,23 @@ function trackTabs(bridge) {
 async function ensureAuth(platform, cfg, opts) {
   if (Array.isArray(opts.trustAuth) && opts.trustAuth.includes(platform)) return true;
   const r = await opts.mcp.checkAuth(platform);
-  if (isAuthed(r)) return true;
+  if (isAuthed(r)) {
+    if (typeof opts.onHumanAction === 'function') {
+      try { opts.onHumanAction({ kind: 'login', platform, resolved: true }); } catch (_) {}
+    }
+    return true;
+  }
   opts.log(`[mcp] ${platform} 未登录，打开登录页：${cfg.login_url || ''}`);
+  // 把「需要登录」作为 human_action 暴露给 status/skill；登录成功后清掉。
+  if (typeof opts.onHumanAction === 'function') {
+    try {
+      opts.onHumanAction({
+        kind: 'login', platform,
+        message: `请在 Chrome 里登录 ${cfg.name || platform}`,
+        url: cfg.login_url || '',
+      });
+    } catch (_) {}
+  }
   const loginTabs = [];
   if (cfg.login_url) {
     const openRes = await opts.bridge.exec({
@@ -190,6 +207,9 @@ async function ensureAuth(platform, cfg, opts) {
   const again = await opts.mcp.checkAuth(platform);
   const ok = isAuthed(again);
   if (ok && !opts.keepTabs) await closeTabs(opts.bridge, loginTabs);
+  if (ok && typeof opts.onHumanAction === 'function') {
+    try { opts.onHumanAction({ kind: 'login', platform, resolved: true }); } catch (_) {}
+  }
   return ok;
 }
 
@@ -311,13 +331,16 @@ function withBodyImages(md, article) {
   return out;
 }
 
-async function buildArticle(article, cfgs, platforms, opts, includeCover = true) {
+async function buildArticle(article, cfgs, platforms, opts, includeCover = true, format = 'markdown') {
   const titleMax = Math.min(...platforms.map((p) => Number((cfgs[p] || {}).title_max) || 100));
   const meta = article.meta || {};
+  let markdown = sanitizeMarkdown(withBodyImages(article.body_md, article),
+                                  localArticleDir(article));
+  // 纯文本平台（头条/百家号/小红书/微博…）不接受 Markdown 标记。
+  if (format === 'plain') markdown = formats.markdownToPlain(markdown);
   const art = {
-    title: clipTitle(article.title, titleMax),
-    markdown: sanitizeMarkdown(withBodyImages(article.body_md, article),
-                               localArticleDir(article)),
+    title: formats.clipTitle(article.title, titleMax),
+    markdown,
   };
   const tags = Array.isArray(meta.tags) ? meta.tags : null;
   if (tags) art.tags = tags;
@@ -367,6 +390,18 @@ async function report(opts, job, outcome, extra = {}) {
     const failure = require('./failure').classify(msg);
     extra.raw = Object.assign({}, extra.raw || {}, { failure });
     if (failure.kind === 'forbidden') noteForbiddenCandidate(job.platform, msg);
+    if (outcome === 'needs_human') {
+      const ha = require('./humanactions');
+      const kind = (extra.raw.human_action && extra.raw.human_action.kind) || ha.classify(msg);
+      const url = (extra.raw.human_action && extra.raw.human_action.url) || extra.raw.draftUrl || '';
+      extra.raw = Object.assign(extra.raw, {
+        code: extra.raw.reason || kind,
+        human_action: Object.assign(
+          { kind, platform: job.platform, message: msg || '需要人工处理', url },
+          extra.raw.human_action || {}
+        ),
+      });
+    }
   }
   const payload = Object.assign({ worker_id: opts.workerId, outcome }, extra);
   try {
@@ -388,7 +423,26 @@ const DEFAULT_AUTO_PUBLISH = new Set(['jianshu', 'segmentfault']);
 const MANUAL_ONLY = new Set(['baijiahao', 'toutiao', 'wechat', 'wechat_draft',
                              'oschina']);
 
-async function publishFromDraft(platform, cfg, articleUrl, title, job, opts, coverUrl) {
+// 连续失败的 flow 降级成 draft（只改用户副本；包内 flows/ 不动）。
+function downgradeFlow(opts, platform, flow, reason) {
+  const dir = opts.flowsDir;
+  if (!dir) return false;
+  const file = path.join(dir, platform + '.publish.json');
+  try {
+    const cur = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (cur.status !== 'active') return false;
+    cur.status = 'draft';
+    cur.downgraded_at = new Date().toISOString();
+    cur.downgraded_reason = String(reason || '').slice(0, 200);
+    fs.writeFileSync(file, JSON.stringify(cur, null, 2) + '\n');
+    opts.log(`[flow] ${platform} 连续失败，已降级为 draft：${reason}`);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function publishFromDraft(platform, cfg, articleUrl, title, job, opts, coverUrl, meta = {}) {
   // 按篇 opt-out：产品线首篇等场景显式传 false，未被设置的旧稿保持原行为。
   if (opts.articleAutoPublish === false) return { ok: false, reason: 'draft_only' };
   const allowed = !MANUAL_ONLY.has(platform) && (opts.autoPublish === true
@@ -406,20 +460,46 @@ async function publishFromDraft(platform, cfg, articleUrl, title, job, opts, cov
   }
   const runFlow = opts.runFlow;
   if (!runFlow) return { ok: false, reason: 'no_runner' };
+  const tags = Array.isArray(meta.tags) ? meta.tags : [];
   const replaced = subst(flow, {
     url: articleUrl, title: title || '',
-    cover: coverUrl || '', cover_url: coverUrl || ''
+    cover: coverUrl || '', cover_url: coverUrl || '',
+    category: meta.category || '',
+    tag: tags[0] || '',
+    tags: tags.join(','),
   });
   // 只跟踪本 flow 自己打开的 tab；发布成功后关闭，失败/人机门保留给人工看。
   const tracker = trackTabs(opts.bridge);
-  const res = await runFlow(replaced, {
-    bridge: tracker.bridge,
-    waitHuman: (step, ctx) => opts.bridge.waitHuman(step, ctx),
-    onEvent: (ev) => opts.log('[flow] ' + (ev.type || '') + ' ' + (ev.step_id || '')),
-  });
+  const timeoutMs = Number(opts.jobTimeoutMs) || 15 * 60 * 1000;
+  let timer = null;
+  const res = await Promise.race([
+    runFlow(replaced, {
+      bridge: tracker.bridge,
+      waitHuman: (step, ctx) => opts.bridge.waitHuman(step, ctx),
+      onEvent: (ev) => opts.log('[flow] ' + (ev.type || '') + ' ' + (ev.step_id || '')),
+    }).catch((e) => ({ ok: false, reason: 'flow_failed', detail: e.message, thrown: true })),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ ok: false, reason: 'job_timeout', stoppedAt: 'timeout' }), timeoutMs);
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
+  const flowId = flow.id || (platform + '.publish');
+  const flowVersion = flow.version || 1;
   if (!res || !res.ok) {
-    return { ok: false, reason: 'flow_failed', detail: res && (res.reason || res.stoppedAt) };
+    const reason = (res && res.reason) || 'flow_failed';
+    try {
+      const h = flowhealth.failure(flowId, flowVersion, { reason, stoppedAt: res && res.stoppedAt });
+      if (flowhealth.shouldDowngrade(h) && opts.mutableFlows) {
+        downgradeFlow(opts, platform, flow, reason);
+      }
+    } catch (_) { /* 记账失败不影响回填 */ }
+    return {
+      ok: false,
+      reason: reason === 'job_timeout' ? 'job_timeout' : 'flow_failed',
+      detail: res && (res.reason || res.stoppedAt),
+    };
   }
+  try { flowhealth.success(flowId, flowVersion); } catch (_) {}
   const re = cfg.article_url_re ? new RegExp(cfg.article_url_re) : null;
   const deadline = Date.now() + (opts.publishWaitMs || 60000);
   while (Date.now() < deadline) {
@@ -462,16 +542,19 @@ async function processBatch(payload, opts) {
   const cfgs = payload.platform_configs || {};
   if (!article.id || !jobs.length) return { processed: 0 };
 
+  const leaseSec = Number(opts.leaseSeconds) || 600;
+  // 心跳至少每 lease/3 一次，避免长任务在租约到期前没有续约；上限 60s。
+  const hbMs = opts.heartbeatMs || Math.max(15000, Math.min(60000, Math.floor(leaseSec * 1000 / 3)));
   const heartbeat = setInterval(async () => {
     try {
       await opts.pub.heartbeat({
         worker_id: opts.workerId, job_ids: jobs.map((j) => j.id),
-        lease_seconds: opts.leaseSeconds || 600,
+        lease_seconds: leaseSec,
       });
     } catch (e) {
       opts.log('[mcp] heartbeat 失败：' + e.message);
     }
-  }, opts.heartbeatMs || 60000);
+  }, hbMs);
   if (heartbeat.unref) heartbeat.unref();
 
   const authed = [];
@@ -490,19 +573,21 @@ async function processBatch(payload, opts) {
     }
     if (!authed.length) return { processed: jobs.length };
 
-    // 不同平台的标题上限不同（小红书 20、头条/抖音 30、知乎 100…）。
-    // MCP 一次只接受一个标题，所以按 title_max 分组同步，避免被最小上限截断。
+    // 不同平台的标题上限/正文格式不同（小红书 20、头条/抖音 30 且纯文本、知乎 100…）。
+    // MCP 一次只接受一个标题和一份正文，所以按 title_max + format 分组同步。
     const groups = new Map();
     for (const j of authed) {
-      const tm = Number((cfgs[j.platform] || {}).title_max) || 100;
+      const conf = formats.platformConf(j.platform) || {};
+      const tm = Number((cfgs[j.platform] || {}).title_max || conf.title_max) || 100;
+      const format = conf.format === 'plain' ? 'plain' : 'markdown';
       const xp = extPlatform(j, cfgs);
       const noCover = NO_COVER_PLATFORMS.has(xp) || NO_COVER_PLATFORMS.has(j.platform);
-      const key = tm + '|' + (noCover ? '0' : '1');
-      if (!groups.has(key)) groups.set(key, { tm, cover: !noCover, jobs: [] });
+      const key = tm + '|' + format + '|' + (noCover ? '0' : '1');
+      if (!groups.has(key)) groups.set(key, { tm, format, cover: !noCover, jobs: [] });
       groups.get(key).jobs.push(j);
     }
     for (const g of [...groups.values()].sort((a, b) => b.tm - a.tm)) {
-      await syncGroup(article, g.jobs, cfgs, g.tm, g.cover, opts);
+      await syncGroup(article, g.jobs, cfgs, g.tm, g.cover, opts, g.format);
     }
     return { processed: jobs.length };
   } finally {
@@ -511,9 +596,9 @@ async function processBatch(payload, opts) {
 }
 
 // 一个 title_max 组：一次 MCP sync → 逐任务回填/发布。
-async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts) {
+async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, format = 'markdown') {
   const platforms = [...new Set(authed.map((j) => extPlatform(j, cfgs)))];
-  const art = await buildArticle(article, cfgs, platforms, opts, includeCover);
+  const art = await buildArticle(article, cfgs, platforms, opts, includeCover, format);
   // 封面用稳定标识（cover_path）参与哈希：签名 URL 每次不同，不能直接进哈希，
   // 否则每次重跑都会生成新任务、重复建草稿。
   const coverId = art.cover ? ('cover:' + (article.cover_path || article.id || '1')) : '';
@@ -579,7 +664,8 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts) {
       articleAutoPublish: article.meta ? article.meta.auto_publish : undefined,
     });
     try {
-      pub = await publishFromDraft(j.platform, cfg, draftUrl, art.title, j, pubOpts, art.cover);
+      pub = await publishFromDraft(j.platform, cfg, draftUrl, art.title, j, pubOpts, art.cover,
+        article.meta || {});
     } catch (e) {
       pub = { ok: false, reason: 'publish_error', detail: e.message };
     }

@@ -1,0 +1,12 @@
+{
+  "patch_id": 2,
+  "original_version": "0.1.82",
+  "original_sha256": "b213761ee52d19ff4d1b06ce02a26a25bd8c9ffd717903f586dea9a28f893734",
+  "output_version": "0.2.0",
+  "patches": [
+    "publish-draft-false",
+    "work-tab-fallback",
+    "inject-content-script",
+    "expose-publish"
+  ]
+}

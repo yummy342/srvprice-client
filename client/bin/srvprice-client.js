@@ -40,6 +40,18 @@ const recorder = require('../lib/recorder');
 const vaultlib = require('../lib/vault');
 const models = require('../lib/models');
 const { createPublisherClient } = require('../lib/publisher');
+const publisherlib = require('../lib/publisher');
+const userconfig = require('../lib/userconfig');
+const secrets = require('../lib/secrets');
+const supervisor = require('../lib/supervisor');
+const setuplib = require('../lib/setup');
+const articlefile = require('../lib/articlefile');
+const skilllib = require('../lib/skill');
+const chrome = require('../lib/chrome');
+const ports = require('../lib/ports');
+const humana = require('../lib/humanactions');
+const formats = require('../lib/formats');
+const flowdoctor = require('../lib/flowdoctor');
 const stats = require('../lib/stats');
 const { createMcpBridge } = require('../lib/mcpbridge');
 const mcpworker = require('../lib/mcpworker');
@@ -93,13 +105,24 @@ function daemonPost(pathname, payload, timeoutMs = 8000) {
 }
 
 // /probe 统一解析：失败必须显式报出来，不能当成“页面没这个标题”。
-async function probePageTexts(timeoutMs = 15000) {
+async function probePageTexts(timeoutMs = 20000) {
   const probe = await daemonPost('/probe', {}, timeoutMs);
   if (!probe || probe.ok === false) {
     return { ok: false, error: (probe && probe.error) || '/probe 失败' };
   }
   const frames = (probe.detail && probe.detail.frames) || [];
   return { ok: true, texts: frames.map((f) => String(f.text_sample || '')), frames };
+}
+
+// 页面还在加载时 /probe 会超时（知乎内容管理实测），重试一次再判失败。
+async function probePageTextsRetry(attempts = 2, gapMs = 2500) {
+  let pr;
+  for (let i = 0; i < attempts; i += 1) {
+    pr = await probePageTexts();
+    if (pr.ok) return pr;
+    if (i + 1 < attempts) await new Promise((res) => setTimeout(res, gapMs));
+  }
+  return pr;
 }
 
 function daemonOverlay(overlay) {
@@ -180,6 +203,66 @@ async function waitHumanGate(flowTitle, step, ctx) {
   }
   // 超时不收起：用户回来后仍可点卡片上的「我已完成」
   return { ok: false, reason: 'human_timeout' };
+}
+
+// 终端读一行（非机密，如账号）
+function askLine(prompt) {
+  return new Promise((resolve) => {
+    process.stderr.write(prompt);
+    const stdin = process.stdin;
+    stdin.setEncoding('utf8');
+    stdin.resume();
+    let buf = '';
+    const onData = (d) => {
+      buf += String(d);
+      const i = buf.indexOf('\n');
+      if (i < 0) return;
+      stdin.pause();
+      stdin.removeListener('data', onData);
+      resolve(buf.slice(0, i).replace(/\r$/, '').trim());
+    };
+    stdin.on('data', onData);
+  });
+}
+
+// 终端读密码（不回显；非 TTY 时按普通行读取）
+function askPassword(prompt) {
+  return new Promise((resolve) => {
+    const stdin = process.stdin;
+    process.stderr.write(prompt);
+    if (!stdin.isTTY) {
+      let buf = '';
+      stdin.setEncoding('utf8');
+      stdin.resume();
+      stdin.on('data', (d) => {
+        buf += d;
+        const i = buf.indexOf('\n');
+        if (i >= 0) {
+          stdin.pause();
+          resolve(buf.slice(0, i).replace(/\r$/, ''));
+        }
+      });
+      return;
+    }
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+    let text = '';
+    const onData = (ch) => {
+      if (ch === '\u0003') { process.stderr.write('\n'); process.exit(130); }
+      if (ch === '\r' || ch === '\n') {
+        stdin.setRawMode(false);
+        stdin.pause();
+        stdin.removeListener('data', onData);
+        process.stderr.write('\n');
+        resolve(text);
+        return;
+      }
+      if (ch === '\u007f' || ch === '\b') { text = text.slice(0, -1); return; }
+      text += ch;
+    };
+    stdin.on('data', onData);
+  });
 }
 
 function parseVars() {
@@ -355,6 +438,267 @@ async function main() {
     return 0;
   }
 
+  // ── 一键安装 / 登录 / 运行时（npm 用户入口）──────────────────────────
+  if (cmd === '_supervise') {
+    const r = await supervisor.runForever({
+      autoPublish: has('--auto-publish'),
+      draftOnly: has('--draft-only'),
+      noChrome: has('--no-chrome'),
+      platforms: val('--platforms', ''),
+      accountIds: val('--account-ids', ''),
+      nodeId: val('--node-id', ''),
+      baseUrl: val('--base', ''),
+      interval: val('--interval', '15'),
+      all: has('--all'),
+    });
+    if (r && r.ok === false) out(r);
+    return r && r.ok ? 0 : 7;
+  }
+
+  if (cmd === 'setup') {
+    const r = setuplib.run({
+      force: has('--force'),
+      noSkill: has('--no-skill'),
+      projectSkill: has('--project'),
+    });
+    out(r);
+    return r.ok ? 0 : 5;
+  }
+
+  if (cmd === 'login') {
+    const base = String(val('--base', 'https://pub.xgeo.asia'));
+    let token = String(val('--token', ''));
+    let user = String(val('--user', ''));
+    if (!token) {
+      if (!user) user = await askLine('TokenExchage 账号/邮箱: ');
+      if (!user) { console.error('缺少账号'); return 2; }
+      let pass = String(val('--password', ''));
+      if (!pass) pass = await askPassword('密码（不回显）: ');
+      if (!pass) { console.error('缺少密码'); return 2; }
+      try {
+        const r = await publisherlib.login(base, user, pass);
+        token = String(r.token || '');
+        user = String(r.user_name || user);
+      } catch (e) {
+        const status = Number(e.status) || 0;
+        const human = status === 403 ? [{
+          id: 'ha_authorization_publisher', kind: 'authorization', platform: 'publisher',
+          message: '该账号未获发布控制台授权，请联系管理员加入 PUBLISHER_ALLOWED_LOGINS',
+          url: base + '/',
+        }] : [];
+        out({ ok: false, error: e.message, status, human_actions: human });
+        return 7;
+      }
+    }
+    let me = {};
+    try { me = await publisherlib.me(base, token); }
+    catch (e) { out({ ok: false, error: 'token 校验失败：' + e.message, status: e.status }); return 5; }
+    const sess = {
+      token,
+      user_name: String(me.user_name || user || ''),
+      expires_at: me.expires_at || null,
+      base_url: base,
+    };
+    const w = secrets.setPublisherSession(sess);
+    userconfig.save({ publisher: { base_url: base } });
+    out({ ok: true, user_name: sess.user_name, expires_at: sess.expires_at, secure: w.secure, base_url: base });
+    return 0;
+  }
+
+  if (cmd === 'logout') {
+    secrets.clearPublisherSession();
+    out({ ok: true });
+    return 0;
+  }
+
+  if (cmd === 'up') {
+    const opts = {
+      autoPublish: has('--auto-publish'),
+      draftOnly: has('--draft-only'),
+      noChrome: has('--no-chrome'),
+      platforms: val('--platforms', ''),
+      accountIds: val('--account-ids', ''),
+      nodeId: val('--node-id', ''),
+    };
+    if (has('--foreground')) {
+      const r = await supervisor.runForever(Object.assign({}, opts, { interval: val('--interval', '15') }));
+      if (r && r.ok === false) out(r);
+      return r && r.ok ? 0 : 7;
+    }
+    const r = await supervisor.start(opts);
+    out(r);
+    if (!r.ok && r.error === 'login_required') return 7;
+    return r.ok ? 0 : 5;
+  }
+
+  if (cmd === 'down') {
+    const r = supervisor.stop({ all: has('--all') });
+    out(r);
+    return 0;
+  }
+
+  if (cmd === 'doctor') {
+    const r = await supervisor.doctor({ fixSafe: has('--fix-safe') });
+    out(r);
+    return r.ok ? 0 : 5;
+  }
+
+  if (cmd === 'publish') {
+    const file = val('--file');
+    if (!file) {
+      console.log('用法：publish --file <article.md> [--platforms a,b] [--account-id X] [--draft-only] [--wait] [--wait-timeout 600]');
+      return 2;
+    }
+    const conf = userconfig.ensure();
+    const session = secrets.getPublisherSession();
+    if (!session) {
+      out({
+        ok: false, error: 'login_required',
+        human_actions: [{
+          id: 'ha_login_publisher', kind: 'login', platform: 'publisher',
+          message: '先运行 srvprice-client login',
+          url: conf.publisher.base_url + '/',
+        }],
+      });
+      return 7;
+    }
+    let art;
+    try {
+      art = articlefile.load(file, { platforms: val('--platforms', '') });
+    } catch (e) {
+      out({ ok: false, error: e.message });
+      return 2;
+    }
+    if (!art.targets.length) {
+      const matrix = formats.matrix().platforms || {};
+      art.targets = Object.entries(matrix).filter(([, v]) => v.mcp_route).map(([k]) => k);
+    }
+    if (has('--platforms')) art.targets = String(val('--platforms'))
+      .split(',').map((s) => s.trim()).filter(Boolean);
+    const accountId = String(val('--account-id', art.account_id || 'default'));
+    const meta = Object.assign({}, art.meta);
+    if (has('--draft-only')) meta.draft_only = true;
+    let created;
+    try {
+      created = await publisherlib.createArticle(session.base_url, session.token, {
+        title: art.title,
+        body_md: art.body_md,
+        targets: art.targets,
+        account_id: accountId,
+        cover_url: art.cover_url,
+        source: 'srvprice-client',
+        enqueue: !has('--no-enqueue'),
+        meta,
+      });
+    } catch (e) {
+      out({ ok: false, error: e.message, status: e.status, human_actions: e.status === 403 ? [{
+        id: 'ha_authorization_publish', kind: 'authorization', platform: 'publisher',
+        message: '账号无发布权限或需要管理员放行', url: session.base_url + '/',
+      }] : [] });
+      return 5;
+    }
+    const article = created.article || {};
+    let jobs = created.jobs || created.existing_jobs || [];
+    const jobIds = new Set(jobs.map((j) => j.id));
+    const terminal = new Set(['published', 'drafted', 'failed', 'needs_human', 'cancelled']);
+    if (has('--wait') && jobIds.size) {
+      const timeoutMs = Math.max(30, Number(val('--wait-timeout', '600'))) * 1000;
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        let all;
+        try { all = await publisherlib.listJobs(session.base_url, session.token, { limit: 200 }); }
+        catch (_) { all = []; }
+        const rows = Array.isArray(all) ? all : (all.jobs || []);
+        const mine = rows.filter((j) => jobIds.has(j.id));
+        if (mine.length) jobs = mine;
+        if (jobs.length && jobs.every((j) => terminal.has(j.status))) break;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    }
+    const platformConfs = {};
+    for (const [id, v] of Object.entries(formats.matrix().platforms || {})) {
+      platformConfs[id] = { name: v.name, login_url: v.login_url };
+    }
+    const humanActions = humana.fromJobs(jobs.filter((j) => j.status === 'needs_human'), platformConfs);
+    const summary = jobs.map((j) => ({
+      id: j.id, platform: j.platform, status: j.status,
+      url: (j.raw && (j.raw.publishedUrl || j.raw.draftUrl)) || j.url || null,
+      note: j.note || null,
+    }));
+    const failed = summary.filter((j) => j.status === 'failed');
+    const ok = jobs.length > 0 && !failed.length && !humanActions.length;
+    out({
+      ok,
+      article_id: article.id || null,
+      duplicate: !!created.duplicate,
+      jobs: summary,
+      skipped: created.skipped || [],
+      skip_reasons: created.skip_reasons || [],
+      warnings: art.warnings || [],
+      human_actions: humanActions,
+    });
+    if (humanActions.length) return 7;
+    return ok ? 0 : (failed.length ? 6 : 5);
+  }
+
+  if (cmd === 'chrome') {
+    const conf = userconfig.ensure();
+    const rt = userconfig.runtime();
+    const extDir = path.join(userconfig.home(), 'extension');
+    const ext = fs.existsSync(path.join(extDir, 'manifest.json')) ? extDir : null;
+    if (!ext) { out({ ok: false, error: '扩展未安装：先运行 setup' }); return 5; }
+    if (has('--verify')) {
+      const port = rt.debug_port || conf.chrome.debug_port || 9222;
+      const v = await chrome.verify(port, { waitMs: 1500, extensionDir: ext });
+      let installed = v.extension_loaded;
+      if (v.running && !installed) {
+        const inst = await chrome.ensureUnpacked(port, ext);
+        installed = !!inst.ok;
+        if (inst.ok) userconfig.setRuntime({ extension_id: inst.id });
+      }
+      out({ ok: v.running && installed, debug_port: port, chrome: v });
+      return v.running && installed ? 0 : 5;
+    }
+    if (has('--restart') && rt.chrome_pids && rt.chrome_pids.length) {
+      chrome.stop({ pids: rt.chrome_pids });
+    }
+    const debugPort = await ports.findFreePort([9222, 9223, 9224, 9225], rt.debug_port || 0);
+    const r = chrome.launch({
+      exe: conf.chrome.exe, profileDir: conf.chrome.profile_dir || path.join(userconfig.home(), 'chrome-profile'),
+      debugPort, url: val('--url', 'about:blank'),
+    });
+    await chrome.waitDebug(debugPort, 20000);
+    const inst = await chrome.ensureUnpacked(debugPort, ext);
+    if (inst.ok && rt.bridge_port) {
+      await chrome.provisionExtension(debugPort, inst.id,
+        { token: cfg.readToken(), port: rt.bridge_port });
+    }
+    const v = await chrome.verify(debugPort, { waitMs: 20000, extensionDir: ext });
+    userconfig.setRuntime({
+      debug_port: debugPort, chrome_pids: r.pid ? [r.pid] : [],
+      extension_id: v.extension_id || (inst && inst.id) || null,
+    });
+    out({ ok: v.extension_loaded, debug_port: debugPort, chrome: v, pid: r.pid, install: inst });
+    return v.extension_loaded ? 0 : 5;
+  }
+
+  if (cmd === 'mcp') {
+    const conf = userconfig.ensure();
+    const token = secrets.getMcpToken();
+    const rt = userconfig.runtime();
+    const port = rt.mcp_port || (conf.mcp.ports && conf.mcp.ports[0]) || 3721;
+    const s = token ? await ports.httpJson(`http://127.0.0.1:${port}/mcp-bridge/status`, { token, timeoutMs: 1500 }) : null;
+    out({ ok: !!(s && s.ok), port, up: !!(s && s.ok), connected: !!(s && s.json && s.json.connected),
+      hint: s && s.ok ? undefined : '运行 srvprice-client up 自动拉起 MCP' });
+    return s && s.ok ? 0 : 5;
+  }
+
+  if (cmd === 'skill' && args[1] === 'install') {
+    const r = skilllib.install({ project: has('--project'), force: has('--force') });
+    out(r);
+    return r.ok ? 0 : 5;
+  }
+
   if (cmd === 'start') {
     const token = cfg.ensureToken();
     const port = Number(val('--port', cfg.defaultPort()));
@@ -399,6 +743,12 @@ async function main() {
   }
 
   if (cmd === 'status') {
+    // --json：给 skill / 外部编排用的稳定契约（服务/平台/任务/human_actions）
+    if (has('--json') || has('--supervisor')) {
+      const s = await supervisor.snapshot();
+      out(s);
+      return s.ok ? 0 : 5;
+    }
     const flows = loadFlows(cfg.flowsDir());
     out({
       app_dir: cfg.appDir(),
@@ -1753,12 +2103,22 @@ async function main() {
       for (const c of (sc.clicks || [])) {
         const cd = typeof c === 'string' ? { text: c } : c;
         if (!cd || !cd.text) continue;
-        const cr = await daemonExec({
-          step_id: 'stats-click-' + plat,
-          do: { action: 'dom_click', text: String(cd.text) },
-          verify: { text: '' }, fail_when: {},
-        }, 30000);
-        clickLog.push({ text: cd.text, ok: !!(cr && cr.ok),
+        // 创作后台是 SPA，click_delay 后导航可能还没渲染完（B站/微博实测会扑空）。
+        // 点空不算立即失败：在 click_retry_ms 窗口内重试，仍找不到才报错。
+        let cr = null;
+        const retryUntil = Date.now() + Number(val('--click-retry-ms', String(sc.click_retry_ms || 30000)));
+        let attempts = 0;
+        for (;;) {
+          attempts += 1;
+          cr = await daemonExec({
+            step_id: 'stats-click-' + plat,
+            do: { action: 'dom_click', text: String(cd.text) },
+            verify: { text: '' }, fail_when: {},
+          }, 30000);
+          if ((cr && cr.ok) || Date.now() >= retryUntil) break;
+          await new Promise((res) => setTimeout(res, 3000));
+        }
+        clickLog.push({ text: cd.text, ok: !!(cr && cr.ok), attempts,
                         error: (cr && !cr.ok && cr.error) || '' });
         // 点空还继续取文本，会拿“点之前”的页面去匹配（例如微博草稿页），宁可报错也别回填。
         if (!cr || !cr.ok) { fail = '点击失败：' + cd.text; break; }
@@ -1772,7 +2132,7 @@ async function main() {
       // 后台页是动态渲染的，开页后等几秒再取文本，否则拿到空壳。
       await new Promise((res) => setTimeout(res, Number(val('--page-wait', String(DEFAULT_PAGE_WAIT)))));
       // 每个 tab 的文本单独保存：拼在一起会让上一 tab 的行吃到下一 tab 的「未通过」。
-      const firstProbe = await probePageTexts();
+      const firstProbe = await probePageTextsRetry();
       if (!firstProbe.ok) {
         if (tabId) await daemonCloseTabs([tabId]);
         results.push({ platform: plat, error: 'probe 失败：' + firstProbe.error, clicks: clickLog });
@@ -1791,7 +2151,7 @@ async function main() {
         clickLog.push({ tab: td.text, ok: !!(cr && cr.ok) });
         if (!cr || !cr.ok) { fail = '筛选 tab 点击失败：' + td.text; break; }
         await new Promise((res) => setTimeout(res, Number(td.wait != null ? td.wait : 1800)));
-        const pr = await probePageTexts();
+        const pr = await probePageTextsRetry();
         if (!pr.ok) { fail = 'probe 失败：' + pr.error; break; }
         pageTexts.push(pr.texts.join(' '));
       }
@@ -1803,7 +2163,7 @@ async function main() {
           verify: { text: '' }, fail_when: {},
         }, 20000);
         await new Promise((res) => setTimeout(res, Number(sc.scroll_wait || 1500)));
-        const pr = await probePageTexts();
+        const pr = await probePageTextsRetry();
         if (!pr.ok) { fail = 'probe 失败：' + pr.error; break; }
         pageTexts.push(pr.texts.join(' '));
       }
@@ -2616,6 +2976,35 @@ async function main() {
     }
     console.log('用法：record start [--id vendor.task] | record stop | record status');
     return 2;
+  }
+
+  if (cmd === 'flow' && args[1] === 'doctor') {
+    const platform = String(val('--platform', args[2] || ''));
+    if (!platform) {
+      console.log('用法：flow doctor --platform <平台> [--draft-url URL] [--live] [--promote]');
+      return 2;
+    }
+    try {
+      const r = await flowdoctor.doctor({
+        platform,
+        draftUrl: val('--draft-url', ''),
+        live: has('--live'),
+        promote: has('--promote'),
+        keepTabs: has('--keep-tabs'),
+        publishWaitMs: Math.max(10, Number(val('--wait-timeout', '60'))) * 1000,
+      });
+      out(r);
+      return r.ok ? 0 : (r.error === 'login_required' ? 7 : 6);
+    } catch (e) {
+      out({ ok: false, error: e.message });
+      return 2;
+    }
+  }
+
+  if (cmd === 'flow' && args[1] === 'sync') {
+    const r = setuplib.syncFlows({ force: has('--force') });
+    out(r);
+    return r.ok ? 0 : 5;
   }
 
   if (cmd === 'flow' && args[1] === 'save') {

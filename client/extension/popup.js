@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_PORT = 8790;
+const BRIDGE_PORTS = [8790, 8791, 8792, 8793];
 
 function setStatus(text, cls) {
   const el = $('status');
@@ -19,6 +20,18 @@ function health(port) {
     .catch(() => null);
 }
 
+async function findPort(preferred) {
+  const order = [];
+  const p0 = Number(preferred || 0);
+  if (p0) order.push(p0);
+  for (const p of BRIDGE_PORTS) if (!order.includes(p)) order.push(p);
+  for (const p of order) {
+    const h = await health(p);
+    if (h && h.ok) return { port: p, health: h };
+  }
+  return { port: Number(preferred || DEFAULT_PORT), health: null };
+}
+
 function showInstallHint(show) {
   const el = $('installHint');
   if (el) el.style.display = show ? '' : 'none';
@@ -26,22 +39,19 @@ function showInstallHint(show) {
 
 async function refresh() {
   const d = await getStorage();
-  const port = Number(d.bridgePort || DEFAULT_PORT);
-  const h = await health(port);
+  const { port, health: h } = await findPort(d.bridgePort);
   showInstallHint(!h);
   chrome.runtime.sendMessage({ type: 'srvprice:status' }, (r) => {
     void chrome.runtime.lastError;
     if (h && h.connected) {
       // 桥只会在 token+来源校验通过后置 connected —— 这是权威信号
-      setStatus('● 已连接本地桥', 'on');
+      setStatus('● 已连接本地桥（端口 ' + port + '）', 'on');
     } else if (r && r.connected) {
       setStatus('● 已连接本地桥', 'on');
     } else if (!d.bridgeToken) {
       setStatus('还没配对：点「打开配对页」完成配对', 'off');
-    } else if (h && h.connected) {
-      setStatus('● 桥已连接，扩展正在重连…', 'wait');
     } else if (!h) {
-      setStatus('连不上本地桥：在客户端目录运行 node bin/srvprice-client.js start --pair', 'off');
+      setStatus('连不上本地桥：运行 srvprice-client up 后重试', 'off');
     } else {
       setStatus('未连接：稍等自动重连，或点「打开配对页」重新配对', 'off');
     }

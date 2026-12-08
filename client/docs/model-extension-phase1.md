@@ -89,8 +89,13 @@ SRVPRICE_CLIENT_PORT=8791 node bin/srvprice-client.js flow run model.qiniu.key -
 npm test   # 含 test/model-flows.test.js
 ```
 
+## 官方直营（2026-12-07 已录制）
+
+- `model.dashscope.key` **v2 active**：百炼 API-KEY 页（登录后跳 `/cn-beijing/model/settings/api-key`），verify `创建API-KEY|默认业务空间|主账号`。
+- `model.volcengine.key` **v2 active**：方舟 API Key 管理页，verify `创建 API Key|生效中`。
+- 两条均已在真实登录态下 `flow run --execute` 通过；**不自动点创建**（新 key 只显示一次，创建/复制属于敏感人工步骤）。
+
 ## 下一期
 
 - 修 AIHubmix 代理 / ModelVerse 权限后把两条 draft 转 active。
 - 补 Poixe `/token` 的登录后页面定位。
-- 官方直营（百炼/方舟等）的 key/邀请 flow 另开一期，需先完成对应登录与录制。

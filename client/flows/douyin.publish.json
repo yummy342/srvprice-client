@@ -1,0 +1,73 @@
+{
+  "id": "douyin.publish",
+  "version": 1,
+  "status": "draft",
+  "vendor": "douyin",
+  "title": "抖音：打开创作页并发布",
+  "entry": "https://creator.douyin.com/creator-micro/content/manage",
+  "variables": {
+    "url": "MCP 返回的草稿链接",
+    "title": "文章标题（只用于人工核对，不写页面）",
+    "cover": "封面 URL（可选）"
+  },
+  "steps": [
+    {
+      "step_id": "open_draft",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "发布|草稿|作品管理",
+        "timeout_ms": 25000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成 抖音 登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 600000
+        }
+      }
+    },
+    {
+      "step_id": "wait_ready",
+      "do": {
+        "action": "wait",
+        "ms": 2000
+      },
+      "verify": {
+        "text": "发布|草稿",
+        "timeout_ms": 7000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "click",
+        "match": {
+          "text": "发布"
+        }
+      },
+      "verify": {
+        "text": "发布|确认|审核",
+        "timeout_ms": 20000
+      },
+      "fail_when": {
+        "text": "请登录|无权限|验证码|人机验证"
+      },
+      "optional": false,
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

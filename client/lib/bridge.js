@@ -77,6 +77,7 @@ function createBridge(opts = {}) {
   const originRegex = opts.originRegex || DEFAULT_ORIGIN;
   const helloTimeoutMs = opts.helloTimeoutMs || 5000;
   const log = opts.log || (() => {});
+  const onClient = typeof opts.onClient === 'function' ? opts.onClient : null;
 
   const state = {
     latest: null, client: null, lastAck: null,
@@ -144,10 +145,237 @@ function createBridge(opts = {}) {
     } catch (_) {}
   }
 
+  function jsonRes(res, obj, status = 200) {
+    try {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(obj));
+    } catch (_) {}
+  }
+
+  // ---- 发布线 bridge API ----
+  const ghDeviceFlows = new Map();
+
+  function githubClientId() {
+    if (process.env.SRVPRICE_GITHUB_CLIENT_ID) return String(process.env.SRVPRICE_GITHUB_CLIENT_ID);
+    try {
+      const d = JSON.parse(fs.readFileSync(path.join(appDir(), 'release-github.json'), 'utf8'));
+      return String(d.client_id || '');
+    } catch (_) { return ''; }
+  }
+
+  function vaultNames() {
+    try { return new Set(require('./vault').listItems().map((i) => i.name)); } catch (_) { return new Set(); }
+  }
+
+  function ledgerRecent(limit = 5) {
+    try {
+      const d = JSON.parse(fs.readFileSync(path.join(appDir(), 'releases.json'), 'utf8'));
+      return (d.records || []).slice(-limit).reverse().map((r) => ({
+        key: r.key, repo: r.repo, version: r.version, tag: r.tag, status: r.status,
+        steps: Object.fromEntries(Object.entries(r.steps || {}).map(([k, v]) => [k, v && v.state])),
+        updated_at: r.updated_at || null,
+      }));
+    } catch (_) { return []; }
+  }
+
+  // CLI 可能输出多个 JSON（materialize 子进程结果 + 父进程摘要）；提取并挑完整结果。
+  function extractJsonObjects(text) {
+    const out = [];
+    let depth = 0, start = -1, inStr = false, esc = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') { inStr = true; continue; }
+      if (c === '{') { if (depth === 0) start = i; depth++; }
+      else if (c === '}') {
+        if (depth > 0) {
+          depth--;
+          if (depth === 0 && start >= 0) {
+            try { out.push(JSON.parse(text.slice(start, i + 1))); } catch (_) {}
+            start = -1;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function spawnCapture(cmd, args, timeoutMs, opts = {}) {
+    return new Promise((resolve) => {
+      let stdout = '';
+      let stderr = '';
+      let done = false;
+      const child = spawn(cmd, args, {
+        cwd: opts.cwd || path.join(__dirname, '..'),
+        windowsHide: true,
+        env: Object.assign({}, process.env),
+      });
+      const finish = (r) => { if (done) return; done = true; resolve(r); };
+      const timer = setTimeout(() => {
+        try { child.kill(); } catch (_) {}
+        finish({ ok: false, error: 'timeout', stdoutTail: stdout.slice(-800), stderrTail: stderr.slice(-400) });
+      }, timeoutMs || 120000);
+      child.stdout.on('data', (d) => { stdout += d; });
+      child.stderr.on('data', (d) => { stderr += d; });
+      child.on('error', (e) => { clearTimeout(timer); finish({ ok: false, error: e.message }); });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        const objs = extractJsonObjects(stdout);
+        const result = objs.find((o) => o && o.stage !== 'materialize' &&
+          (o.status || o.github || o.run || o.verified || o.plan || o.checks)) || objs[objs.length - 1] || null;
+        finish({ ok: code === 0, code, result, stdoutTail: stdout.slice(-800), stderrTail: stderr.slice(-400) });
+      });
+    });
+  }
+
+  function releaseCli(args, timeoutMs, cwd) {
+    return spawnCapture(process.execPath,
+      [path.join(__dirname, '..', 'bin', 'srvprice-client.js'), ...args], timeoutMs, { cwd });
+  }
+
+  function withVaultItems(items, args, timeoutMs) {
+    const rwi = process.env.SRVPRICE_RUN_WITH_ITEMS ||
+      path.join('C:', 'project', 'srv-vault', 'srv-vault-bundle', 'run-with-items.js');
+    return spawnCapture(process.execPath,
+      [rwi, items.join(','), '--', process.execPath,
+        path.join(__dirname, '..', 'bin', 'srvprice-client.js'), ...args], timeoutMs);
+  }
+
+  function releaseArgs(p, publish) {
+    const a = ['release', publish ? 'publish' : 'plan'];
+    if (p.configPath) a.push('--config', String(p.configPath));
+    if (p.repo) a.push('--repo', String(p.repo));
+    if (p.workdir) a.push('--workdir', String(p.workdir));
+    if (p.repoRoot) a.push('--repo-root', String(p.repoRoot));
+    if (p.version) a.push('--version', String(p.version));
+    if (p.artifact) a.push('--artifact', String(p.artifact));
+    for (const f of (Array.isArray(p.files) ? p.files : [])) a.push('--file', String(f));
+    if (p.notes) a.push('--notes', String(p.notes));
+    if (p.notesFile) a.push('--notes-file', String(p.notesFile));
+    if (p.only) a.push('--only', String(p.only));
+    if (p.skip) a.push('--skip', String(p.skip));
+    if (p.draft) a.push('--draft');
+    if (p.prerelease) a.push('--prerelease');
+    if (p.replaceAssets) a.push('--replace-assets');
+    if (publish) a.push('--yes');
+    return a;
+  }
+
+  async function releaseStatus() {
+    const have = vaultNames();
+    const item = (n) => have.has(n);
+    return {
+      ok: true,
+      bridge: { port: server.address().port, connected: !!(state.client && state.client.readyState === 1) },
+      github: { token: item('GITHUB_RELEASE_TOKEN'), oauthClientId: !!githubClientId() },
+      wecom: { webhook: item('WECOM_RELEASE_WEBHOOK_URL') },
+      feishu: {
+        appId: item('FEISHU_RELEASE_APP_ID'),
+        appSecret: item('FEISHU_RELEASE_APP_SECRET'),
+        chatId: item('FEISHU_RELEASE_CHAT_ID'),
+      },
+      ledger: ledgerRecent(5),
+    };
+  }
+
+  async function releaseChannelTest(p) {
+    const channel = String(p.channel || '');
+    if (!['wecom', 'feishu'].includes(channel)) return { ok: false, error: '未知 channel（wecom|feishu）' };
+    if (p.yes !== true) return { ok: false, error: 'need_confirmation' };
+    const items = channel === 'wecom'
+      ? ['WECOM_RELEASE_WEBHOOK_URL']
+      : ['FEISHU_RELEASE_APP_ID', 'FEISHU_RELEASE_APP_SECRET', 'FEISHU_RELEASE_CHAT_ID'];
+    const have = vaultNames();
+    const missing = items.filter((n) => !have.has(n));
+    if (missing.length) return { ok: false, error: '缺少 vault 条目：' + missing.join(', ') };
+    const r = await withVaultItems(items, ['release', 'channels', 'test', '--channel', channel, '--yes'], 60000);
+    return { ok: r.ok, result: r.result, error: r.error || null };
+  }
+
+  function releaseCwd(p) {
+    if (p.workdir) return path.resolve(String(p.workdir));
+    if (p.configPath) return path.dirname(path.resolve(String(p.configPath)));
+    return path.join(__dirname, '..');
+  }
+
+  async function releasePlan(p) {
+    if (!p.version && !p.configPath) return { ok: false, error: '需要 version 或 configPath' };
+    return releaseCli(releaseArgs(p, false), 180000, releaseCwd(p));
+  }
+
+  async function releasePublish(p) {
+    if (p.yes !== true) return { ok: false, error: 'need_confirmation' };
+    if (!p.version && !p.configPath) return { ok: false, error: '需要 version 或 configPath' };
+    return releaseCli(releaseArgs(p, true), 600000, releaseCwd(p));
+  }
+
+  async function releaseNpmDispatch(p) {
+    if (p.yes !== true) return { ok: false, error: 'need_confirmation' };
+    if (!p.version || !p.configPath) return { ok: false, error: '需要 version 和 configPath' };
+    const a = ['release', 'npm', 'dispatch', '--config', String(p.configPath), '--version', String(p.version), '--yes'];
+    if (p.ref) a.push('--ref', String(p.ref));
+    if (p.distTag) a.push('--dist-tag', String(p.distTag));
+    return releaseCli(a, 900000, p.workdir ? path.resolve(String(p.workdir)) : path.dirname(path.resolve(String(p.configPath))));
+  }
+
+  async function githubDeviceStart(p) {
+    const clientId = String(p.clientId || githubClientId() || '');
+    if (!clientId) {
+      return { ok: false, error: '未配置 GitHub OAuth App client_id（设置 SRVPRICE_GITHUB_CLIENT_ID 或 ' + path.join(appDir(), 'release-github.json') + '）' };
+    }
+    const oauth = require('./release/oauth');
+    const started = await oauth.startDeviceFlow({ clientId, scopes: String(p.scopes || 'repo,workflow') });
+    const id = crypto.randomBytes(8).toString('hex');
+    ghDeviceFlows.set(id, { clientId, state: 'pending', userCode: started.userCode, error: null, at: Date.now() });
+    (async () => {
+      try {
+        const res = await oauth.pollForToken({
+          clientId, deviceCode: started.deviceCode,
+          expiresIn: started.expiresIn, interval: started.interval,
+        });
+        const flow = ghDeviceFlows.get(id);
+        if (!flow) return;
+        if (res.ok) {
+          const w = await vaultAdd('GITHUB_RELEASE_TOKEN', 'GITHUB_RELEASE_TOKEN', res.token, 'srvprice bridge GitHub device login', true);
+          flow.state = w.ok ? 'done' : 'error';
+          flow.error = w.ok ? null : (w.message || 'vault write failed');
+        } else {
+          flow.state = 'error';
+          flow.error = res.error;
+        }
+      } catch (e) {
+        const flow = ghDeviceFlows.get(id);
+        if (flow) { flow.state = 'error'; flow.error = String((e && e.message) || e); }
+      }
+    })();
+    return {
+      ok: true, id, userCode: started.userCode, verificationUri: started.verificationUri,
+      expiresIn: started.expiresIn, interval: started.interval,
+    };
+  }
+
+  function githubDeviceStatus(id) {
+    const flow = ghDeviceFlows.get(String(id || ''));
+    if (!flow) return { ok: false, error: 'unknown flow' };
+    return { ok: true, state: flow.state, error: flow.error || null, userCode: flow.userCode };
+  }
+
   const server = http.createServer((req, res) => {
     if (req.url === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, connected: !!state.client }));
+      // home/pid：status 用它区分「本客户端的桥」和同机其它节点（避免误认别人的桥）
+      res.end(JSON.stringify({
+        ok: true,
+        connected: !!state.client,
+        home: appDir(),
+        pid: process.pid,
+        version: pkg.version,
+      }));
       return;
     }
     // 只读的最近状态（本地排障/自测用；只含 state 白名单字段）
@@ -239,7 +467,8 @@ function createBridge(opts = {}) {
           config: {
             enabled: payload.enabled !== false,
             token: String(payload.token || ''),
-            serverUrl: String(payload.serverUrl || 'ws://127.0.0.1:3721')
+            serverUrl: String(payload.serverUrl || process.env.CSDN_PUBLISH_MCP_URL
+              || ('ws://127.0.0.1:' + Number(process.env.CSDN_PUBLISH_MCP_PORT || 3721)))
           }
         }, 15000).then((r) => {
           res.writeHead(200, { 'content-type': 'application/json' });
@@ -286,6 +515,44 @@ function createBridge(opts = {}) {
           res.end(JSON.stringify(r));
         });
       }).catch(() => badBody(res));
+      return;
+    }
+    // 发布线 bridge API（token 必须匹配；扩展发布控制台调用）
+    if (req.url.startsWith('/release/')) {
+      if (!safeEqual(req.headers['x-srvprice-token'] || '', token)) {
+        jsonRes(res, { ok: false, error: 'unauthorized' }, 401);
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/release/status') {
+        releaseStatus().then((r) => jsonRes(res, r)).catch((e) => jsonRes(res, { ok: false, error: String((e && e.message) || e) }, 500));
+        return;
+      }
+      if (req.method === 'GET' && req.url.startsWith('/release/github/device/status')) {
+        let id = '';
+        try { id = new URL(req.url, 'http://127.0.0.1').searchParams.get('id') || ''; } catch (_) {}
+        jsonRes(res, githubDeviceStatus(id));
+        return;
+      }
+      if (req.method === 'POST') {
+        readBody(req, 65536).then(async (body) => {
+          let p = {};
+          try { p = JSON.parse(body); } catch (_) {}
+          let r;
+          try {
+            if (req.url === '/release/channel-test') r = await releaseChannelTest(p);
+            else if (req.url === '/release/plan') r = await releasePlan(p);
+            else if (req.url === '/release/publish') r = await releasePublish(p);
+            else if (req.url === '/release/npm/dispatch') r = await releaseNpmDispatch(p);
+            else if (req.url === '/release/github/device') r = await githubDeviceStart(p);
+            else { jsonRes(res, { ok: false, error: 'not found' }, 404); return; }
+          } catch (e) {
+            r = { ok: false, error: String((e && e.message) || e) };
+          }
+          jsonRes(res, r);
+        }).catch(() => badBody(res));
+        return;
+      }
+      jsonRes(res, { ok: false, error: 'not found' }, 404);
       return;
     }
     // 抓取页面密钥并直接写入 vault（token 必须匹配；响应只返回打码值）
@@ -553,6 +820,9 @@ function createBridge(opts = {}) {
         state.client = ws;
         ws.send(JSON.stringify({ type: 'hello_ok', server: 'srvprice-client', version: pkg.version }));
         log(`扩展已连接：${msg.origin}`);
+        if (onClient) {
+          try { onClient({ origin: String(msg.origin || '') }); } catch (e) { log('onClient 失败：' + e.message); }
+        }
         return;
       }
       if (msg.type === 'state') {
