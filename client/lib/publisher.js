@@ -92,6 +92,54 @@ function login(baseUrl, userName, password) {
   });
 }
 
+function srvpriceLogin(baseUrl, email, password) {
+  return requestJson(baseUrl, '/api/auth/srvprice-login', {
+    method: 'POST',
+    body: { email, password },
+    timeoutMs: 40000,
+  });
+}
+
+function localLogin(baseUrl, userName, password) {
+  return requestJson(baseUrl, '/api/auth/local-login', {
+    method: 'POST',
+    body: { user_name: userName, password },
+    timeoutMs: 30000,
+  });
+}
+
+function changePassword(baseUrl, token, oldPassword, newPassword) {
+  return requestJson(baseUrl, '/api/auth/password', {
+    method: 'POST',
+    body: { old_password: oldPassword, new_password: newPassword },
+    token,
+  });
+}
+
+function adminListAccounts(baseUrl, token) {
+  return requestJson(baseUrl, '/api/admin/accounts', { token });
+}
+
+function adminCreateAccount(baseUrl, token, payload) {
+  return requestJson(baseUrl, '/api/admin/accounts', {
+    method: 'POST', body: payload, token,
+  });
+}
+
+function adminSetAccountDisabled(baseUrl, token, userName, disabled) {
+  return requestJson(baseUrl,
+    '/api/admin/accounts/' + encodeURIComponent(userName) + (disabled ? '/disable' : '/enable'), {
+      method: 'POST', body: {}, token,
+    });
+}
+
+function adminResetAccountPassword(baseUrl, token, userName, password) {
+  return requestJson(baseUrl,
+    '/api/admin/accounts/' + encodeURIComponent(userName) + '/password', {
+      method: 'POST', body: { password }, token,
+    });
+}
+
 function me(baseUrl, token) {
   return requestJson(baseUrl, '/api/auth/me', { token, timeoutMs: 10000 });
 }
@@ -173,5 +221,7 @@ function createPublisherClient({ baseUrl, token, timeoutMs = 30000 }) {
 
 module.exports = {
   createPublisherClient, PublisherError,
-  login, me, listArticles, createArticle, enqueueArticle, listJobs, listNodes, retryJob,
+  login, srvpriceLogin, localLogin, changePassword,
+  adminListAccounts, adminCreateAccount, adminSetAccountDisabled, adminResetAccountPassword,
+  me, listArticles, createArticle, enqueueArticle, listJobs, listNodes, retryJob,
 };

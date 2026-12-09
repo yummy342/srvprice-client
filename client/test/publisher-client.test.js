@@ -79,3 +79,49 @@ test('HTTP 错误映射成 PublisherError（带 status）', async () => {
     srv.close();
   }
 });
+
+test('srvprice 登录与 GEO 本地登录走各自端点', async () => {
+  const seen = [];
+  const { srv, base } = await server((req, res, body) => {
+    seen.push({ url: req.url, body: JSON.parse(body || '{}') });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      ok: true, token: 't', user_name: 'u',
+      auth: req.url.includes('srvprice') ? 'srvprice' : 'local',
+    }));
+  });
+  try {
+    const a = await pub.srvpriceLogin(base, 'a@b.com', 'pw');
+    assert.strictEqual(a.auth, 'srvprice');
+    assert.deepStrictEqual(seen[0].body, { email: 'a@b.com', password: 'pw' });
+    assert.strictEqual(seen[0].url, '/api/auth/srvprice-login');
+    const b = await pub.localLogin(base, 'geo', 'pw');
+    assert.strictEqual(b.auth, 'local');
+    assert.deepStrictEqual(seen[1].body, { user_name: 'geo', password: 'pw' });
+    assert.strictEqual(seen[1].url, '/api/auth/local-login');
+  } finally {
+    srv.close();
+  }
+});
+
+test('管理 GEO 本地账号的接口路径与鉴权', async () => {
+  const seen = [];
+  const { srv, base } = await server((req, res, body) => {
+    seen.push({ url: req.url, method: req.method, auth: req.headers.authorization,
+      body: JSON.parse(body || '{}') });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, account: { user_name: 'geo' } }));
+  });
+  try {
+    await pub.adminCreateAccount(base, 'adm', {
+      user_name: 'geo', password: 'password123', role: 'editor' });
+    await pub.adminSetAccountDisabled(base, 'adm', 'geo', true);
+    await pub.adminResetAccountPassword(base, 'adm', 'geo', 'newpassword456');
+    assert.strictEqual(seen[0].url, '/api/admin/accounts');
+    assert.strictEqual(seen[1].url, '/api/admin/accounts/geo/disable');
+    assert.strictEqual(seen[2].url, '/api/admin/accounts/geo/password');
+    assert.ok(seen.every((x) => x.auth === 'Bearer adm'));
+  } finally {
+    srv.close();
+  }
+});

@@ -304,6 +304,11 @@ async function main() {
       'srvprice 客户端（第一期骨架）',
       '  start [--pair]            起本地桥（127.0.0.1:8790；--pair 自动打开配对页）',
       '  status                    配置 / 流程库概览',
+      '  login                     用 srvprice.com 账号登录（默认）',
+      '  login --local             GEO 本地账号登录（没有 srvprice 账号时）',
+      '  login --tokenexchange     旧 TokenExchage 账号登录',
+      '  accounts list|create|disable|enable|password  管理 GEO 本地账号（管理员）',
+      '  logout                    清除本机登录态',
       '  token [--show]            查看桥 token（默认打码）',
       '  list [--provider X] [--json]',
       '                            只读列出资源（经 srvprice CLI，强制 read-only）',
@@ -433,6 +438,9 @@ async function main() {
 
   if (cmd === 'login') {
     const base = String(val('--base', 'https://pub.xgeo.asia'));
+    // 默认 srvprice.com 账号；--local 用 GEO 本地账号；--tokenexchange 保留旧方式
+    const loginMode = has('--local') ? 'local'
+      : (has('--tokenexchange') || has('--te') ? 'te' : 'srvprice');
     let token = '';
     if (has('--token')) {
       const tv = String(val('--token', ''));
@@ -444,20 +452,29 @@ async function main() {
     }
     let user = String(val('--user', ''));
     if (!token) {
-      if (!user) user = await askLine('TokenExchage 账号/邮箱: ');
+      if (!user) {
+        user = await askLine(loginMode === 'te' ? 'TokenExchage 账号/邮箱: '
+          : loginMode === 'local' ? 'GEO 账号: ' : 'srvprice.com 邮箱: ');
+      }
       if (!user) { console.error('缺少账号'); return 2; }
       let pass = String(val('--password', ''));
       if (!pass || pass === '-') pass = await askPassword('密码（不回显）: ');
       if (!pass) { console.error('缺少密码'); return 2; }
       try {
-        const r = await publisherlib.login(base, user, pass);
+        const r = loginMode === 'te' ? await publisherlib.login(base, user, pass)
+          : loginMode === 'local' ? await publisherlib.localLogin(base, user, pass)
+          : await publisherlib.srvpriceLogin(base, user, pass);
         token = String(r.token || '');
         user = String(r.user_name || user);
       } catch (e) {
         const status = Number(e.status) || 0;
         const human = status === 403 ? [{
           id: 'ha_authorization_publisher', kind: 'authorization', platform: 'publisher',
-          message: '该账号未获发布控制台授权，请联系管理员加入 PUBLISHER_ALLOWED_LOGINS',
+          message: loginMode === 'local'
+            ? 'GEO 账号不存在或已禁用，请联系管理员'
+            : loginMode === 'te'
+              ? '该账号未获发布控制台授权，请联系管理员加入 PUBLISHER_ALLOWED_LOGINS'
+              : '该 srvprice 账号未被发布控制台放行',
           url: base + '/',
         }] : [];
         out({ ok: false, error: e.message, status, human_actions: human });
@@ -475,8 +492,54 @@ async function main() {
     };
     const w = secrets.setPublisherSession(sess);
     userconfig.save({ publisher: { base_url: base } });
-    out({ ok: true, user_name: sess.user_name, expires_at: sess.expires_at, secure: w.secure, base_url: base });
+    out({ ok: true, user_name: sess.user_name, expires_at: sess.expires_at, secure: w.secure,
+      base_url: base, auth: me.auth || loginMode, role: me.role || null });
     return 0;
+  }
+
+  if (cmd === 'accounts') {
+    // GEO 本地账号管理（管理员用）。srvprice 账号不在这里管。
+    const sess = secrets.getPublisherSession();
+    if (!sess) { out({ ok: false, error: '未登录：先 srvprice-client login' }); return 7; }
+    const sub = String(args[1] || 'list');
+    const user = String(val('--user', ''));
+    const role = String(val('--role', 'editor'));
+    try {
+      if (sub === 'list') {
+        const r = await publisherlib.adminListAccounts(sess.base_url, sess.token);
+        out({ ok: true, accounts: r.accounts || [] });
+        return 0;
+      }
+      if (sub === 'create') {
+        if (!user) { console.error('用法：accounts create --user <name> [--role admin|editor]'); return 2; }
+        let pass = String(val('--password', ''));
+        if (!pass || pass === '-') pass = await askPassword('新账号密码（不回显，至少 8 位）: ');
+        const r = await publisherlib.adminCreateAccount(sess.base_url, sess.token,
+          { user_name: user, password: pass, role });
+        out({ ok: true, account: r.account });
+        return 0;
+      }
+      if (sub === 'disable' || sub === 'enable') {
+        if (!user) { console.error('用法：accounts ' + sub + ' --user <name>'); return 2; }
+        const r = await publisherlib.adminSetAccountDisabled(sess.base_url, sess.token,
+          user, sub === 'disable');
+        out({ ok: true, account: r.account });
+        return 0;
+      }
+      if (sub === 'password') {
+        if (!user) { console.error('用法：accounts password --user <name>'); return 2; }
+        let pass = String(val('--password', ''));
+        if (!pass || pass === '-') pass = await askPassword('新密码（不回显，至少 8 位）: ');
+        const r = await publisherlib.adminResetAccountPassword(sess.base_url, sess.token, user, pass);
+        out({ ok: true, account: r.account });
+        return 0;
+      }
+      console.log('用法：accounts list|create|disable|enable|password [--user X] [--role admin|editor]');
+      return 2;
+    } catch (e) {
+      out({ ok: false, error: e.message, status: e.status || 0 });
+      return e.status === 403 ? 7 : 5;
+    }
   }
 
   if (cmd === 'logout') {
