@@ -125,3 +125,21 @@ test('管理 GEO 本地账号的接口路径与鉴权', async () => {
     srv.close();
   }
 });
+
+test('浏览器 srvprice 会话登录走 /api/auth/srvprice-session', async () => {
+  const seen = [];
+  const { srv, base } = await server((req, res, body) => {
+    seen.push({ url: req.url, body: JSON.parse(body || '{}') });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, token: 't', user_name: 'a@b.com',
+      auth: 'srvprice-cookie' }));
+  });
+  try {
+    const r = await pub.srvpriceSessionLogin(base, 'srv_session=abc');
+    assert.strictEqual(r.auth, 'srvprice-cookie');
+    assert.strictEqual(seen[0].url, '/api/auth/srvprice-session');
+    assert.deepStrictEqual(seen[0].body, { cookie: 'srv_session=abc' });
+  } finally {
+    srv.close();
+  }
+});

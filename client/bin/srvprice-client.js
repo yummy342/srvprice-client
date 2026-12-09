@@ -304,7 +304,8 @@ async function main() {
       'srvprice 客户端（第一期骨架）',
       '  start [--pair]            起本地桥（127.0.0.1:8790；--pair 自动打开配对页）',
       '  status                    配置 / 流程库概览',
-      '  login                     用 srvprice.com 账号登录（默认）',
+      '  login                     浏览器打开 srvprice.com 点登录（扩展读 Cookie，终端不输密码）',
+      '  login --srvprice          在终端输入 srvprice.com 邮箱/密码',
       '  login --local             GEO 本地账号登录（没有 srvprice 账号时）',
       '  login --tokenexchange     旧 TokenExchage 账号登录',
       '  accounts list|create|disable|enable|password  管理 GEO 本地账号（管理员）',
@@ -438,9 +439,11 @@ async function main() {
 
   if (cmd === 'login') {
     const base = String(val('--base', 'https://pub.xgeo.asia'));
-    // 默认 srvprice.com 账号；--local 用 GEO 本地账号；--tokenexchange 保留旧方式
+    // 默认：打开浏览器登录 srvprice.com，扩展把登录 Cookie 交给 CLI；
+    // --srvprice 在终端输邮箱/密码；--local 用 GEO 本地账号；--tokenexchange 旧方式。
     const loginMode = has('--local') ? 'local'
-      : (has('--tokenexchange') || has('--te') ? 'te' : 'srvprice');
+      : (has('--tokenexchange') || has('--te') ? 'te'
+        : (has('--srvprice') ? 'srvprice' : 'browser'));
     let token = '';
     if (has('--token')) {
       const tv = String(val('--token', ''));
@@ -451,6 +454,44 @@ async function main() {
       }
     }
     let user = String(val('--user', ''));
+    if (!token && loginMode === 'browser') {
+      // 浏览器点击登录：打开 srvprice.com 登录页，扩展读 Cookie → 服务端换 publisher token。
+      const rt = userconfig.runtime();
+      const bport = rt.bridge_port || cfg.defaultPort();
+      const op = await bc.execStep({
+        step_id: 'open_srvprice_login',
+        do: { action: 'open', url: 'https://www.srvprice.com/login', new_tab: true },
+      }, 30000, { port: bport }).catch(() => null);
+      if (!op || op.ok === false) {
+        out({ ok: false, error: '本地桥不可用：先运行 srvprice-client up，再重试 login' });
+        return 6;
+      }
+      console.error('已打开 srvprice.com 登录页；请在浏览器里点登录，登录后会自动继续…');
+      let cookie = '';
+      const deadline = Date.now() + 300000;
+      while (Date.now() < deadline) {
+        const r = await bc.execStep({
+          step_id: 'get_srvprice_cookie', do: { action: 'srvprice_session' },
+        }, 20000, { port: bport }).catch(() => null);
+        if (r && r.ok && r.detail && r.detail.cookie) { cookie = r.detail.cookie; break; }
+        await new Promise((x) => setTimeout(x, 3000));
+      }
+      if (!cookie) {
+        out({ ok: false, error: '5 分钟内没有检测到 srvprice.com 登录，请先在上面的页面完成登录' });
+        return 7;
+      }
+      try {
+        const r = await publisherlib.srvpriceSessionLogin(base, cookie);
+        token = String(r.token || '');
+        user = String(r.user_name || '');
+      } catch (e) {
+        const status = Number(e.status) || 0;
+        out({ ok: false, error: e.message, status });
+        return 7;
+      } finally {
+        cookie = '';
+      }
+    }
     if (!token) {
       if (!user) {
         user = await askLine(loginMode === 'te' ? 'TokenExchage 账号/邮箱: '

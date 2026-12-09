@@ -1248,6 +1248,45 @@ async function cookiesExportStep(step) {
   }));
   return { ok: true, detail: { cookies } };
 }
+// 读取浏览器里 srvprice.com 的登录 Cookie（Cookie 只在内存里转交给本机 CLI，
+// 由服务端转发给 srvprice.com /api/auth/me 校验；CLI/服务端都不落盘、不打印）。
+async function srvpriceSessionStep() {
+  const nowSec = Date.now() / 1000;
+  const seen = [];
+  const add = (c) => {
+    if (!c || !c.name) return;
+    if (typeof c.expirationDate === 'number' && c.expirationDate > 0 && c.expirationDate < nowSec) return;
+    seen.push(c);
+  };
+  try {
+    for (const c of await cookiesViaApi({ domain: 'srvprice.com' })) add(c);
+  } catch (_) {}
+  if (!seen.length) {
+    // 托管 Chrome 下 getAll 可能为空 → 退回 CDP 全量再过滤
+    try {
+      const tabs = await chrome.tabs.query({});
+      const tab = (tabs || []).find((t) => /^https?:/.test(t.url || '')) || null;
+      if (tab && tab.id) {
+        await dbgAttach(tab.id);
+        try {
+          await dbgSend(tab.id, 'Network.enable', {});
+          const r = await dbgSend(tab.id, 'Network.getAllCookies', {});
+          for (const c of ((r && r.cookies) || [])) {
+            if (String(c.domain || '').replace(/^\./, '').endsWith('srvprice.com')) add(c);
+          }
+        } finally { await dbgDetach(tab.id); }
+      }
+    } catch (_) {}
+  }
+  const map = new Map();
+  for (const c of seen) map.set(c.name, c.value);
+  if (!map.size) {
+    return { ok: false, error: '未找到 srvprice.com 登录 Cookie：请先在浏览器登录 www.srvprice.com' };
+  }
+  const cookie = [...map.entries()].map(([k, v]) => k + '=' + v).join('; ');
+  return { ok: true, detail: { cookie, count: map.size } };
+}
+
 async function cookiesImportStep(step) {
   const list = Array.isArray(step.do.cookies) ? step.do.cookies : [];
   let imported = 0, failed = 0;
@@ -1317,6 +1356,9 @@ async function execViaScripting(step) {
   }
   if (step && step.do && step.do.action === 'cookies_export') {
     return cookiesExportStep(step);
+  }
+  if (step && step.do && step.do.action === 'srvprice_session') {
+    return srvpriceSessionStep(step);
   }
   if (step && step.do && step.do.action === 'cookies_import') {
     return cookiesImportStep(step);

@@ -44,7 +44,15 @@ function requestJson(baseUrl, pathname, { method = 'GET', body, token, timeoutMs
           resolve(parsed);
           return;
         }
-        const detail = (parsed && (parsed.detail || parsed.error || parsed.raw)) || data.slice(0, 300);
+        let detail = parsed && (parsed.detail || parsed.error || parsed.raw);
+        if (Array.isArray(detail)) {
+          detail = detail.map((d) => (d && d.loc
+            ? d.loc.join('.') + ': ' + (d.msg || 'invalid')
+            : JSON.stringify(d))).join('; ');
+        } else if (detail && typeof detail === 'object') {
+          detail = JSON.stringify(detail);
+        }
+        if (!detail) detail = data.slice(0, 300);
         reject(new PublisherError(res.statusCode, String(detail), parsed));
       });
     });
@@ -96,6 +104,14 @@ function srvpriceLogin(baseUrl, email, password) {
   return requestJson(baseUrl, '/api/auth/srvprice-login', {
     method: 'POST',
     body: { email, password },
+    timeoutMs: 40000,
+  });
+}
+
+function srvpriceSessionLogin(baseUrl, cookie) {
+  return requestJson(baseUrl, '/api/auth/srvprice-session', {
+    method: 'POST',
+    body: { cookie },
     timeoutMs: 40000,
   });
 }
@@ -221,7 +237,7 @@ function createPublisherClient({ baseUrl, token, timeoutMs = 30000 }) {
 
 module.exports = {
   createPublisherClient, PublisherError,
-  login, srvpriceLogin, localLogin, changePassword,
+  login, srvpriceLogin, srvpriceSessionLogin, localLogin, changePassword,
   adminListAccounts, adminCreateAccount, adminSetAccountDisabled, adminResetAccountPassword,
   me, listArticles, createArticle, enqueueArticle, listJobs, listNodes, retryJob,
 };

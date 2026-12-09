@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const formats = require('./formats');
+const flowhealth = require('./flowhealth');
 const userconfig = require('./userconfig');
 const bc = require('./bridgeclient');
 const { runFlow } = require('./flows');
@@ -101,6 +102,13 @@ async function doctor({ platform, draftUrl, live = false, promote = false, keepT
     onEvent: () => {},
   });
   if (!res || !res.ok) {
+    // 失败也要记账，否则 flow_health 永远看不到 live 验证结果。
+    try {
+      flowhealth.failure(flow.id || (platform + '.publish'), flow.version || 1, {
+        reason: (res && res.reason) || 'live_failed',
+        stoppedAt: res && res.stoppedAt,
+      });
+    } catch (_) {}
     return {
       ok: false, platform, live: true, draft_url: draftUrl,
       reason: res && res.reason, stopped_at: res && res.stoppedAt,
@@ -119,6 +127,11 @@ async function doctor({ platform, draftUrl, live = false, promote = false, keepT
     await new Promise((x) => setTimeout(x, 2000));
   }
   const ok = !!url;
+  try {
+    if (ok) flowhealth.success(flow.id || (platform + '.publish'), flow.version || 1);
+    else flowhealth.failure(flow.id || (platform + '.publish'), flow.version || 1,
+      { reason: 'no_public_url' });
+  } catch (_) {}
   let promoted = null;
   if (ok && promote) {
     fs.mkdirSync(uDir, { recursive: true });

@@ -585,7 +585,11 @@ async function processBatch(payload, opts) {
       const tm = Number((cfgs[j.platform] || {}).title_max || conf.title_max) || 100;
       const format = conf.format === 'plain' ? 'plain' : 'markdown';
       const xp = extPlatform(j, cfgs);
-      const noCover = NO_COVER_PLATFORMS.has(xp) || NO_COVER_PLATFORMS.has(j.platform);
+      // 只有「没有公网封面 URL」时才对这些平台跳过封面（data URI 会被平台拒）；
+      // 配了公开 cover_url 时照常带封面，避免「需添加文章封面」。
+      const publicCover = /^https?:\/\//i.test(String(article.cover_url || ''));
+      const noCover = !publicCover
+        && (NO_COVER_PLATFORMS.has(xp) || NO_COVER_PLATFORMS.has(j.platform));
       const key = tm + '|' + format + '|' + (noCover ? '0' : '1');
       if (!groups.has(key)) groups.set(key, { tm, format, cover: !noCover, jobs: [] });
       groups.get(key).jobs.push(j);
@@ -630,6 +634,23 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, fo
       try { task = await opts.mcp.getSyncTask(key); } catch (_) { task = null; }
     }
   }
+  // 预处理要求有可用的 http(s) 标签页：只剩 about:blank 时整批会失败。
+  // 这里自动开一个普通页面并重发一次，避免「预处理需要标签页」反复出现。
+  if (task && task.status === 'failed' &&
+      /HTTP\/HTTPS|标签页|tab/i.test(String(task.error || ''))) {
+    try {
+      await opts.bridge.exec({
+        step_id: 'ensure_http_tab',
+        do: { action: 'open', url: 'https://www.srvprice.com/', new_tab: true },
+      }, 20000);
+      opts.log('[mcp] 已补开 http 标签页，重试本组同步');
+    } catch (_) {}
+    try {
+      await opts.mcp.syncArticle({ idempotencyKey: key, platforms, retry: true, article: art });
+      task = await waitTask(opts, key, platforms);
+    } catch (_) {}
+  }
+
   if (!task) {
     for (const j of authed) {
       await report(opts, j, 'requeue', { note: 'MCP 任务状态未知，稍后重试' });
