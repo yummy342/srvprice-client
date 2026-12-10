@@ -90,7 +90,7 @@
       "status": "beta",
       "needs": ["extension", "platform_login"],
       "human_gates": ["platform_login", "captcha", "final_publish_confirm"],
-      "command": "srvprice-client publish --file <article.md> --wait --json",
+      "command": "srvprice-client marketing run --file <article.md> --platforms <a,b> --confirm",
       "demo": "srvprice-client marketing demo",
       "pipeline": "pipelines/marketing-publish.json"
     },

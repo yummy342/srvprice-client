@@ -315,6 +315,8 @@ async function main() {
       '  init [--yes]              安装 SKILL 到 agent；--yes 同时写 MCP 配置',
       '  mcp serve                 MCP stdio server（能力目录 + 固定管路入口）',
       '  marketing demo            营销试跑：不登录、不真发，先看发布计划',
+      '  marketing run [--resume id] [--confirm] [--publish]  固定管路：intake→draft→assets→preview→login→submit→verify→report',
+      '  marketing status          最近的营销管路运行记录',
       '  login                     浏览器打开 srvprice.com 点登录（扩展读 Cookie，终端不输密码）',
       '  login --srvprice          在终端输入 srvprice.com 邮箱/密码',
       '  login --local             GEO 本地账号登录（没有 srvprice 账号时）',
@@ -671,6 +673,35 @@ async function main() {
     return require('../lib/mcp_server').serve();
   }
 
+  if (cmd === 'marketing' && args[1] === 'run') {
+    const marketing = require('../lib/marketing');
+    const r = await marketing.run({
+      resume: val('--resume', ''),
+      product: val('--product', ''),
+      audience: val('--audience', ''),
+      platforms: val('--platforms', ''),
+      file: val('--file', ''),
+      body: val('--body', ''),
+      images: val('--images', ''),
+      coverUrl: val('--cover-url', ''),
+      draftCmd: val('--draft-cmd', ''),
+      draftOnly: has('--draft-only') ? true : (has('--publish') ? false : undefined),
+      confirm: has('--confirm'),
+      accountId: val('--account-id', ''),
+      waitTimeout: val('--wait-timeout', '600'),
+    });
+    out(r);
+    if (r.status === 'done') return 0;
+    if (r.status === 'needs_input') return 2;
+    if (r.status === 'needs_human') return 7;
+    return 6;
+  }
+
+  if (cmd === 'marketing' && args[1] === 'status') {
+    out(require('../lib/marketing').listRuns());
+    return 0;
+  }
+
   if (cmd === 'marketing' && args[1] === 'demo') {
     const cap = capabilities.get('marketing.publish');
     if (!cap) {
@@ -693,7 +724,7 @@ async function main() {
       note: '试跑：不登录、不真发。真实发布会弹平台登录页，最终发布前由你确认。',
       capability: cap,
       plan,
-      try: 'srvprice-client publish --file <article.md> --wait --json',
+      try: 'srvprice-client marketing run --product "产品" --audience "读者" --platforms zhihu,csdn --file <article.md> --confirm',
     });
     return 0;
   }

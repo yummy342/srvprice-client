@@ -14,6 +14,9 @@ srvprice-client capabilities --json
 它返回能力注册表（状态只可能是 available / beta / needs_login / coming_soon）。
 按 `command` 或 `demo` 执行；状态不是 available 时如实告诉用户，不要把内测/需登录说成可用。
 
+营销发布优先走固定管路 `srvprice-client marketing run …`（intake→…→verify→report，
+每步落盘、可 `--resume` 续跑）；`publish` 只是这条管路的发布腿，不要绕过管路自己拼步骤。
+
 ## 三条硬规则
 
 1. **先查注册表再行动**：不要凭记忆猜功能或命令；能力不存在或 coming_soon 就直说。

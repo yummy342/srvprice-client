@@ -28,6 +28,22 @@ srvprice-client mcp serve     # MCP 工具：srvprice_capabilities / srvprice_ma
 之后的用法就是说话：「帮我把这个产品推广一下」「选一台 2C4G 的服务器」「领一下免费额度」。
 agent 通过能力注册表路由到固定管路；登录、验证码、授权、付款、最终发布确认始终由你本人完成。
 
+### 营销发布管路（beta）
+
+```bash
+srvprice-client marketing run --product "产品" --audience "读者" \
+  --platforms zhihu,csdn --file article.md --confirm
+```
+
+固定 9 步：intake → facts → draft → assets → preview → login → submit → verify → report。
+每步落盘到 `%LOCALAPPDATA%\srvprice-client\runs\<run_id>\`，中断后用
+`srvprice-client marketing run --resume <run_id>` 从未完成的步骤续跑。
+
+- 默认只建草稿；用户明确要自动发布时加 `--publish`。
+- 没有封面/图片会显式记录“纯文本”，不会静默降级。
+- `preview` 未确认会停下并给出 resume 命令；平台没登录/扩展没连会停在 login 人工门。
+- 想接自己的出稿器：设 `SRVPRICE_DRAFT_CMD`（在 run 目录执行，读 `MARKETING_PRODUCT/AUDIENCE/PLATFORMS`，把 Markdown 写到 `MARKETING_OUT`）。
+
 ## 发布快速开始（0.2.5）
 
 ```bash

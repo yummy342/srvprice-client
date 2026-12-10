@@ -1,0 +1,499 @@
+'use strict';
+
+// 营销发布固定管路运行器。
+// agent 只负责：选管路、填槽、转述人工门、把结果讲给用户。
+// 执行顺序、门禁、验证、落盘、续跑全部在这里，不允许 agent 跳步或改顺序。
+//
+// 步骤来自 pipelines/marketing-publish.json；发布腿复用 `srvprice-client publish`
+// （MCP worker / publisher），本模块不重写发布实现。
+
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const https = require('https');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const cfg = require('./config');
+const formats = require('./formats');
+const pipeline = require('./pipeline');
+
+const BIN = path.join(__dirname, '..', 'bin', 'srvprice-client.js');
+const RUNS_DIR = path.join(cfg.appDir(), 'runs');
+
+function now() {
+  return new Date().toISOString();
+}
+
+function newRunId() {
+  const t = new Date();
+  const stamp = t.toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  return `mk-${stamp}-${crypto.randomBytes(3).toString('hex')}`;
+}
+
+function runDir(runId) {
+  return path.join(RUNS_DIR, runId);
+}
+
+function stateFile(runId) {
+  return path.join(runDir(runId), 'state.json');
+}
+
+function loadState(runId) {
+  return JSON.parse(fs.readFileSync(stateFile(runId), 'utf8'));
+}
+
+function saveState(state) {
+  cfg.ensureDir(runDir(state.run_id));
+  state.updated_at = now();
+  fs.writeFileSync(stateFile(state.run_id), JSON.stringify(state, null, 2) + '\n');
+  return state;
+}
+
+function listRuns() {
+  try {
+    const ids = fs.readdirSync(RUNS_DIR).filter((d) => d.startsWith('mk-'));
+    return ids.map((id) => {
+      try { return loadState(id); } catch (_) { return { run_id: id, status: 'unknown' }; }
+    }).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  } catch (_) {
+    return [];
+  }
+}
+
+function splitList(v) {
+  if (!v) return [];
+  if (Array.isArray(v)) return v.map(String).map((s) => s.trim()).filter(Boolean);
+  return String(v).split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+function normalizeInputs(opts) {
+  return {
+    product: String(opts.product || '').trim(),
+    audience: String(opts.audience || '').trim(),
+    platforms: splitList(opts.platforms),
+    file: opts.file ? path.resolve(String(opts.file)) : '',
+    body: String(opts.body || ''),
+    images: splitList(opts.images),
+    cover_url: String(opts.coverUrl || '').trim(),
+    draft_only: opts.draftOnly !== false,
+    confirm: !!opts.confirm,
+    account_id: String(opts.accountId || 'default'),
+    wait_timeout: Number(opts.waitTimeout || 600),
+    draft_cmd: String(opts.draftCmd || process.env.SRVPRICE_DRAFT_CMD || '').trim(),
+  };
+}
+
+function resumeInputs(base, opts) {
+  // resume 只覆盖“本次显式给了”的槽位；否则会把 --publish 等状态冲回默认值。
+  const has = (k) => Object.prototype.hasOwnProperty.call(opts, k);
+  const raw = normalizeInputs(opts);
+  const patch = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === 'draft_only') {
+      if (has('draftOnly') || has('publish')) patch[k] = v;
+      continue;
+    }
+    if (k === 'confirm') {
+      if (has('confirm')) patch[k] = !!opts.confirm;
+      continue;
+    }
+    if (k === 'wait_timeout') {
+      if (has('waitTimeout')) patch[k] = v;
+      continue;
+    }
+    if (k === 'account_id') {
+      if (has('accountId')) patch[k] = v;
+      continue;
+    }
+    if (Array.isArray(v) ? v.length : v) patch[k] = v;
+  }
+  return Object.assign({}, base, patch);
+}
+
+function isUrl(u) {
+  return /^https?:\/\//i.test(String(u || ''));
+}
+
+function readTitle(md, fallback) {
+  const m = /^\s*#\s+(.+)$/m.exec(String(md || ''));
+  return (m && m[1].trim()) || fallback || '未命名推广稿';
+}
+
+function extractJson(text) {
+  const s = String(text || '');
+  let i = s.lastIndexOf('{');
+  while (i >= 0) {
+    try {
+      const obj = JSON.parse(s.slice(i));
+      if (obj && typeof obj === 'object') return obj;
+    } catch (_) { /* keep searching */ }
+    i = s.lastIndexOf('{', i - 1);
+  }
+  return null;
+}
+
+function runNode(argv, timeoutMs) {
+  return new Promise((resolve) => {
+    const cp = spawn(process.execPath, [BIN, ...argv], {
+      cwd: path.join(__dirname, '..'),
+      env: process.env,
+      windowsHide: true,
+    });
+    let out = '';
+    let err = '';
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      try { cp.kill(); } catch (_) { /* ignore */ }
+      resolve({ code: 124, stdout: out, stderr: err + '\n(timeout)' });
+    }, timeoutMs);
+    cp.stdout.on('data', (d) => { out += d; });
+    cp.stderr.on('data', (d) => { err += d; });
+    cp.on('close', (code) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code, stdout: out, stderr: err });
+    });
+    cp.on('error', (e) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code: 1, stdout: out, stderr: String(e && e.message || e) });
+    });
+  });
+}
+
+function httpOk(url, timeoutMs = 10000) {
+  return new Promise((resolve) => {
+    let lib;
+    try { lib = new URL(url).protocol === 'https:' ? https : http; } catch (_) { return resolve(false); }
+    const req = lib.get(url, { timeout: timeoutMs, headers: { 'user-agent': 'srvprice-marketing/0.2' } }, (res) => {
+      res.resume();
+      resolve(res.statusCode >= 200 && res.statusCode < 400);
+    });
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(false));
+  });
+}
+
+// ------------------------------------------------------------------ steps
+
+async function stepIntake(state) {
+  const inp = state.inputs;
+  const questions = [];
+  if (!inp.file && !inp.body && !inp.draft_cmd) {
+    questions.push('推广稿从哪来：给一个 Markdown 文件（--file），或直接给正文（--body）');
+  }
+  if (!inp.platforms.length) questions.push('想发到哪些平台（--platforms 知乎,CSDN…）');
+  if (!inp.product) questions.push('推广的产品/服务是什么（--product）');
+  if (questions.length) {
+    return { status: 'needs_input', message: '开始前还缺几项信息', questions };
+  }
+  return { status: 'done', message: '输入已齐' };
+}
+
+async function stepFacts(state) {
+  const inp = state.inputs;
+  if (!inp.file && !inp.body && !inp.draft_cmd) {
+    return { status: 'needs_input', message: '没有可用的推广稿来源', questions: ['提供 --file 或 --body'] };
+  }
+  state.artifacts.facts = { source: inp.file ? inp.file : (inp.body ? 'inline-body' : 'draft-cmd') };
+  return { status: 'done', message: '事实来源已记录（客户端不做事实库校验，发布端仍会走合规门禁）' };
+}
+
+async function stepDraft(state) {
+  const inp = state.inputs;
+  const dir = runDir(state.run_id);
+  cfg.ensureDir(dir);
+  const draftPath = path.join(dir, 'draft.md');
+  if (fs.existsSync(draftPath) && state.steps.draft && state.steps.draft.status === 'done') {
+    return { status: 'done', message: '沿用已生成的草稿' };
+  }
+  if (inp.file) {
+    const md = fs.readFileSync(inp.file, 'utf8');
+    fs.writeFileSync(draftPath, md);
+  } else if (inp.body) {
+    fs.writeFileSync(draftPath, inp.body);
+  } else if (inp.draft_cmd) {
+    const env = Object.assign({}, process.env, {
+      MARKETING_PRODUCT: inp.product,
+      MARKETING_AUDIENCE: inp.audience,
+      MARKETING_PLATFORMS: inp.platforms.join(','),
+      MARKETING_OUT: draftPath,
+    });
+    const r = await new Promise((resolve) => {
+      const cp = spawn(inp.draft_cmd, { shell: true, cwd: dir, env, windowsHide: true });
+      let err = '';
+      cp.stderr.on('data', (d) => { err += d; });
+      cp.on('close', (code) => resolve({ code, err }));
+      cp.on('error', (e) => resolve({ code: 1, err: String(e.message || e) }));
+    });
+    if (r.code !== 0 || !fs.existsSync(draftPath)) {
+      return { status: 'failed', message: `草稿命令失败（exit ${r.code}）`, error: r.err.slice(0, 500) };
+    }
+  } else {
+    return { status: 'needs_input', message: '没有草稿', questions: ['提供 --file / --body，或配置 SRVPRICE_DRAFT_CMD'] };
+  }
+  const md = fs.readFileSync(draftPath, 'utf8');
+  state.artifacts.draft = draftPath;
+  state.artifacts.title = readTitle(md, inp.product);
+  return { status: 'done', message: `草稿就绪：${state.artifacts.title}` };
+}
+
+async function stepAssets(state) {
+  const inp = state.inputs;
+  const missing = inp.images.concat(inp.cover_url ? [inp.cover_url] : [])
+    .filter((x) => !isUrl(x) && !fs.existsSync(x));
+  if (missing.length) {
+    return { status: 'needs_input', message: '以下图片路径不存在', questions: [`确认图片：${missing.join(', ')}`] };
+  }
+  const localOnly = inp.images.filter((x) => !isUrl(x));
+  if (localOnly.length) {
+    return {
+      status: 'needs_input',
+      message: '客户端的发布腿只接受公网图片 URL；本地图片请先上传拿到 URL，或改用 article 管路',
+      questions: [`把本地图片换成公网 URL：${localOnly.join(', ')}`],
+    };
+  }
+  state.artifacts.assets = { images: inp.images, cover_url: inp.cover_url || null };
+  if (!inp.images.length) {
+    state.warnings = (state.warnings || []).concat('无正文图：本次按纯文本提交（显式记录，不静默）');
+  }
+  return { status: 'done', message: inp.images.length ? `图片 ${inp.images.length} 张` : '纯文本稿' };
+}
+
+async function stepPreview(state) {
+  const dir = runDir(state.run_id);
+  const draft = state.artifacts.draft;
+  const preview = path.join(dir, 'preview.md');
+  fs.writeFileSync(preview, fs.readFileSync(draft, 'utf8'));
+  state.artifacts.preview = preview;
+  if (!state.inputs.confirm) {
+    return {
+      status: 'needs_human',
+      message: `预览已生成：${preview}。确认稿子后再继续。`,
+      actions: [{ kind: 'confirm', message: '确认稿子和平台后继续发布', preview }],
+      resume_hint: '--confirm',
+    };
+  }
+  return { status: 'done', message: '预览已确认' };
+}
+
+function platformLoginUrl(id) {
+  const conf = formats.platformConf(id) || {};
+  return conf.login_url || '';
+}
+
+async function stepLogin(state, deps) {
+  let status;
+  try { status = await deps.getStatus(); } catch (e) {
+    return { status: 'failed', message: `读取本地客户端状态失败：${e.message}` };
+  }
+  const svc = (status && status.services) || {};
+  const logged = (status && status.platforms) || {};
+  const platforms = state.inputs.platforms;
+  const actions = [];
+  if (!((svc.chrome || {}).extension_loaded)) {
+    actions.push({
+      kind: 'authorization', platform: 'chrome',
+      message: '专用 Chrome 的扩展未连接：先运行 srvprice-client up / chrome',
+      url: '',
+    });
+  }
+  for (const p of platforms) {
+    const entry = logged[p];
+    if (entry && entry.authenticated === false) {
+      actions.push({
+        kind: 'login', platform: p,
+        message: `请在专用 Chrome 里登录 ${p}`,
+        url: platformLoginUrl(p),
+      });
+    }
+  }
+  if (actions.length) {
+    return { status: 'needs_human', message: '还有平台没登录/扩展没连上', actions };
+  }
+  return { status: 'done', message: '平台登录态已就绪' };
+}
+
+async function stepSubmit(state, deps) {
+  const inp = state.inputs;
+  const args = ['publish', '--file', state.artifacts.draft, '--wait', '--json',
+    '--account-id', inp.account_id, '--wait-timeout', String(inp.wait_timeout)];
+  if (inp.platforms.length) args.push('--platforms', inp.platforms.join(','));
+  if (inp.draft_only) args.push('--draft-only');
+  const r = await deps.publish(args);
+  if (!r || typeof r !== 'object') {
+    return { status: 'failed', message: '发布命令没有返回可解析的 JSON', error: String(r).slice(0, 300) };
+  }
+  state.submit = r;
+  const human = r.human_actions || [];
+  if (human.length) {
+    return { status: 'needs_human', message: '发布过程中需要人工处理', actions: human };
+  }
+  if (!r.ok) {
+    const failed = (r.jobs || []).filter((j) => j.status === 'failed');
+    return {
+      status: 'failed',
+      message: failed.length ? `有 ${failed.length} 个平台失败` : '发布未成功',
+      error: failed.map((j) => `${j.platform}: ${j.note || ''}`).join('；').slice(0, 500),
+      jobs: r.jobs || [],
+    };
+  }
+  return { status: 'done', message: `已提交 ${(r.jobs || []).length} 个平台` };
+}
+
+async function stepVerify(state, deps) {
+  const jobs = (state.submit && state.submit.jobs) || [];
+  const items = [];
+  for (const j of jobs) {
+    const item = { platform: j.platform, status: j.status, url: j.url || null };
+    if (j.status === 'published' && j.url) {
+      item.url_ok = await deps.verifyUrl(j.url);
+      item.verify = item.url_ok ? 'ok' : 'url_failed';
+    } else if (j.status === 'drafted') {
+      item.verify = 'draft_not_public';
+    } else {
+      item.verify = 'skipped';
+    }
+    items.push(item);
+  }
+  state.verify = { items, checked: items.filter((i) => i.verify !== 'skipped' && i.verify !== 'draft_not_public').length };
+  return { status: 'done', message: `验证完成：${state.verify.checked} 个公开页` };
+}
+
+async function stepReport(state) {
+  const dir = runDir(state.run_id);
+  const mdPath = path.join(dir, 'report.md');
+  const jobs = (state.submit && state.submit.jobs) || [];
+  const lines = [
+    `# 营销发布报告 ${state.inputs.product || ''}`.trim(),
+    '', `- 标题：${state.artifacts.title || ''}`,
+    `- 平台：${state.inputs.platforms.join(', ') || '(默认)'}`,
+    `- 图片：${(state.inputs.images || []).length}；封面：${state.inputs.cover_url || '无'}`,
+    `- 提交：${jobs.length} 个任务`,
+  ];
+  for (const j of jobs) {
+    lines.push(`  - ${j.platform}: ${j.status}${j.url ? ' ' + j.url : ''}${j.note ? ' — ' + j.note : ''}`);
+  }
+  if ((state.warnings || []).length) lines.push(`- 警告：${state.warnings.join('；')}`);
+  fs.writeFileSync(mdPath, lines.join('\n') + '\n');
+  state.artifacts.report = mdPath;
+  return { status: 'done', message: `报告：${mdPath}` };
+}
+
+const STEP_FNS = {
+  intake: stepIntake,
+  facts: stepFacts,
+  draft: stepDraft,
+  assets: stepAssets,
+  preview: stepPreview,
+  login: stepLogin,
+  submit: stepSubmit,
+  verify: stepVerify,
+  report: stepReport,
+};
+
+function defaultDeps() {
+  return {
+    getStatus: async () => {
+      const r = await runNode(['status', '--json'], 60000);
+      return extractJson(r.stdout) || {};
+    },
+    publish: async (args) => {
+      const r = await runNode(args, 900000);
+      const obj = extractJson(r.stdout);
+      if (!obj) return { ok: false, error: (r.stderr || r.stdout || '').slice(0, 500) };
+      return obj;
+    },
+    verifyUrl: httpOk,
+  };
+}
+
+function envelope(state, status, step, message, extra = {}) {
+  const out = {
+    ok: status === 'done',
+    status,
+    step,
+    run_id: state.run_id,
+    plain_message: message,
+    artifacts: state.artifacts || {},
+    state_file: stateFile(state.run_id),
+    warnings: state.warnings || [],
+  };
+  if (status === 'needs_input') {
+    out.questions = extra.questions || [];
+    out.next_action = {
+      type: 'needs_input',
+      questions: out.questions,
+      resume: `srvprice-client marketing run --resume ${state.run_id} <answers>`,
+    };
+  } else if (status === 'needs_human') {
+    out.human_actions = extra.actions || [];
+    out.next_action = {
+      type: 'human_gates',
+      actions: out.human_actions,
+      resume: `srvprice-client marketing run --resume ${state.run_id}${extra.resume_hint ? ' ' + extra.resume_hint : ''}`,
+    };
+  } else if (status === 'failed') {
+    out.error = extra.error || message;
+    out.next_action = { type: 'failed', error: out.error };
+  } else {
+    out.next_action = { type: 'report', report: state.artifacts.report || null };
+  }
+  if (extra.jobs) out.jobs = extra.jobs;
+  return out;
+}
+
+async function run(opts = {}, deps = {}) {
+  const d = Object.assign(defaultDeps(), deps);
+  let state;
+  if (opts.resume) {
+    state = loadState(String(opts.resume));
+    state.inputs = resumeInputs(state.inputs, opts);
+  } else {
+    state = {
+      run_id: newRunId(),
+      pipeline: 'marketing.publish',
+      registry_version: require('./capabilities').version(),
+      created_at: now(),
+      updated_at: now(),
+      status: 'running',
+      step: 'intake',
+      inputs: normalizeInputs(opts),
+      steps: {},
+      artifacts: {},
+      warnings: [],
+    };
+  }
+  saveState(state);
+  const order = pipeline.stepIds();
+  for (const step of order) {
+    if (state.steps[step] && state.steps[step].status === 'done') continue;
+    state.step = step;
+    state.status = 'running';
+    saveState(state);
+    let res;
+    try {
+      res = await STEP_FNS[step](state, d);
+    } catch (e) {
+      res = { status: 'failed', message: `${step} 异常：${e.message}`, error: String(e.stack || e).slice(0, 800) };
+    }
+    state.steps[step] = { status: res.status, at: now(), message: res.message };
+    if (res.status !== 'done') {
+      state.status = res.status;
+      saveState(state);
+      return envelope(state, res.status, step, res.message, res);
+    }
+    saveState(state);
+  }
+  state.status = 'done';
+  saveState(state);
+  return envelope(state, 'done', 'report', '营销发布管路完成');
+}
+
+module.exports = { run, loadState, listRuns, stateFile, runDir, normalizeInputs };

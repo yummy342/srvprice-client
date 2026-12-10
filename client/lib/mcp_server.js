@@ -52,6 +52,9 @@ function planFor(cap, args) {
       pipeline: cap.pipeline || 'pipelines/marketing-publish.json',
       steps: pipeline.stepIds(),
       intake: intake.needs || [],
+      command: 'srvprice-client marketing run --product "<product>" --audience "<audience>" --platforms <platforms> --file <article.md> --confirm',
+      resume: 'srvprice-client marketing run --resume <run_id>',
+      publish_note: '默认只建草稿；用户明确要自动发布时加 --publish',
     };
   } else {
     nextAction = { type: 'run_command', command: cap.demo || cap.command };
