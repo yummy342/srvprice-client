@@ -81,7 +81,10 @@ function normalizeInputs(opts) {
     confirm: !!opts.confirm,
     account_id: String(opts.accountId || 'default'),
     wait_timeout: Number(opts.waitTimeout || 600),
-    draft_cmd: String(opts.draftCmd || process.env.SRVPRICE_DRAFT_CMD || '').trim(),
+    mode: opts.new ? 'new' : (opts.file || opts.body ? 'existing' : ''),
+    draft_cmd: opts.new
+      ? String(opts.draftCmd || process.env.SRVPRICE_GENERATE_CMD || '').trim()
+      : '',
   };
 }
 
@@ -202,8 +205,13 @@ function httpOk(url, timeoutMs = 10000) {
 async function stepIntake(state) {
   const inp = state.inputs;
   const questions = [];
-  if (!inp.file && !inp.body && !inp.draft_cmd) {
-    questions.push('推广稿从哪来：给一个 Markdown 文件（--file），或直接给正文（--body）');
+  if (inp.mode === 'new') {
+    // 新建文稿是固定管路：草稿只能由生成步骤产出，不接受手写正文。
+    if (inp.file || inp.body) {
+      questions.push('--new 模式不接受 --file/--body；发布已有内容请改用 --file/--body（existing 模式）');
+    }
+  } else if (!inp.file && !inp.body) {
+    questions.push('选择模式：--new 走生成管路，或 --file/--body 发布已有内容');
   }
   if (!inp.platforms.length) questions.push('想发到哪些平台（--platforms 知乎,CSDN…）');
   if (!inp.product) questions.push('推广的产品/服务是什么（--product）');
@@ -215,14 +223,17 @@ async function stepIntake(state) {
 
 async function stepFacts(state) {
   const inp = state.inputs;
-  if (!inp.file && !inp.body && !inp.draft_cmd) {
+  if (!inp.file && !inp.body && !inp.draft_cmd && inp.mode !== 'new') {
     return { status: 'needs_input', message: '没有可用的推广稿来源', questions: ['提供 --file 或 --body'] };
   }
-  state.artifacts.facts = { source: inp.file ? inp.file : (inp.body ? 'inline-body' : 'draft-cmd') };
+  state.artifacts.facts = {
+    source: inp.file ? inp.file
+      : (inp.body ? 'inline-body' : (inp.mode === 'new' ? 'generated' : 'draft-cmd')),
+  };
   return { status: 'done', message: '事实来源已记录（客户端不做事实库校验，发布端仍会走合规门禁）' };
 }
 
-async function stepDraft(state) {
+async function stepDraft(state, deps) {
   const inp = state.inputs;
   const dir = runDir(state.run_id);
   cfg.ensureDir(dir);
@@ -230,30 +241,61 @@ async function stepDraft(state) {
   if (fs.existsSync(draftPath) && state.steps.draft && state.steps.draft.status === 'done') {
     return { status: 'done', message: '沿用已生成的草稿' };
   }
-  if (inp.file) {
+  if (inp.mode === 'new') {
+    // 固定管路：draft 只能由生成步骤产出并带管路清单；不接受 agent 手写内容。
+    const manPath = path.join(dir, 'draft.manifest.json');
+    if (inp.draft_cmd) {
+      const env = Object.assign({}, process.env, {
+        MARKETING_PRODUCT: inp.product,
+        MARKETING_AUDIENCE: inp.audience,
+        MARKETING_PLATFORMS: inp.platforms.join(','),
+        MARKETING_OUT: draftPath,
+        MARKETING_MANIFEST: manPath,
+      });
+      const r = await new Promise((resolve) => {
+        const cp = spawn(inp.draft_cmd, { shell: true, cwd: dir, env, windowsHide: true });
+        let err = '';
+        cp.stderr.on('data', (d) => { err += d; });
+        cp.on('close', (code) => resolve({ code, err }));
+        cp.on('error', (e) => resolve({ code: 1, err: String(e.message || e) }));
+      });
+      if (r.code !== 0 || !fs.existsSync(draftPath)) {
+        return { status: 'failed', message: `生成器失败（exit ${r.code}）`, error: r.err.slice(0, 800) };
+      }
+    } else {
+      // 客户端内置写作器：不让 agent 自己写，也不要求新用户配环境变量。
+      const gen = await deps.generate({
+        product: inp.product, audience: inp.audience, platforms: inp.platforms,
+      });
+      if (!gen || !gen.ok) {
+        if (gen && gen.human) {
+          return { status: 'needs_human', message: '写作模型 key 未就绪', actions: [gen.human] };
+        }
+        return { status: 'failed', message: '内置写作失败',
+                 error: String((gen && gen.error) || '').slice(0, 500) };
+      }
+      fs.writeFileSync(draftPath, gen.markdown);
+      fs.writeFileSync(manPath, JSON.stringify(gen.manifest, null, 2));
+    }
+    if (!fs.existsSync(manPath)) {
+      return { status: 'failed', message: '生成步骤没有产出管路清单（draft.manifest.json）',
+               error: 'new 模式只接受生成管线的产物，拒绝手写稿' };
+    }
+    let man;
+    try { man = JSON.parse(fs.readFileSync(manPath, 'utf8')); }
+    catch (e) { return { status: 'failed', message: '管路清单不是合法 JSON', error: e.message }; }
+    if (!man || !man.qid) {
+      return { status: 'failed', message: '管路清单缺 qid', error: JSON.stringify(man).slice(0, 300) };
+    }
+    state.artifacts.generation = man;
+  } else if (inp.file) {
     const md = absolutizeImages(fs.readFileSync(inp.file, 'utf8'), path.dirname(inp.file));
     fs.writeFileSync(draftPath, md);
   } else if (inp.body) {
     fs.writeFileSync(draftPath, absolutizeImages(inp.body, process.cwd()));
-  } else if (inp.draft_cmd) {
-    const env = Object.assign({}, process.env, {
-      MARKETING_PRODUCT: inp.product,
-      MARKETING_AUDIENCE: inp.audience,
-      MARKETING_PLATFORMS: inp.platforms.join(','),
-      MARKETING_OUT: draftPath,
-    });
-    const r = await new Promise((resolve) => {
-      const cp = spawn(inp.draft_cmd, { shell: true, cwd: dir, env, windowsHide: true });
-      let err = '';
-      cp.stderr.on('data', (d) => { err += d; });
-      cp.on('close', (code) => resolve({ code, err }));
-      cp.on('error', (e) => resolve({ code: 1, err: String(e.message || e) }));
-    });
-    if (r.code !== 0 || !fs.existsSync(draftPath)) {
-      return { status: 'failed', message: `草稿命令失败（exit ${r.code}）`, error: r.err.slice(0, 500) };
-    }
   } else {
-    return { status: 'needs_input', message: '没有草稿', questions: ['提供 --file / --body，或配置 SRVPRICE_DRAFT_CMD'] };
+    return { status: 'needs_input', message: '没有草稿',
+             questions: ['--new 走生成管路，或 --file/--body 发布已有内容'] };
   }
   const md = fs.readFileSync(draftPath, 'utf8');
   state.artifacts.draft = draftPath;
@@ -261,12 +303,12 @@ async function stepDraft(state) {
   return { status: 'done', message: `草稿就绪：${state.artifacts.title}` };
 }
 
-async function stepAssets(state) {
+async function stepAssets(state, deps) {
   const inp = state.inputs;
   const draft = state.artifacts.draft;
-  const md = draft && fs.existsSync(draft) ? fs.readFileSync(draft, 'utf8') : '';
+  let md = draft && fs.existsSync(draft) ? fs.readFileSync(draft, 'utf8') : '';
   // 正文里的 Markdown 图片：发布腿会把相对路径内联成 data URI（articlefile 已实现）。
-  const bodyImgs = [...md.matchAll(/!\[[^\]]*\]\(([^)\s]+)/g)].map((m) => m[1]);
+  let bodyImgs = [...md.matchAll(/!\[[^\]]*\]\(([^)\s]+)/g)].map((m) => m[1]);
   const baseDir = draft ? path.dirname(draft) : process.cwd();
   const missing = bodyImgs.filter((src) => {
     if (/^(https?:|data:)/i.test(src)) return false;
@@ -287,6 +329,24 @@ async function stepAssets(state) {
       message: '--images 只接受公网 URL；正文里的本地图片可直接写相对路径，由发布腿内联',
       questions: [`把 --images 换成公网 URL：${urlImgs.join(', ')}`],
     };
+  }
+  // 新建文稿且正文没图：用设置里的生图 key 自动配一张（失败/无 key 都显式记录）。
+  if (inp.mode === 'new' && !bodyImgs.length && deps && deps.generateImage) {
+    const outPath = path.join(baseDir, 'assets', 'gen1.jpg');
+    const prompt = `为文章《${state.artifacts.title || inp.product}》生成一张简洁专业的场景示意图，`
+      + `主题：${inp.product}；画面中不要出现任何文字、字母或数字。`;
+    const g = await deps.generateImage({ prompt, outPath, size: '1K', aspect: '16:9' });
+    if (g && g.ok) {
+      const rel = path.relative(baseDir, outPath).split(path.sep).join('/');
+      md = md.replace(/\s*$/, '') + `\n\n![配图](${rel})\n`;
+      fs.writeFileSync(draft, md);
+      bodyImgs = bodyImgs.concat(rel);
+    } else if (g && g.no_key) {
+      state.warnings = (state.warnings || []).concat('未配置生图 key，本次按纯文本提交');
+    } else if (g) {
+      state.warnings = (state.warnings || []).concat(
+        `配图生成失败：${String(g.error || '').slice(0, 120)}`);
+    }
   }
   state.artifacts.assets = {
     body_images: bodyImgs.length,
@@ -454,6 +514,9 @@ function defaultDeps() {
       return obj;
     },
     verifyUrl: httpOk,
+    generate: (opts) => require('./marketing_llm').generate(opts),
+    generateImage: (opts) => require('./marketing_image').generate(opts),
+    entitlementApi: require('./marketing_api'),
   };
 }
 
@@ -511,12 +574,42 @@ async function run(opts = {}, deps = {}) {
       steps: {},
       artifacts: {},
       warnings: [],
+      entitlement: null,
+      entitlement_reserved: false,
     };
   }
   saveState(state);
   const order = pipeline.stepIds();
   for (const step of order) {
     if (state.steps[step] && state.steps[step].status === 'done') continue;
+    // 新建文稿在 draft 前必须从服务端预扣额度；本地不记额度。
+    if (step === 'draft' && state.inputs.mode === 'new' && !state.entitlement_reserved) {
+      const ent = await d.entitlementApi.reserve(state.run_id);
+      if (!ent || !ent.ok) {
+        const loginIssue = ent && ['no_session', 'session_expired'].includes(ent.error);
+        const url = loginIssue
+          ? 'https://www.srvprice.com/login'
+          : ((ent && ent.entitlement && ent.entitlement.upgrade && ent.entitlement.upgrade.url)
+            || 'https://www.srvprice.com/account#plan');
+        const status = loginIssue || (ent && ent.error === 'quota_exhausted')
+          ? 'needs_human' : 'failed';
+        state.status = status;
+        saveState(state);
+        return envelope(state, status, 'draft',
+          loginIssue ? '需要登录 srvprice 账号才能使用生成额度'
+            : (ent && ent.error === 'quota_exhausted' ? '免费 10 篇已用完' : '额度预扣失败'),
+          { actions: status === 'needs_human' ? [{
+            kind: loginIssue ? 'login' : 'upgrade',
+            platform: 'srvprice',
+            message: loginIssue ? '请先运行 srvprice-client login 登录 srvprice 账号'
+              : '免费额度已用完：¥29/月解锁不限量生成 + 邮件/用量提醒',
+            url,
+          }] : [], error: ent && ent.error });
+      }
+      state.entitlement_reserved = true;
+      state.entitlement = ent.entitlement || state.entitlement;
+      saveState(state);
+    }
     state.step = step;
     state.status = 'running';
     saveState(state);
@@ -525,6 +618,18 @@ async function run(opts = {}, deps = {}) {
       res = await STEP_FNS[step](state, d);
     } catch (e) {
       res = { status: 'failed', message: `${step} 异常：${e.message}`, error: String(e.stack || e).slice(0, 800) };
+    }
+    if (step === 'draft' && state.inputs.mode === 'new' && state.entitlement_reserved) {
+      const fin = res.status === 'done'
+        ? await d.entitlementApi.commit(state.run_id)
+        : await d.entitlementApi.refund(state.run_id);
+      state.entitlement_reserved = false;
+      if (fin && fin.entitlement) state.entitlement = fin.entitlement;
+      if (!fin || !fin.ok) {
+        state.warnings = (state.warnings || []).concat(
+          `额度${res.status === 'done' ? ' commit' : ' refund'} 失败：${(fin && fin.error) || 'unknown'}`);
+      }
+      saveState(state);
     }
     state.steps[step] = { status: res.status, at: now(), message: res.message };
     if (res.status !== 'done') {

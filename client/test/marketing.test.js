@@ -32,6 +32,19 @@ function fakeDeps(over = {}) {
       return { ok: true, jobs: [{ platform: 'zhihu', status: 'drafted', url: 'https://example.com/a' }] };
     },
     verifyUrl: async () => true,
+    generate: async () => ({
+      ok: true,
+      markdown: '---\ntitle: 生成稿\nslug: srvprice\nqid: qgen-builtin\n---\n\n正文内容。\n',
+      manifest: { generator: 'client-llm', qid: 'qgen-builtin' },
+    }),
+    entitlementApi: {
+      reserve: async () => ({ ok: true, status: 'reserved', consumed: true,
+                              entitlement: { free_remaining: 9 } }),
+      commit: async () => ({ ok: true, status: 'committed',
+                             entitlement: { articles_used: 1, free_remaining: 9 } }),
+      refund: async () => ({ ok: true, status: 'refunded',
+                             entitlement: { articles_used: 0, free_remaining: 10 } }),
+    },
   };
   Object.assign(d, over);
   d.calls = calls;
@@ -103,6 +116,133 @@ test('published 页回抓失败会记 url_failed，不冒充成功', async () =>
   assert.strictEqual(r.status, 'done');
   const state = marketing.loadState(r.run_id);
   assert.strictEqual(state.verify.items[0].verify, 'url_failed');
+});
+
+test('--new 不接受手写正文（--file/--body）', async () => {
+  const d = fakeDeps();
+  const r = await marketing.run({ new: true, file: mdFile(), platforms: 'zhihu', product: '产品' }, d);
+  assert.strictEqual(r.status, 'needs_input');
+  assert.ok(r.questions.some((q) => q.includes('不接受')));
+});
+
+test('--new 默认走客户端内置写作器（无需外部生成器）', async () => {
+  const d = fakeDeps();
+  const r = await marketing.run({ new: true, platforms: 'zhihu', product: '产品', confirm: true }, d);
+  assert.strictEqual(r.status, 'done', JSON.stringify(r));
+  const state = marketing.loadState(r.run_id);
+  assert.strictEqual(state.artifacts.generation.generator, 'client-llm');
+});
+
+test('免费额度用完：needs_human + 付费链接，不生成', async () => {
+  const d = fakeDeps({
+    entitlementApi: {
+      reserve: async () => ({ ok: false, error: 'quota_exhausted',
+        entitlement: { upgrade: { url: 'https://www.srvprice.com/account#plan' } } }),
+      commit: async () => ({ ok: true }), refund: async () => ({ ok: true }),
+    },
+  });
+  const r = await marketing.run({ new: true, platforms: 'zhihu', product: '产品', confirm: true }, d);
+  assert.strictEqual(r.status, 'needs_human');
+  assert.strictEqual(r.human_actions[0].kind, 'upgrade');
+  assert.ok(r.human_actions[0].url.includes('account#plan'));
+  assert.strictEqual(d.calls.publish, 0);
+});
+
+test('没有 srvprice 会话：needs_human 登录，不生成', async () => {
+  const d = fakeDeps({
+    entitlementApi: {
+      reserve: async () => ({ ok: false, error: 'no_session' }),
+      commit: async () => ({ ok: true }), refund: async () => ({ ok: true }),
+    },
+  });
+  const r = await marketing.run({ new: true, platforms: 'zhihu', product: '产品', confirm: true }, d);
+  assert.strictEqual(r.status, 'needs_human');
+  assert.strictEqual(r.human_actions[0].kind, 'login');
+  assert.strictEqual(d.calls.publish, 0);
+});
+
+test('生成失败会 refund，不消耗免费额度', async () => {
+  let refunded = 0;
+  const d = fakeDeps({
+    generate: async () => ({ ok: false, error: 'writer failed' }),
+    entitlementApi: {
+      reserve: async () => ({ ok: true, entitlement: { free_remaining: 9 } }),
+      commit: async () => ({ ok: true }),
+      refund: async () => { refunded += 1; return { ok: true, entitlement: { free_remaining: 10 } }; },
+    },
+  });
+  const r = await marketing.run({ new: true, platforms: 'zhihu', product: '产品', confirm: true }, d);
+  assert.strictEqual(r.status, 'failed');
+  assert.strictEqual(refunded, 1);
+  const state = marketing.loadState(r.run_id);
+  assert.strictEqual(state.entitlement_reserved, false);
+});
+
+test('--new 写作 key 未就绪时停在人工门', async () => {
+  const d = fakeDeps({
+    generate: async () => ({ ok: false, error: 'no_llm_key',
+                             human: { kind: 'login', platform: 'freemodel', message: '先登录 alli', url: 'https://alli.website' } }),
+  });
+  const r = await marketing.run({ new: true, platforms: 'zhihu', product: '产品', confirm: true }, d);
+  assert.strictEqual(r.status, 'needs_human');
+  assert.ok(r.human_actions.some((a) => a.platform === 'freemodel'));
+});
+
+test('--new 走生成器并要求 draft.manifest.json', async () => {
+  const helper = path.join(HOME, 'gen-ok.js');
+  fs.writeFileSync(helper, [
+    "const fs=require('fs');",
+    "fs.writeFileSync(process.env.MARKETING_OUT, '# 生成稿\\n\\n正文内容。');",
+    "fs.writeFileSync(process.env.MARKETING_MANIFEST, JSON.stringify({generator:'easel',qid:'qgen-ok'}));",
+  ].join('\n'));
+  const d = fakeDeps();
+  const r = await marketing.run({
+    new: true, draftCmd: `"${process.execPath}" "${helper}"`,
+    platforms: 'zhihu', product: '产品', confirm: true,
+  }, d);
+  assert.strictEqual(r.status, 'done', JSON.stringify(r));
+  const state = marketing.loadState(r.run_id);
+  assert.strictEqual(state.artifacts.generation.qid, 'qgen-ok');
+});
+
+test('--new 生成器没有清单时失败，不接收手写稿', async () => {
+  const helper = path.join(HOME, 'gen-noman.js');
+  fs.writeFileSync(helper, "require('fs').writeFileSync(process.env.MARKETING_OUT, '# 无清单稿\\n\\n正文。');");
+  const d = fakeDeps();
+  const r = await marketing.run({
+    new: true, draftCmd: `"${process.execPath}" "${helper}"`,
+    platforms: 'zhihu', product: '产品', confirm: true,
+  }, d);
+  assert.strictEqual(r.status, 'failed');
+  assert.ok(String(r.plain_message).includes('管路清单'));
+});
+
+test('营销设置：两个 key 存本地 secrets 且展示打码', () => {
+  const mc = require('../lib/marketing_config');
+  mc.setLlm({ key: 'sk-llm-123456789' });
+  mc.setImage({ key: 'sk-img-123456789' });
+  const st = mc.status();
+  assert.strictEqual(st.llm.configured, true);
+  assert.strictEqual(st.image.configured, true);
+  assert.notStrictEqual(st.llm.key, 'sk-llm-123456789');
+  assert.notStrictEqual(st.image.key, 'sk-img-123456789');
+  assert.strictEqual(mc.llm().key, 'sk-llm-123456789');
+  assert.strictEqual(mc.image().key, 'sk-img-123456789');
+});
+
+test('--new 正文无图时用设置里的生图 key 自动配一张', async () => {
+  const d = fakeDeps({
+    generateImage: async ({ outPath }) => {
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, 'jpg');
+      return { ok: true, path: outPath, bytes: 3 };
+    },
+  });
+  const r = await marketing.run({ new: true, platforms: 'zhihu', product: '产品', confirm: true }, d);
+  assert.strictEqual(r.status, 'done', JSON.stringify(r));
+  const state = marketing.loadState(r.run_id);
+  assert.strictEqual(state.artifacts.assets.body_images, 1);
+  assert.ok(fs.readFileSync(state.artifacts.draft, 'utf8').includes('gen1.jpg'));
 });
 
 test('正文相对图片转绝对路径，发布腿可内联', async () => {

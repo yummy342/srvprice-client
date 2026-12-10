@@ -31,23 +31,29 @@ agent 通过能力注册表路由到固定管路；登录、验证码、授权�
 ### 营销发布管路（beta）
 
 ```bash
-srvprice-client marketing run --product "产品" --audience "读者" \
-  --platforms zhihu,csdn --file article.md --confirm
+# 新建文稿：由生成管路产稿（Easel/生成后端），agent 不能自己写正文
+srvprice-client marketing run --new --product "产品" --audience "读者" \
+  --platforms zhihu,csdn --confirm
+
+# 发布已有内容：显式给 Markdown
+srvprice-client marketing run --file article.md --platforms zhihu,csdn --confirm
 ```
 
 固定 9 步：intake → facts → draft → assets → preview → login → submit → verify → report。
 每步落盘到 `%LOCALAPPDATA%\srvprice-client\runs\<run_id>\`，中断后用
 `srvprice-client marketing run --resume <run_id>` 从未完成的步骤续跑。
 
+- `--new` 默认用**客户端内置写作器**：无需环境变量；它产出 `draft.manifest.json`（qid/模型/字数），没有清单直接失败，**不接受手写稿冒充**。
+- 写作模型 key 未就绪时会停下并提示（登录 alli 或 `srvprice-client freemodel key`）。
+- 高级用户/自建后端可用 `SRVPRICE_GENERATE_CMD` 接外部生成器（读 `MARKETING_PRODUCT/AUDIENCE/PLATFORMS`，写 `MARKETING_OUT` 和 `MARKETING_MANIFEST`）。
 - 默认只建草稿；用户明确要自动发布时加 `--publish`。
 - 没有封面/图片会显式记录“纯文本”，不会静默降级。
 - `preview` 未确认会停下并给出 resume 命令；平台没登录/扩展没连会停在 login 人工门。
-- 想接自己的出稿器：设 `SRVPRICE_DRAFT_CMD`（在 run 目录执行，读 `MARKETING_PRODUCT/AUDIENCE/PLATFORMS`，把 Markdown 写到 `MARKETING_OUT`）。
 
-## 发布快速开始（0.2.8）
+## 发布快速开始（0.2.9）
 
 ```bash
-npm i -g srvprice-client@0.2.8     # 或直接 npx -y srvprice-client@0.2.8 <cmd>
+npm i -g srvprice-client@0.2.9     # 或直接 npx -y srvprice-client@0.2.9 <cmd>
 srvprice-client setup && srvprice-client login   # login 在终端里输入账号密码
 srvprice-client up
 ```

@@ -17,6 +17,24 @@ srvprice-client capabilities --json
 营销发布优先走固定管路 `srvprice-client marketing run …`（intake→…→verify→report，
 每步落盘、可 `--resume` 续跑）；`publish` 只是这条管路的发布腿，不要绕过管路自己拼步骤。
 
+## 固定管路：两种模式，不能混
+
+- **新建文稿**（用户说“写一篇/新建文稿/帮我推广”）：必须走生成管路
+  ```bash
+  srvprice-client marketing run --new --product "产品" --audience "读者" --platforms zhihu,csdn --confirm
+  ```
+  草稿由**客户端内置写作器**产出并带 `draft.manifest.json`，新用户无需配环境变量。
+  写作模型 key 未就绪时返回人工门（登录 alli 或用 `srvprice-client freemodel key`），**agent 不得自己写正文、不得用 --file/--body 冒充新建**。
+  高级用户可用 `SRVPRICE_GENERATE_CMD` 接自己的生成后端。
+- **发布已有内容**（用户已经给了 Markdown）：才用
+  ```bash
+  srvprice-client marketing run --file article.md --platforms zhihu,csdn --confirm
+  ```
+- **额度**：每 srvprice 账号一次性免费 10 篇，生成前由 client 向 srvprice 服务端预扣（本地不记额度）。
+  返回 `needs_human` 且 `kind=login/upgrade` 时，把登录或付费链接**原样给用户**（¥29/月解锁不限量 + 邮件/用量提醒）；
+  不要用本地计数、不要换账号、不要自己写正文绕过。
+- 默认只建草稿；用户明确要自动发布才加 `--publish`。preview/login 是人工门，原样转述。
+
 ## 三条硬规则
 
 1. **先查注册表再行动**：不要凭记忆猜功能或命令；能力不存在或 coming_soon 就直说。
@@ -52,10 +70,10 @@ srvprice-client --version
 没有就一律用 npx（不要 `npm i -g` 除非用户要求）：
 
 ```bash
-npx -y srvprice-client@0.2.8 <command>
+npx -y srvprice-client@0.2.9 <command>
 ```
 
-下文用 `SPC` 代指 `srvprice-client` 或 `npx -y srvprice-client@0.2.8`。
+下文用 `SPC` 代指 `srvprice-client` 或 `npx -y srvprice-client@0.2.9`。
 
 ## 主流程
 

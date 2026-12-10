@@ -52,9 +52,10 @@ function planFor(cap, args) {
       pipeline: cap.pipeline || 'pipelines/marketing-publish.json',
       steps: pipeline.stepIds(),
       intake: intake.needs || [],
-      command: 'srvprice-client marketing run --product "<product>" --audience "<audience>" --platforms <platforms> --file <article.md> --confirm',
+      command: 'srvprice-client marketing run --new --product "<product>" --audience "<audience>" --platforms <platforms> --confirm',
+      existing_command: 'srvprice-client marketing run --file <article.md> --platforms <platforms> --confirm',
       resume: 'srvprice-client marketing run --resume <run_id>',
-      publish_note: '默认只建草稿；用户明确要自动发布时加 --publish',
+      publish_note: '默认只建草稿；--new 由客户端内置写作器产稿（无需环境变量），agent 不得自己写正文；--publish 才自动发布',
     };
   } else {
     nextAction = { type: 'run_command', command: cap.demo || cap.command };

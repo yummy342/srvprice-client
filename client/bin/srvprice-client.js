@@ -43,6 +43,7 @@ const { createPublisherClient } = require('../lib/publisher');
 const publisherlib = require('../lib/publisher');
 const userconfig = require('../lib/userconfig');
 const secrets = require('../lib/secrets');
+const srvpriceSession = require('../lib/srvprice_session');
 const supervisor = require('../lib/supervisor');
 const setuplib = require('../lib/setup');
 const articlefile = require('../lib/articlefile');
@@ -321,8 +322,11 @@ async function main() {
       '  init [--yes]              安装 SKILL 到 agent；--yes 同时写 MCP 配置',
       '  mcp serve                 MCP stdio server（能力目录 + 固定管路入口）',
       '  marketing demo            营销试跑：不登录、不真发，先看发布计划',
-      '  marketing run [--resume id] [--confirm] [--publish]  固定管路：intake→draft→assets→preview→login→submit→verify→report',
+      '  marketing run --new|--file [--resume id] [--confirm] [--publish]  固定管路：intake→draft→assets→preview→login→submit→verify→report',
+      '                            --new 由生成管线产稿（SRVPRICE_GENERATE_CMD）；--file/--body 发布已有内容',
       '  marketing status          最近的营销管路运行记录',
+      '  marketing setup           设置写作/生图 key（DPAPI 本地保存，不进 npm 包/环境变量）',
+      '  marketing settings        查看营销设置（key 打码）',
       '  login                     浏览器打开 srvprice.com 点登录（扩展读 Cookie，终端不输密码）',
       '  login --srvprice          在终端输入 srvprice.com 邮箱/密码',
       '  login --local             GEO 本地账号登录（没有 srvprice 账号时）',
@@ -504,6 +508,10 @@ async function main() {
         const r = await publisherlib.srvpriceSessionLogin(base, cookie);
         token = String(r.token || '');
         user = String(r.user_name || '');
+        const es = await srvpriceSession.fromCookie(cookie);
+        if (!es.ok) {
+          console.error('警告：未能保存 srvprice 会话（营销额度不可用）：' + (es.error || 'unknown'));
+        }
       } catch (e) {
         const status = Number(e.status) || 0;
         out({ ok: false, error: e.message, status });
@@ -527,6 +535,12 @@ async function main() {
           : await publisherlib.srvpriceLogin(base, user, pass);
         token = String(r.token || '');
         user = String(r.user_name || user);
+        if (loginMode === 'srvprice') {
+          const es = await srvpriceSession.loginWithPassword(user, pass);
+          if (!es.ok) {
+            console.error('警告：srvprice 会话保存失败（营销额度不可用）：' + (es.error || 'unknown'));
+          }
+        }
       } catch (e) {
         const status = Number(e.status) || 0;
         const human = status === 403 ? [{
@@ -605,6 +619,7 @@ async function main() {
 
   if (cmd === 'logout') {
     secrets.clearPublisherSession();
+    srvpriceSession.clear();
     out({ ok: true });
     return 0;
   }
@@ -692,7 +707,10 @@ async function main() {
       body: val('--body', ''),
       images: val('--images', ''),
       coverUrl: val('--cover-url', ''),
-      draftCmd: val('--draft-cmd', ''),
+      new: has('--new') || has('--generate'),
+      draftCmd: (has('--new') || has('--generate'))
+        ? (val('--draft-cmd', '') || process.env.SRVPRICE_GENERATE_CMD || '')
+        : '',
       draftOnly: has('--draft-only') ? true : (has('--publish') ? false : undefined),
       confirm: has('--confirm'),
       accountId: val('--account-id', ''),
@@ -708,6 +726,41 @@ async function main() {
   if (cmd === 'marketing' && args[1] === 'status') {
     out(require('../lib/marketing').listRuns());
     return 0;
+  }
+
+  if (cmd === 'marketing' && args[1] === 'settings') {
+    const st = require('../lib/marketing_config').status();
+    try {
+      st.entitlement = await require('../lib/marketing_api').entitlement();
+    } catch (e) {
+      st.entitlement = { ok: false, error: e.message };
+    }
+    out(st);
+    return 0;
+  }
+
+  if (cmd === 'marketing' && args[1] === 'setup') {
+    const mc = require('../lib/marketing_config');
+    try {
+      const llmKey = await askPassword('写作模型 key（不回显，回车保持现有）: ');
+      const imgKey = await askPassword('生图 key（不回显，回车保持现有）: ');
+      if (llmKey) {
+        mc.setLlm({ key: llmKey, base_url: val('--llm-base', ''), model: val('--llm-model', '') });
+      }
+      if (imgKey) {
+        mc.setImage({ key: imgKey, api_base: val('--image-base', '') });
+      }
+      const st = mc.status();
+      if (!st.llm.configured && !st.image.configured) {
+        out({ ok: false, error: '两个 key 都没有配置' });
+        return 2;
+      }
+      out({ ok: true, settings: st });
+      return 0;
+    } catch (e) {
+      out({ ok: false, error: e.message });
+      return 5;
+    }
   }
 
   if (cmd === 'marketing' && args[1] === 'demo') {
