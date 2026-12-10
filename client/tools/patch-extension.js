@@ -22,7 +22,8 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PATCH_ID = 2;
-const TARGET_VERSION = '0.2.0';
+// 扩展 manifest 版本必须跟包版本一致（test/extension-patch 会校验），别再手写死版本。
+const TARGET_VERSION = require('../package.json').version;
 const MARKER = `/*srvprice-patch:${PATCH_ID}*/`;
 
 // 已知输入（原始 csdn-sync-extension 1.2.1 产物）
