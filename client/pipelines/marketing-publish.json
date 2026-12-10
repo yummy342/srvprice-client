@@ -1,0 +1,26 @@
+{
+  "id": "marketing.publish",
+  "version": "2026.12.10.1",
+  "registry_version": "2026.12.10.1",
+  "status": "beta",
+  "steps": [
+    { "id": "intake", "kind": "slot_fill",
+      "needs": ["product", "audience", "platforms"] },
+    { "id": "facts", "kind": "code" },
+    { "id": "draft", "kind": "llm", "gate": "compliance" },
+    { "id": "assets", "kind": "code", "gate": "image_gate" },
+    { "id": "preview", "kind": "human_gate", "gate": "final_publish_confirm" },
+    { "id": "login", "kind": "human_gate", "gate": "platform_login" },
+    { "id": "submit", "kind": "code", "mode": "full",
+      "skips": { "cover_required_without_cover": true } },
+    { "id": "verify", "kind": "code",
+      "checks": ["title", "image_count", "image_url_200"] },
+    { "id": "report", "kind": "code" }
+  ],
+  "invariants": [
+    "agent 不跳步、不改顺序",
+    "text-only 必须显式声明，不得静默降级",
+    "人工门由用户本人完成，agent 只转述",
+    "没有 verify 结果，report 只能写“已提交、未验证”"
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "registry_version": "2026.12.10.1",
+  "updated_at": "2026-12-10",
+  "sections": [
+    { "id": "server", "name": "服务器 / 云主机", "one_liner": "按配置和三年总成本比价、选型、看优惠" },
+    { "id": "model", "name": "大模型 / API", "one_liner": "推荐模型、找免费额度、领取 API key" },
+    { "id": "domain", "name": "域名 / 邮箱", "one_liner": "域名各渠道首年与续费比价、邮箱配置" },
+    { "id": "site", "name": "建站", "one_liner": "建站流程、模板与上线前检查" },
+    { "id": "marketing", "name": "营销发布", "one_liner": "写推广稿、配图、发到你自己的平台账号并验证" }
+  ],
+  "capabilities": [
+    {
+      "id": "server.compare",
+      "section": "server",
+      "name": "服务器比价",
+      "one_liner": "按配置和三年总成本比较云服务器，含优惠与续费价",
+      "triggers": ["选服务器", "服务器比价", "买云主机", "哪个云便宜"],
+      "status": "available",
+      "needs": [],
+      "human_gates": [],
+      "command": "srvprice-client prices --json",
+      "demo": "srvprice-client prices"
+    },
+    {
+      "id": "server.purchase",
+      "section": "server",
+      "name": "购买入口",
+      "one_liner": "打开厂商官网购买页并核对套餐，付款由用户本人完成",
+      "triggers": ["帮我买服务器", "下单", "购买入口"],
+      "status": "beta",
+      "needs": ["vendor_login"],
+      "human_gates": ["payment"],
+      "command": "srvprice-client purchase open <plan-id> --yes",
+      "demo": "srvprice-client purchase list"
+    },
+    {
+      "id": "model.recommend",
+      "section": "model",
+      "name": "模型推荐",
+      "one_liner": "按任务类型推荐模型与平台，半自动切换，不代付",
+      "triggers": ["推荐模型", "用哪个大模型", "模型选型"],
+      "status": "beta",
+      "needs": [],
+      "human_gates": [],
+      "command": "srvprice-client model vendors --all",
+      "demo": "srvprice-client model vendors"
+    },
+    {
+      "id": "model.freequota",
+      "section": "model",
+      "name": "免费额度领取",
+      "one_liner": "在厂商控制台领取免费模型额度并生成到期提醒",
+      "triggers": ["领免费额度", "白嫖 API", "免费模型", "找 API key"],
+      "status": "beta",
+      "needs": ["vendor_login"],
+      "human_gates": ["vendor_login", "captcha"],
+      "command": "srvprice-client quota claim --vendor <vendor>",
+      "demo": "srvprice-client quota models --vendor <vendor>"
+    },
+    {
+      "id": "domain.compare",
+      "section": "domain",
+      "name": "域名比价",
+      "one_liner": "域名各渠道首年、续费与转移价对比",
+      "triggers": ["域名比价", "买域名", "域名续费"],
+      "status": "available",
+      "needs": [],
+      "human_gates": [],
+      "command": "srvprice-client compare <domain> --json",
+      "demo": "srvprice-client compare example.com"
+    },
+    {
+      "id": "site.guide",
+      "section": "site",
+      "name": "建站流程",
+      "one_liner": "从选型到上线前的检查清单与模板建议",
+      "triggers": ["怎么建站", "建站流程", "网站上线"],
+      "status": "coming_soon",
+      "needs": [],
+      "human_gates": [],
+      "command": "",
+      "demo": ""
+    },
+    {
+      "id": "marketing.publish",
+      "section": "marketing",
+      "name": "营销发布",
+      "one_liner": "写推广稿、配图、发到你自己的平台账号，并回抓验证",
+      "triggers": ["帮我推广", "发文章", "做 GEO", "宣传一下我的产品", "多平台发布"],
+      "status": "beta",
+      "needs": ["extension", "platform_login"],
+      "human_gates": ["platform_login", "captcha", "final_publish_confirm"],
+      "command": "srvprice-client publish --file <article.md> --wait --json",
+      "demo": "srvprice-client marketing demo",
+      "pipeline": "pipelines/marketing-publish.json"
+    },
+    {
+      "id": "marketing.demo",
+      "section": "marketing",
+      "name": "营销试跑",
+      "one_liner": "不登录、不真发，先出一份发布计划和示例稿预览",
+      "triggers": ["试试营销", "先看看能发什么"],
+      "status": "available",
+      "needs": [],
+      "human_gates": [],
+      "command": "srvprice-client marketing demo",
+      "demo": "srvprice-client marketing demo"
+    }
+  ]
+}

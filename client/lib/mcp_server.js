@@ -1,0 +1,149 @@
+'use strict';
+
+// 最小 MCP stdio server：让 agent 每会话都能看到 srvprice 的能力目录。
+// 工具来自 capabilities.json；本服务只做「规划/派单」，不直接执行发布。
+
+const capabilities = require('./capabilities');
+const pipeline = require('./pipeline');
+
+let pkgVersion = '0.0.0';
+try { pkgVersion = require('../package.json').version; } catch (_) { /* ignore */ }
+
+function toolName(id) {
+  return 'srvprice_' + String(id).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+function toolList() {
+  const tools = [{
+    name: 'srvprice_capabilities',
+    description: '列出 srvprice client 的全部能力、状态、触发说法和试跑命令。任何“推广/发文章/选服务器/领额度”的问题先调它确认。',
+    inputSchema: { type: 'object', properties: {} },
+  }];
+  for (const cap of capabilities.list()) {
+    tools.push({
+      name: toolName(cap.id),
+      description: `${cap.name}（${capabilities.statusLabel(cap.status)}）：${cap.one_liner}。`
+        + `触发：${(cap.triggers || []).join('、')}。`
+        + `人工门：${(cap.human_gates || []).join('、') || '无'}。`
+        + `对应命令：${cap.command || '无'}。`,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          intent: { type: 'string', description: '用户原话或这次想达成的目标' },
+          options: { type: 'object', description: '已收集到的槽位，如 platforms/audience/product' },
+        },
+      },
+    });
+  }
+  return tools;
+}
+
+function planFor(cap, args) {
+  const needs = cap.needs || [];
+  const gates = cap.human_gates || [];
+  const status = needs.includes('platform_login') || needs.includes('vendor_login')
+    ? 'needs_human' : 'needs_input';
+  let nextAction;
+  if (cap.id === 'marketing.publish') {
+    const pipe = pipeline.loadMarketing();
+    const intake = (pipe.steps || []).find((s) => s.id === 'intake') || {};
+    nextAction = {
+      type: 'pipeline',
+      pipeline: cap.pipeline || 'pipelines/marketing-publish.json',
+      steps: pipeline.stepIds(),
+      intake: intake.needs || [],
+    };
+  } else {
+    nextAction = { type: 'run_command', command: cap.demo || cap.command };
+  }
+  return {
+    status,
+    capability: { id: cap.id, name: cap.name, registry_status: cap.status,
+                  registry_label: capabilities.statusLabel(cap.status) },
+    next_action: nextAction,
+    human_gates: gates,
+    plain_message: `${cap.name}：${cap.one_liner}。`
+      + (status === 'needs_human'
+        ? '需要你本人完成登录/验证码，我只会把这一步原样转述，不会代过。'
+        : '把目标和已确认的信息告诉我，我按固定步骤执行。'),
+    artifacts: [],
+    received: args || {},
+  };
+}
+
+function handle(msg) {
+  const { id, method, params } = msg || {};
+  if (method === 'initialize') {
+    return {
+      protocolVersion: (params && params.protocolVersion) || '2024-11-05',
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: 'srvprice', version: pkgVersion },
+    };
+  }
+  if (method === 'ping') return {};
+  if (method === 'tools/list') return { tools: toolList() };
+  if (method === 'tools/call') {
+    const name = String((params && params.name) || '');
+    const args = (params && params.arguments) || {};
+    if (name === 'srvprice_capabilities') {
+      return { content: [{ type: 'text',
+        text: JSON.stringify({ registry_version: capabilities.version(),
+                               hash: capabilities.hash(),
+                               sections: capabilities.sections(),
+                               capabilities: capabilities.list() }, null, 2) }] };
+    }
+    const cap = capabilities.list().find((c) => toolName(c.id) === name);
+    if (!cap) {
+      return { isError: true,
+               content: [{ type: 'text',
+                           text: `未知工具：${name}。先调用 srvprice_capabilities 看能力目录。` }] };
+    }
+    return { content: [{ type: 'text', text: JSON.stringify(planFor(cap, args), null, 2) }] };
+  }
+  if (method && method.startsWith('notifications/')) return null;
+  const err = new Error(`不支持的方法：${method}`);
+  err.code = -32601;
+  throw err;
+}
+
+function serve() {
+  let buf = '';
+  const processLine = (line) => {
+    line = line.trim();
+    if (!line) return;
+    let msg;
+    try { msg = JSON.parse(line); } catch (_) { return; }
+    const hasId = Object.prototype.hasOwnProperty.call(msg, 'id');
+    try {
+      const result = handle(msg);
+      if (hasId && result !== null) {
+        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\n');
+      }
+    } catch (err) {
+      if (hasId) {
+        process.stdout.write(JSON.stringify({
+          jsonrpc: '2.0', id: msg.id,
+          error: { code: err && err.code || -32603,
+                   message: String(err && err.message || err) },
+        }) + '\n');
+      }
+    }
+  };
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk) => {
+    buf += chunk;
+    let idx;
+    while ((idx = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, idx);
+      buf = buf.slice(idx + 1);
+      processLine(line);
+    }
+  });
+  process.stdin.on('end', () => {
+    if (buf.trim()) processLine(buf);  // 最后一条消息可能没有换行
+    process.exit(0);
+  });
+  return new Promise(() => {}); // 常驻直到 stdin 关闭
+}
+
+module.exports = { serve, toolList, toolName };

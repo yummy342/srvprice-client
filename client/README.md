@@ -1,11 +1,37 @@
-# srvprice 客户端
+# srvprice client
 
-语音 + 网页控制 + **多平台发布**客户端。
+不只是比价。装完运行 `srvprice-client`，30 秒内看到这台客户端能帮你做什么：
 
-## 发布快速开始（0.2.0）
+- **服务器 / 云主机**：按配置和三年总成本比价、选型、看优惠
+- **大模型 / API**：推荐模型、找免费额度、领取并管理 API key
+- **域名 / 邮箱**：域名各渠道首年与续费比价
+- **建站**：建站流程、模板与上线前检查
+- **营销发布**：写推广稿、配图、发到你自己的平台账号，并回抓验证
 
 ```bash
-npm i -g srvprice-client@0.2.0     # 或直接 npx -y srvprice-client@0.2.0 <cmd>
+npm i -g srvprice-client@latest
+srvprice-client                       # 能力地图（不是 help）
+srvprice-client capabilities --json   # 给 agent 看的稳定契约
+```
+
+> 命令名是 `srvprice-client`。`srvprice` 是另一个服务器 CLI（`srvprice` / `sp`），
+> 为避免遮蔽它，本包不注册 `srvprice` 别名。
+
+给 agent 接入（Claude Code / Codex / WorkBuddy）：
+
+```bash
+srvprice-client init          # 安装 SKILL，探测本机 agent
+srvprice-client init --yes    # 经确认后连 MCP 配置一起写
+srvprice-client mcp serve     # MCP 工具：srvprice_capabilities / srvprice_marketing_publish ...
+```
+
+之后的用法就是说话：「帮我把这个产品推广一下」「选一台 2C4G 的服务器」「领一下免费额度」。
+agent 通过能力注册表路由到固定管路；登录、验证码、授权、付款、最终发布确认始终由你本人完成。
+
+## 发布快速开始（0.2.5）
+
+```bash
+npm i -g srvprice-client@0.2.5     # 或直接 npx -y srvprice-client@0.2.5 <cmd>
 srvprice-client setup && srvprice-client login   # login 在终端里输入账号密码
 srvprice-client up
 ```

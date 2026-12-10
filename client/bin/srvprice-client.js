@@ -47,6 +47,8 @@ const supervisor = require('../lib/supervisor');
 const setuplib = require('../lib/setup');
 const articlefile = require('../lib/articlefile');
 const skilllib = require('../lib/skill');
+const capabilities = require('../lib/capabilities');
+const initlib = require('../lib/init');
 const chrome = require('../lib/chrome');
 const ports = require('../lib/ports');
 const humana = require('../lib/humanactions');
@@ -299,11 +301,20 @@ function daemonState() {
 }
 
 async function main() {
-  if (!cmd || cmd === '-h' || cmd === '--help') {
+  if (!cmd) {
+    process.stdout.write(capabilities.mapText() + '\n');
+    return 0;
+  }
+
+  if (cmd === '-h' || cmd === '--help') {
     process.stdout.write([
       'srvprice 客户端（第一期骨架）',
       '  start [--pair]            起本地桥（127.0.0.1:8790；--pair 自动打开配对页）',
       '  status                    配置 / 流程库概览',
+      '  capabilities [--json]     能力地图 / 给 agent 的稳定契约',
+      '  init [--yes]              安装 SKILL 到 agent；--yes 同时写 MCP 配置',
+      '  mcp serve                 MCP stdio server（能力目录 + 固定管路入口）',
+      '  marketing demo            营销试跑：不登录、不真发，先看发布计划',
       '  login                     浏览器打开 srvprice.com 点登录（扩展读 Cookie，终端不输密码）',
       '  login --srvprice          在终端输入 srvprice.com 邮箱/密码',
       '  login --local             GEO 本地账号登录（没有 srvprice 账号时）',
@@ -617,8 +628,74 @@ async function main() {
 
   if (cmd === 'doctor') {
     const r = await supervisor.doctor({ fixSafe: has('--fix-safe') });
+    try {
+      const skill = skilllib.status({ project: has('--project') });
+      let pkgVersion = '0.0.0';
+      try { pkgVersion = require('../package.json').version; } catch (_) {}
+      r.capabilities = { version: capabilities.version(), hash: capabilities.hash(),
+                         count: capabilities.list().length };
+      r.skill = skill;
+      r.skill_current = !skill.installed ? null : skill.version === pkgVersion;
+      if (skill.installed && !r.skill_current) {
+        r.warnings = (r.warnings || []).concat(
+          `SKILL 是 ${skill.version}，当前 client ${pkgVersion}：运行 srvprice-client init 更新`);
+      }
+    } catch (e) {
+      // 诊断工具本身不许因为注册表缺失/损坏而整体崩掉。
+      r.capabilities = { ok: false, error: String((e && e.message) || e).slice(0, 300) };
+      r.warnings = (r.warnings || []).concat('能力注册表读取失败：data/capabilities.json');
+    }
     out(r);
     return r.ok ? 0 : 5;
+  }
+
+  if (cmd === 'capabilities') {
+    if (has('--json')) {
+      out(Object.assign({}, capabilities.load(), { hash: capabilities.hash() }));
+    } else {
+      process.stdout.write(capabilities.mapText() + '\n');
+    }
+    return 0;
+  }
+
+  if (cmd === 'init') {
+    const r = initlib.run({
+      project: has('--project'), force: has('--force'),
+      yes: has('--yes') || has('-y'),
+    });
+    out(r);
+    return r.ok ? 0 : 5;
+  }
+
+  if (cmd === 'mcp' && args[1] === 'serve') {
+    return require('../lib/mcp_server').serve();
+  }
+
+  if (cmd === 'marketing' && args[1] === 'demo') {
+    const cap = capabilities.get('marketing.publish');
+    if (!cap) {
+      out({ ok: false, error: '能力注册表里没有 marketing.publish（data/capabilities.json 损坏或过期）' });
+      return 5;
+    }
+    const pipe = require('../lib/pipeline').loadMarketing();
+    const plan = (pipe.steps || []).map((s) => ({
+      step: s.id,
+      kind: s.kind,
+      status: s.kind === 'human_gate' ? 'human_gate'
+        : (s.id === 'intake' ? 'needs_input' : 'planned'),
+      ...(s.gate ? { gate: s.gate } : {}),
+      ...(s.mode ? { mode: s.mode } : {}),
+      ...(s.needs ? { needs: s.needs } : {}),
+    }));
+    out({
+      ok: true,
+      mode: 'demo',
+      note: '试跑：不登录、不真发。真实发布会弹平台登录页，最终发布前由你确认。',
+      capability: cap,
+      plan,
+      try: 'srvprice-client publish --file <article.md> --wait --json',
+    });
+    return 0;
   }
 
   if (cmd === 'publish') {

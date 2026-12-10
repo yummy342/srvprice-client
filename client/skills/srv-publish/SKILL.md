@@ -1,11 +1,30 @@
 ---
 name: srv-publish
-description: Drive srvprice multi-platform publishing end-to-end (npm client + Chrome extension). Use when the user asks to publish/draft an article to Chinese platforms (知乎/掘金/简书/CSDN/头条 etc.), diagnose publish jobs, or handle platform login/captcha/authorization blocks. The CLI automates everything; only login, captcha, and authorization are human actions.
+description: srvprice client 能力入口。触发说法包括：帮我推广 / 发文章 / 做 GEO / 多平台发布 / 宣传一下我的产品 / 选服务器 / 服务器比价 / 买云主机 / 领免费额度 / 找 API key / 推荐模型 / 域名比价 / 怎么建站。用户说这些话时先运行 srvprice-client capabilities --json 确认能力状态，再按能力注册表给出的命令或固定管路执行。CLI 和扩展负责执行；登录、验证码、授权、付款、最终发布确认只由用户本人完成。
 ---
 
 # srv-publish
 
-目标：把一篇 Markdown 发到多个平台，并拿到**公网文章 URL**。
+先做能力路由，再做发布。任何推广/发布/选型/额度类请求，第一步都是：
+
+```bash
+srvprice-client capabilities --json
+```
+
+它返回能力注册表（状态只可能是 available / beta / needs_login / coming_soon）。
+按 `command` 或 `demo` 执行；状态不是 available 时如实告诉用户，不要把内测/需登录说成可用。
+
+## 三条硬规则
+
+1. **先查注册表再行动**：不要凭记忆猜功能或命令；能力不存在或 coming_soon 就直说。
+2. **按固定管路走，不跳步**：每步返回统一信封（status / next_action / plain_message / artifacts），
+   agent 只看信封走下一步；不许改顺序、不许把 text 降级说成 full、不许把草稿说成已发布。
+3. **人工门原样转述**：登录、验证码、授权、付款、最终发布确认，只把「平台 + 要做什么 + URL」
+   转给用户，不代过、不硬闯。
+
+## 目标
+
+把一篇 Markdown 发到多个平台，并拿到**公网文章 URL**。
 用户只需要做三件事：**登录、过验证码、授权**。其余步骤由 CLI 和扩展完成——**不要把步骤清单丢给用户**。
 
 ## 硬规则
@@ -30,10 +49,10 @@ srvprice-client --version
 没有就一律用 npx（不要 `npm i -g` 除非用户要求）：
 
 ```bash
-npx -y srvprice-client@0.2.0 <command>
+npx -y srvprice-client@0.2.5 <command>
 ```
 
-下文用 `SPC` 代指 `srvprice-client` 或 `npx -y srvprice-client@0.2.0`。
+下文用 `SPC` 代指 `srvprice-client` 或 `npx -y srvprice-client@0.2.5`。
 
 ## 主流程
 
