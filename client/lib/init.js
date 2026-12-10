@@ -42,7 +42,10 @@ function claudeBin() {
 }
 
 function spawnClaude(argv, timeout) {
-  return cp.spawnSync(claudeBin(), argv, { encoding: 'utf8', timeout });
+  // Windows 的 claude 是 .cmd，Node 的 spawnSync 对 .cmd 必须走 shell，否则 ENOENT。
+  return cp.spawnSync(claudeBin(), argv, {
+    encoding: 'utf8', timeout, shell: process.platform === 'win32',
+  });
 }
 
 function claudeMcpAdd() {
@@ -58,7 +61,7 @@ function claudeMcpAdd() {
     installed: ok,
     ok,
     status: add.status,
-    stderr: String(add.stderr || '').slice(0, 500),
+    stderr: String(add.stderr || (add.error && add.error.message) || '').slice(0, 500),
     command: `claude mcp add --scope user srvprice -- ${MCP_ARGS.join(' ')}`,
   };
 }
