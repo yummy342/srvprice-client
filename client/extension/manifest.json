@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "116",
   "name": "srvprice client bridge",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "srvprice 客户端浏览器桥：把页面状态回传给本地客户端，并按 steps 执行浏览器动作；内置 CSDN 多平台同步助手（MCP 草稿同步），一个扩展即可。",
   "permissions": [
     "storage",
