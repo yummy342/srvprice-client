@@ -99,12 +99,18 @@ function printPlan(plan, warnings) {
 
 // 把单个 step 交给正在运行的本地桥（桥再转给扩展执行）。token 必须匹配。
 // 超时要覆盖扩展侧最坏情况：注入超时 8s + 导航后 verify 轮询（步骤自带，最长 20s）
+function bridgePort() {
+  // supervisor 可能选 8791/8792…；bc 默认 cfg.defaultPort() 会打错端口。
+  const rt = userconfig.runtime();
+  return rt.bridge_port || cfg.defaultPort();
+}
+
 function daemonExec(step, timeoutMs = 45000) {
-  return bc.execStep(step, timeoutMs);
+  return bc.execStep(step, timeoutMs, { port: bridgePort() });
 }
 
 function daemonPost(pathname, payload, timeoutMs = 8000) {
-  return bc.postJson(pathname, payload, timeoutMs);
+  return bc.postJson(pathname, payload, timeoutMs, { port: bridgePort() });
 }
 
 // /probe 统一解析：失败必须显式报出来，不能当成“页面没这个标题”。
@@ -250,7 +256,7 @@ function daemonGet(pathname, timeoutMs = 8000) {
   return new Promise((resolve) => {
     http.get({
       host: '127.0.0.1',
-      port: cfg.defaultPort(),
+      port: bridgePort(),
       path: pathname,
       timeout: timeoutMs,
       headers: { 'x-srvprice-token': cfg.readToken() }
@@ -2055,7 +2061,8 @@ async function main() {
         do: { action: 'click', match: { text: '发布', last: true } },
         verify: { text: '' }, fail_when: {}
       });
-      url = await waitUrl(new RegExp('zhuanlan\\.zhihu\\.com/p/' + aid + '(\\?|$|#|/)'), 90000);
+      // 公开页是 /p/<id> 或 /p/<id>/；/p/<id>/edit 是编辑器，不能算发布成功。
+      url = await waitUrl(new RegExp('zhuanlan\\.zhihu\\.com/p/' + aid + '(?:\\?|#|\\/?$)'), 90000);
       if (!url) {
         out({ ok: false, step: 'publish', error: (p2 && p2.error) || '未跳到公开页',
           first: (p1 && p1.error) || null, current: await reportUrl() });

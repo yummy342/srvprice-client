@@ -105,6 +105,38 @@ test('published 页回抓失败会记 url_failed，不冒充成功', async () =>
   assert.strictEqual(state.verify.items[0].verify, 'url_failed');
 });
 
+test('正文相对图片转绝对路径，发布腿可内联', async () => {
+  const img = path.join(HOME, 'pic.png');
+  fs.writeFileSync(img, 'png');
+  const md = path.join(HOME, 'with-img.md');
+  fs.writeFileSync(md, '# 带图稿\n\n![](pic.png)\n');
+  const d = fakeDeps();
+  const r = await marketing.run({ file: md, platforms: 'zhihu', product: '产品', confirm: true }, d);
+  assert.strictEqual(r.status, 'done', JSON.stringify(r));
+  const state = marketing.loadState(r.run_id);
+  assert.strictEqual(state.artifacts.assets.body_images, 1);
+  const draft = fs.readFileSync(state.artifacts.draft, 'utf8');
+  assert.ok(draft.includes(path.resolve(HOME, 'pic.png')), draft);
+});
+
+test('默认 account 自动采用本机 worker 的 account_ids', async () => {
+  let argv = null;
+  const d = fakeDeps({
+    getStatus: async () => ({
+      services: { chrome: { extension_loaded: true }, worker: { account_ids: ['acc2'] } },
+      platforms: { zhihu: { authenticated: true } },
+    }),
+    publish: async (args) => {
+      argv = args;
+      return { ok: true, jobs: [{ platform: 'zhihu', status: 'drafted', url: null }] };
+    },
+  });
+  await marketing.run({ file: mdFile(), platforms: 'zhihu', product: '产品', confirm: true }, d);
+  const i = argv.indexOf('--account-id');
+  assert.notStrictEqual(i, -1);
+  assert.strictEqual(argv[i + 1], 'acc2');
+});
+
 test('resume 不把 --publish 冲回 draft-only', async () => {
   let argv = null;
   const d = fakeDeps({ publish: async (args) => { argv = args; return { ok: true, jobs: [{ platform: 'zhihu', status: 'published', url: 'https://example.com/x' }] }; } });

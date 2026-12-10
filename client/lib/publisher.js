@@ -165,7 +165,11 @@ function listArticles(baseUrl, token, limit = 20) {
 }
 
 function createArticle(baseUrl, token, payload) {
-  return requestJson(baseUrl, '/api/articles', { method: 'POST', body: payload, token });
+  // 带图稿会把本地图片内联成 data URI，payload 可达 1MB+；固定 30s 会误超时。
+  const bytes = Buffer.byteLength(JSON.stringify(payload || {}));
+  // 文本稿也至少给 60s：国内到 publisher 的链路波动比本地大。
+  const timeoutMs = Math.max(60000, Math.min(300000, 30000 + Math.floor(bytes / 1024) * 100));
+  return requestJson(baseUrl, '/api/articles', { method: 'POST', body: payload, token, timeoutMs });
 }
 
 function enqueueArticle(baseUrl, token, aid, payload) {

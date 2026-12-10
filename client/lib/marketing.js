@@ -116,8 +116,25 @@ function isUrl(u) {
   return /^https?:\/\//i.test(String(u || ''));
 }
 
+function absolutizeImages(md, baseDir) {
+  // 草稿会被复制到 run 目录；相对图片先转绝对路径，发布腿才能内联。
+  return String(md || '').replace(
+    /(!\[[^\]]*\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g,
+    (m, pre, src, post) => {
+      if (/^(https?:|data:)/i.test(src)) return m;
+      try { return pre + path.resolve(baseDir, decodeURIComponent(src)) + post; }
+      catch (_) { return m; }
+    });
+}
+
 function readTitle(md, fallback) {
-  const m = /^\s*#\s+(.+)$/m.exec(String(md || ''));
+  const text = String(md || '');
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (fm) {
+    const t = /^title\s*:\s*(.+)$/m.exec(fm[1]);
+    if (t) return t[1].trim().replace(/^["']|["']$/g, '');
+  }
+  const m = /^\s*#\s+(.+)$/m.exec(text);
   return (m && m[1].trim()) || fallback || '未命名推广稿';
 }
 
@@ -214,10 +231,10 @@ async function stepDraft(state) {
     return { status: 'done', message: '沿用已生成的草稿' };
   }
   if (inp.file) {
-    const md = fs.readFileSync(inp.file, 'utf8');
+    const md = absolutizeImages(fs.readFileSync(inp.file, 'utf8'), path.dirname(inp.file));
     fs.writeFileSync(draftPath, md);
   } else if (inp.body) {
-    fs.writeFileSync(draftPath, inp.body);
+    fs.writeFileSync(draftPath, absolutizeImages(inp.body, process.cwd()));
   } else if (inp.draft_cmd) {
     const env = Object.assign({}, process.env, {
       MARKETING_PRODUCT: inp.product,
@@ -246,24 +263,43 @@ async function stepDraft(state) {
 
 async function stepAssets(state) {
   const inp = state.inputs;
-  const missing = inp.images.concat(inp.cover_url ? [inp.cover_url] : [])
-    .filter((x) => !isUrl(x) && !fs.existsSync(x));
+  const draft = state.artifacts.draft;
+  const md = draft && fs.existsSync(draft) ? fs.readFileSync(draft, 'utf8') : '';
+  // 正文里的 Markdown 图片：发布腿会把相对路径内联成 data URI（articlefile 已实现）。
+  const bodyImgs = [...md.matchAll(/!\[[^\]]*\]\(([^)\s]+)/g)].map((m) => m[1]);
+  const baseDir = draft ? path.dirname(draft) : process.cwd();
+  const missing = bodyImgs.filter((src) => {
+    if (/^(https?:|data:)/i.test(src)) return false;
+    try { return !fs.existsSync(path.resolve(baseDir, decodeURIComponent(src))); }
+    catch (_) { return true; }
+  });
   if (missing.length) {
-    return { status: 'needs_input', message: '以下图片路径不存在', questions: [`确认图片：${missing.join(', ')}`] };
-  }
-  const localOnly = inp.images.filter((x) => !isUrl(x));
-  if (localOnly.length) {
     return {
       status: 'needs_input',
-      message: '客户端的发布腿只接受公网图片 URL；本地图片请先上传拿到 URL，或改用 article 管路',
-      questions: [`把本地图片换成公网 URL：${localOnly.join(', ')}`],
+      message: '正文引用的本地图片找不到（发布腿会内联相对路径）',
+      questions: [`补齐图片或改成公网 URL：${missing.slice(0, 5).join(', ')}`],
     };
   }
-  state.artifacts.assets = { images: inp.images, cover_url: inp.cover_url || null };
-  if (!inp.images.length) {
+  const urlImgs = inp.images.filter((x) => !isUrl(x));
+  if (urlImgs.length) {
+    return {
+      status: 'needs_input',
+      message: '--images 只接受公网 URL；正文里的本地图片可直接写相对路径，由发布腿内联',
+      questions: [`把 --images 换成公网 URL：${urlImgs.join(', ')}`],
+    };
+  }
+  state.artifacts.assets = {
+    body_images: bodyImgs.length,
+    provided_urls: inp.images,
+    cover_url: inp.cover_url || null,
+  };
+  if (!bodyImgs.length && !inp.images.length) {
     state.warnings = (state.warnings || []).concat('无正文图：本次按纯文本提交（显式记录，不静默）');
   }
-  return { status: 'done', message: inp.images.length ? `图片 ${inp.images.length} 张` : '纯文本稿' };
+  return {
+    status: 'done',
+    message: bodyImgs.length ? `正文图片 ${bodyImgs.length} 张（将内联上传）` : '纯文本稿',
+  };
 }
 
 async function stepPreview(state) {
@@ -297,6 +333,13 @@ async function stepLogin(state, deps) {
   const logged = (status && status.platforms) || {};
   const platforms = state.inputs.platforms;
   const actions = [];
+  // 本机 worker 只轮询它配置的账号（如 acc2）；默认 default 会让 job 永远 queued。
+  const workerAccounts = ((svc.worker || {}).account_ids) || [];
+  if (state.inputs.account_id === 'default' && workerAccounts.length) {
+    state.inputs.account_id = String(workerAccounts[0]);
+    state.warnings = (state.warnings || []).concat(
+      `发布账号自动采用本机 worker 的账号：${state.inputs.account_id}`);
+  }
   if (!((svc.chrome || {}).extension_loaded)) {
     actions.push({
       kind: 'authorization', platform: 'chrome',
