@@ -342,7 +342,9 @@ async function runForever(opts = {}) {
     maxAttempts: 3,
     draftOnly: opts.draftOnly === true || (conf.publisher && conf.publisher.draft_only === true),
     autoPublish: opts.autoPublish === true || (conf.publisher && conf.publisher.auto_publish !== false),
-    openDrafts: false,
+    // 默认把草稿页弹出来等人工点发布；--no-open-drafts / config.publisher.open_drafts=false 才关。
+    openDrafts: opts.noOpenDrafts === true ? false
+      : ((conf.publisher || {}).open_drafts !== false),
     accountIds,
     platforms: opts.platforms ? String(opts.platforms).split(',').map((s) => s.trim()).filter(Boolean) : (conf.publisher.platforms || null),
     trustAuth: [],
