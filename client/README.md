@@ -44,10 +44,10 @@ srvprice-client marketing run --product "产品" --audience "读者" \
 - `preview` 未确认会停下并给出 resume 命令；平台没登录/扩展没连会停在 login 人工门。
 - 想接自己的出稿器：设 `SRVPRICE_DRAFT_CMD`（在 run 目录执行，读 `MARKETING_PRODUCT/AUDIENCE/PLATFORMS`，把 Markdown 写到 `MARKETING_OUT`）。
 
-## 发布快速开始（0.2.7）
+## 发布快速开始（0.2.8）
 
 ```bash
-npm i -g srvprice-client@0.2.7     # 或直接 npx -y srvprice-client@0.2.7 <cmd>
+npm i -g srvprice-client@0.2.8     # 或直接 npx -y srvprice-client@0.2.8 <cmd>
 srvprice-client setup && srvprice-client login   # login 在终端里输入账号密码
 srvprice-client up
 ```
