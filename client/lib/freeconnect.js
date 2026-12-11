@@ -16,10 +16,7 @@ const PAGES = require('../data/free-key-pages.json');
 const CANONICAL_URL = process.env.FREE_QUOTA_API || 'https://www.srvprice.com/api/free-quotas';
 
 function bridgeExec(step, timeoutMs) {
-  let port;
-  try { port = userconfig.runtime().bridge_port; } catch (_) {}
-  if (!Number.isFinite(port)) port = cfg.defaultPort();
-  return bc.execStep(step, timeoutMs || 60000, { port });
+  return bc.execStep(step, timeoutMs || 60000, { port: require('./bridgeport')() });
 }
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 function pageFor(vendor) { const p = (PAGES.vendors || {})[vendor]; return p ? Object.assign({ vendor: vendor }, p) : null; }
@@ -97,6 +94,28 @@ async function captureVendorKey(page, opts) {
   return { ok: false, error: '未检测到明文 key：请在该页过验证码并点「显示/复制 API Key」后重跑本命令（标签页已保留）', needReveal: true };
 }
 
+function _mask(s) {
+  return String(s == null ? '' : s)
+    .replace(/\b(sk-[A-Za-z0-9_-]{6,}|eyJ[A-Za-z0-9._-]{10,}|[A-Za-z0-9._-]{32,})\b/g, '[redacted]')
+    .slice(0, 200);
+}
+
+// 一把 raw key：add-key 入 tokenexchage → 反查 key_id → 上架（额度类 free / 模型类 paid）。connectOne 与 connectFromVault 复用，避免漂移。
+async function publishKey(apiKey, platform, raw, offering) {
+  const add = await tx.addKey(apiKey, platform, raw);
+  if (!add.ok) return { ok: false, add_key: 'fail', error: _mask(add.msg) };
+  const keyId = await tx.findKeyId(apiKey, platform);
+  if (!keyId) return { ok: false, add_key: 'ok', key_id: null, error: '反查 key_id 失败' };
+  const off = offering || {};
+  const hasQuota = !!off.has_quota;
+  const payload = hasQuota
+    ? Object.assign({ key_id: keyId, price_per_1m: 1, listing_quota_type: 'free', quota_source: 'srvprice_client_free_quota' }, off)
+    : { key_id: keyId, price_per_1m: 1 };
+  delete payload.has_quota;
+  const cr = await tx.createOffering(apiKey, payload);
+  return { ok: cr.ok, add_key: 'ok', key_id: keyId, list_as: hasQuota ? 'free' : 'paid', offering: cr.ok ? cr.data : ('fail:' + _mask(cr.msg)) };
+}
+
 // 抓 key → 入 vault → 入 tokenexchage user_keys → 上架。opts: {offering, dryRun}
 async function connectOne(page, offering, opts) {
   opts = opts || {};
@@ -105,29 +124,12 @@ async function connectOne(page, offering, opts) {
   if (!cap.ok) { out.ok = false; out.error = cap.error; return out; }
   let raw = cap.key;
   try {
-    try { vault.vaultAdd(page.vault_name, page.env, raw); out.vault = page.vault_name; }
-    catch (e) { out.vault_error = String(e.message || e).slice(0, 200); }
+    const vr = await vault.vaultAdd(page.vault_name, page.env, raw);
+    if (vr && vr.ok) out.vault = page.vault_name;
+    else out.vault_error = _mask(vr && vr.message);
     const tk = await tx.captureKey();
-    if (!tk.ok) { out.ok = false; out.error = 'tokenexchage 未登录（先在 tokenexchage.com 登录）: ' + (tk.error || ''); return out; }
-    const apiKey = tk.key;
-    const add = await tx.addKey(apiKey, page.platform, raw);
-    out.add_key = add.ok ? 'ok' : ('fail:' + add.msg);
-    if (!add.ok) { out.ok = false; out.error = 'add-key 失败: ' + add.msg; return out; }
-    const keyId = await tx.findKeyId(apiKey, page.platform);
-    out.key_id = keyId;
-    if (!keyId) { out.ok = false; out.error = '反查 key_id 失败'; return out; }
-    if (opts.dryRun) { out.ok = true; out.offering = 'would_create'; return out; }
-    const off = offering || {};
-    const hasQuota = !!off.has_quota;
-    // 额度类：free listing(带 quota + 硬停)；模型类(无 token 额度)：普通便宜价上架(仍可买卖，无 free 硬停)
-    const payload = hasQuota
-      ? Object.assign({ key_id: keyId, price_per_1m: 1, listing_quota_type: 'free', quota_source: 'srvprice_client_free_quota' }, off)
-      : { key_id: keyId, price_per_1m: 1 };
-    delete payload.has_quota;
-    const cr = await tx.createOffering(apiKey, payload);
-    out.ok = cr.ok;
-    out.list_as = hasQuota ? 'free' : 'paid';
-    out.offering = cr.ok ? cr.data : ('fail:' + cr.msg);
+    if (!tk.ok) { out.ok = false; out.error = 'tokenexchage 未登录（先在 tokenexchage.com 登录）: ' + _mask(tk.error); return out; }
+    Object.assign(out, await publishKey(tk.key, page.platform, raw, offering));
     return out;
   } finally {
     raw = null;
@@ -149,27 +151,12 @@ async function connectFromVault(vendor, offering) {
   const out = { vendor: vendor, platform: page.platform };
   try {
     const tk = await tx.captureKey();
-    if (!tk.ok) { out.ok = false; out.error = 'tokenexchage 未登录: ' + (tk.error || ''); return out; }
-    const apiKey = tk.key;
-    const add = await tx.addKey(apiKey, page.platform, raw);
-    out.add_key = add.ok ? 'ok' : ('fail:' + add.msg);
-    if (!add.ok) { out.ok = false; out.error = add.msg; return out; }
-    const keyId = await tx.findKeyId(apiKey, page.platform);
-    out.key_id = keyId;
-    if (!keyId) { out.ok = false; out.error = 'no key_id'; return out; }
-    const hasQuota = !!(offering && offering.has_quota);
-    const payload = hasQuota
-      ? Object.assign({ key_id: keyId, price_per_1m: 1, listing_quota_type: 'free', quota_source: 'srvprice_client_free_quota' }, offering)
-      : { key_id: keyId, price_per_1m: 1 };
-    delete payload.has_quota;
-    const cr = await tx.createOffering(apiKey, payload);
-    out.ok = cr.ok;
-    out.list_as = hasQuota ? 'free' : 'paid';
-    out.offering = cr.ok ? cr.data : ('fail:' + cr.msg);
+    if (!tk.ok) { out.ok = false; out.error = 'tokenexchage 未登录: ' + _mask(tk.error); return out; }
+    Object.assign(out, await publishKey(tk.key, page.platform, raw, offering));
     return out;
   } finally {
     raw = null;
   }
 }
 
-module.exports = { CANONICAL_URL, pageFor, allVendors, fetchCanonical, offeringFor, captureVendorKey, connectOne, connectFromVault };
+module.exports = { CANONICAL_URL, pageFor, allVendors, fetchCanonical, offeringFor, captureVendorKey, publishKey, connectOne, connectFromVault };

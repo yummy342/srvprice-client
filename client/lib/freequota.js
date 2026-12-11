@@ -15,11 +15,7 @@ const CATALOG_PATH = process.env.FREEQUOTA_CATALOG || path.join(__dirname, '..',
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 function bridgeExec(step, timeoutMs = 60000) {
-  // 用本节点实际桥端口(runtime.bridge_port)；否则 bc 默认 8790 可能被别的进程(如 aiglade.exe)占用 → 连错桥。
-  let port;
-  try { port = require('./userconfig').runtime().bridge_port; } catch (_) {}
-  if (!Number.isFinite(port)) port = cfg.defaultPort();
-  return bc.execStep(step, timeoutMs, { port });
+  return bc.execStep(step, timeoutMs, { port: require('./bridgeport')() });
 }
 
 async function closeTab(tabId, vendor) {

@@ -370,8 +370,8 @@ async function main() {
       '                            把 Cookie 导入当前浏览器，用于专用 Chrome 继承登录态',
       '  cookie keepalive [--platforms a,b] [--days N] [--all] [--dry-run]',
       '                            到期前用专用 Chrome 重访平台续期登录 Cookie（需先 up）',
-      '  free connect [--vendor x] [--all] [--dry-run]',
-      '                            领取后把免费 key 入 vault+tokenexchage 并上架（可自用/买卖，需先 up）',
+      '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run]',
+      '                            领取后把免费 key 入 vault+tokenexchage 并上架；--dry-run 仅打印计划；--from-vault 用 vault 已有 key；--capture-only 用已显示 key 的当前页(仍会上架)',
       '  cookies save [--out file] 保存所有平台登录 Cookie（默认 cookies/state.json）',
       '  cookies restore [--file f] 从状态文件回填 Cookie（Chrome 重启后用）',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
@@ -1994,7 +1994,7 @@ async function main() {
     const fc = require('../lib/freeconnect');
     const vendorArg = String(val('--vendor', ''));
     const dry = has('--dry-run');
-    const names = vendorArg ? vendorArg.split(',').map((s) => s.trim()).filter(Boolean) : fc.allVendors();
+    const names = (vendorArg && !has('--all')) ? vendorArg.split(',').map((s) => s.trim()).filter(Boolean) : fc.allVendors();
     if (dry) {
       const canon = await fc.fetchCanonical();
       const plans = names.map((v) => {
@@ -2006,6 +2006,7 @@ async function main() {
       return 0;
     }
     const canon = await fc.fetchCanonical();
+    if (!canon) { out({ ok: false, error: 'canonical (165 /api/free-quotas) 不可达，已中止：避免把免费额度当付费上架' }); return 6; }
     const fromVault = has('--from-vault');
     const results = [];
     for (const v of names) {

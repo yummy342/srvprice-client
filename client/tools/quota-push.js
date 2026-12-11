@@ -50,9 +50,9 @@ function push(server, remotePath, content, mode) {
     45000).trim();
   // 备份旧文件：存在则必须备份成功，否则整个 push 失败（不再 `|| true` 静默丢备份）
   const backup = execRemote(server,
-    `if [ -e ${remotePath} ]; then BAK="${remotePath}.bak-$(date +%Y%m%dT%H%M%S)"; sudo -n cp -a ${remotePath} "$BAK" || { echo BACKUP_FAILED; exit 11; }; echo "BACKUP:$BAK"; else echo NO_PREV; fi`,
+    `if [ -e ${remotePath} ]; then BAK="${remotePath}.bak-$(date +%Y%m%dT%H%M%S)-$$"; sudo -n cp -a ${remotePath} "$BAK" || { echo BACKUP_FAILED; exit 11; }; echo "BACKUP:$BAK"; else echo NO_PREV; fi`,
     45000).trim();
-  // 替换 + 权限 + 清理临时文件
+  // 替换 + 权限（临时文件留在 /tmp）
   execRemote(server,
     `sudo -n cp ${tmp}.json ${remotePath} && sudo -n chown root:root ${remotePath} && sudo -n chmod ${mode} ${remotePath}`,
     90000);

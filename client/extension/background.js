@@ -1809,6 +1809,7 @@ async function execViaScripting(step) {
             if (/\s/.test(v) || !/^[A-Za-z0-9._:+/=-]+$/.test(v)) return false;
             if (!/[A-Za-z]/.test(v)) return false;
             if (/^(sk|AIza|gsk_)/i.test(v)) return true;
+            if (/^eyJ|^data:|^https?:/i.test(v) || v.indexOf('://') >= 0) return false;  // 排除 JWT/URL/data-URI
             if (!/[0-9]/.test(v)) return false;
             return !/^(proj|project|org|team|app)[-_]/i.test(v);
           };
