@@ -270,6 +270,37 @@ function sanitizeMarkdown(md, localDir) {
     .trim();
 }
 
+// 平台适配器对 data: URI 正文本图的处理不一致（B站/简书会静默丢图）。
+// 同步前用 MCP 的 uploadImage 把图画到该平台，再把正文换成平台返回的 http URL。
+async function uploadInlineImages(markdown, platform, opts) {
+  const re = /!\[([^\]]*)\]\(data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)\)/g;
+  const found = [...String(markdown || '').matchAll(re)];
+  if (!found.length) return markdown;
+  const cache = (opts._inlineImageCache = opts._inlineImageCache || new Map());
+  let out = String(markdown);
+  for (const m of found) {
+    const [full, alt, mime, b64] = m;
+    const cacheKey = platform + '|' + sha1(b64);
+    try {
+      let url = cache.get(cacheKey);
+      if (!url) {
+        const r = await opts.mcp.uploadImage(b64, mime, platform);
+        url = String((r && (r.url || r.dataUrl
+          || (r.data && (r.data.url || r.data.dataUrl)))) || '');
+        if (url) cache.set(cacheKey, url);
+      }
+      if (/^https?:\/\//i.test(url)) {
+        out = out.split(full).join('![' + alt + '](' + url + ')');
+      } else {
+        opts.log('[mcp] ' + platform + ' 图片上传未返回 URL，保留 data URI');
+      }
+    } catch (e) {
+      opts.log('[mcp] ' + platform + ' 图片上传失败：' + e.message);
+    }
+  }
+  return out;
+}
+
 // 从本地台账按 run_id 找文章目录（只在本机 worker 用；找不到就退化为去图）。
 function localArticleDir(article) {
   const runId = String(((article || {}).meta || {}).run_id || '');
@@ -580,6 +611,10 @@ async function processBatch(payload, opts) {
     // 不同平台的标题上限/正文格式不同（小红书 20、头条/抖音 30 且纯文本、知乎 100…）。
     // MCP 一次只接受一个标题和一份正文，所以按 title_max + format 分组同步。
     const groups = new Map();
+    // 正文图是 data URI 时各平台要先各自上传（URL 平台相关），只能一平台一组。
+    const hasInlineImages = /data:image\//i.test(String(article.body_md || article.markdown || ''))
+      || (Array.isArray((article.meta || {}).body_images)
+        && (article.meta.body_images || []).length > 0);
     for (const j of authed) {
       const conf = formats.platformConf(j.platform) || {};
       const tm = Number((cfgs[j.platform] || {}).title_max || conf.title_max) || 100;
@@ -590,7 +625,8 @@ async function processBatch(payload, opts) {
       const publicCover = /^https?:\/\//i.test(String(article.cover_url || ''));
       const noCover = !publicCover
         && (NO_COVER_PLATFORMS.has(xp) || NO_COVER_PLATFORMS.has(j.platform));
-      const key = tm + '|' + format + '|' + (noCover ? '0' : '1');
+      const key = tm + '|' + format + '|' + (noCover ? '0' : '1')
+        + (hasInlineImages ? '|' + xp : '');
       if (!groups.has(key)) groups.set(key, { tm, format, cover: !noCover, jobs: [] });
       groups.get(key).jobs.push(j);
     }
@@ -610,8 +646,12 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, fo
   // 封面用稳定标识（cover_path）参与哈希：签名 URL 每次不同，不能直接进哈希，
   // 否则每次重跑都会生成新任务、重复建草稿。
   const coverId = art.cover ? ('cover:' + (article.cover_path || article.id || '1')) : '';
+  // 幂等键必须基于上传前的正文：上传返回的 CDN URL 可能随请求变化。
   const contentHash = sha1([art.title, art.markdown, coverId].join('\n'));
   const key = idempotencyKey(article.id, platforms, contentHash);
+  if (platforms.length === 1) {
+    art.markdown = await uploadInlineImages(art.markdown, platforms[0], opts);
+  }
   opts.log(`[mcp] sync title<=${titleMax}${includeCover ? '' : ' 无封面'} ${platforms.join(',')} key=${key}`);
   let task = null;
   try { task = await opts.mcp.getSyncTask(key); } catch (_) { task = null; }
@@ -765,5 +805,6 @@ async function loop(opts) {
 
 module.exports = {
   runOnce, loop, processBatch, idempotencyKey, isAuthed, resultOf, loadFlowFile, subst,
-  clipTitle, extPlatform, sanitizeMarkdown, withBodyImages, trackTabs, closeTabs,
+  clipTitle, extPlatform, sanitizeMarkdown, withBodyImages, uploadInlineImages,
+  trackTabs, closeTabs,
 };

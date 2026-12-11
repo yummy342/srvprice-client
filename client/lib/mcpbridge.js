@@ -81,6 +81,22 @@ function createMcpBridge({ baseUrl = 'http://127.0.0.1:3721', token, timeoutMs =
     getSyncTask(idempotencyKey) {
       return request('getSyncTask', { idempotencyKey });
     },
+    async uploadImage(imageData, mimeType, platform) {
+      const CHUNK = 512 * 1024;
+      if (imageData.length < 1024 * 1024) {
+        return request('uploadImage', { imageData, mimeType, platform });
+      }
+      const uploadId = require('crypto').randomUUID();
+      const totalChunks = Math.ceil(imageData.length / CHUNK);
+      await request('uploadImage:start', { uploadId, totalChunks, mimeType, platform });
+      for (let i = 0; i < totalChunks; i++) {
+        await request('uploadImage:chunk', {
+          uploadId, chunkIndex: i,
+          data: imageData.slice(i * CHUNK, (i + 1) * CHUNK),
+        });
+      }
+      return request('uploadImage:complete', { uploadId });
+    },
   };
 }
 

@@ -307,3 +307,44 @@ test('不同 MCP id 的平台标题上限按 publisher 平台计算（wechat_dra
   assert.ok(seen, '应调用 syncArticle');
   assert.ok([...seen].length <= 60, `标题应 <=60，实际 ${[...seen].length}`);
 });
+
+test('uploadInlineImages 把 data URI 换成平台上传后的 http URL', async () => {
+  const calls = [];
+  const opts = {
+    log: () => {},
+    _inlineImageCache: new Map(),
+    mcp: { uploadImage: async (b64, mime, platform) => {
+      calls.push({ b64, mime, platform });
+      return { url: 'https://i0.hdslb.com/bfs/article/x.jpg' };
+    } },
+  };
+  const md = '前文\n\n![配图](data:image/jpeg;base64,QUJD)\n\n后文';
+  const out = await worker.uploadInlineImages(md, 'bilibili', opts);
+  assert.match(out, /!\[配图\]\(https:\/\/i0\.hdslb\.com\/bfs\/article\/x\.jpg\)/);
+  assert.ok(!out.includes('data:image'));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].platform, 'bilibili');
+  assert.equal(calls[0].mime, 'image/jpeg');
+  // 同一图再次出现：缓存命中，不重复上传
+  const out2 = await worker.uploadInlineImages(md, 'bilibili', opts);
+  assert.equal(calls.length, 1);
+  assert.ok(out2.includes('hdslb.com'));
+});
+
+test('uploadInlineImages 上传失败保留 data URI 不抛错', async () => {
+  const opts = {
+    log: () => {},
+    mcp: { uploadImage: async () => { throw new Error('no image_upload'); } },
+  };
+  const md = '![x](data:image/png;base64,QUJD)';
+  const out = await worker.uploadInlineImages(md, 'jianshu', opts);
+  assert.equal(out, md);
+});
+
+test('无 data URI 时原样返回且不调用上传', async () => {
+  let called = 0;
+  const opts = { log: () => {}, mcp: { uploadImage: async () => { called += 1; return {}; } } };
+  const md = '![x](https://example.com/a.png)';
+  assert.equal(await worker.uploadInlineImages(md, 'bilibili', opts), md);
+  assert.equal(called, 0);
+});
