@@ -44,15 +44,19 @@ function push(server, remotePath, content, mode) {
     }
     if (!ok) throw new Error('chunk upload failed at ' + i);
   }
-  const cmd = [
-    `base64 -d ${tmp}.b64 > ${tmp}.json`,
-    `python3 -c 'import json,sys;d=json.load(open("${tmp}.json"));print(d.get("schema_version"),len(d.get("items")||[]))'`,
-    `sudo -n cp -a ${remotePath} ${remotePath}.bak-$(date +%Y%m%dT%H%M%S) 2>/dev/null || true`,
-    `sudo -n cp ${tmp}.json ${remotePath}`,
-    `sudo -n chown root:root ${remotePath}`,
-    `sudo -n chmod ${mode} ${remotePath}`
-  ].join(' && ');
-  return execRemote(server, cmd, 90000).trim();
+  // 解码 + 校验（失败即抛，不掩盖；旧版把整串塞进一个 `&& ... || true`，前序失败会连备份一起跳过）
+  const verify = execRemote(server,
+    `base64 -d ${tmp}.b64 > ${tmp}.json && python3 -c 'import json;d=json.load(open("${tmp}.json"));print(d.get("schema_version"),len(d.get("items") or []))'`,
+    45000).trim();
+  // 备份旧文件：存在则必须备份成功，否则整个 push 失败（不再 `|| true` 静默丢备份）
+  const backup = execRemote(server,
+    `if [ -e ${remotePath} ]; then BAK="${remotePath}.bak-$(date +%Y%m%dT%H%M%S)"; sudo -n cp -a ${remotePath} "$BAK" || { echo BACKUP_FAILED; exit 11; }; echo "BACKUP:$BAK"; else echo NO_PREV; fi`,
+    45000).trim();
+  // 替换 + 权限 + 清理临时文件
+  execRemote(server,
+    `sudo -n cp ${tmp}.json ${remotePath} && sudo -n chown root:root ${remotePath} && sudo -n chmod ${mode} ${remotePath}`,
+    90000);
+  return { verify, backup };
 }
 
 function pushFile(file, targets) {

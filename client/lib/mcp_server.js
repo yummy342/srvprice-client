@@ -80,8 +80,10 @@ function handle(msg) {
   if (method === 'initialize') {
     return {
       protocolVersion: (params && params.protocolVersion) || '2024-11-05',
-      capabilities: { tools: { listChanged: false } },
+      capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
       serverInfo: { name: 'srvprice', version: pkgVersion },
+      // 每次 MCP 接入都下发「全功能提示」：能力地图（由 capabilities.json 生成，含免费额度/免费模型/发布等）
+      instructions: capabilities.mapText(),
     };
   }
   if (method === 'ping') return {};
@@ -103,6 +105,24 @@ function handle(msg) {
                            text: `未知工具：${name}。先调用 srvprice_capabilities 看能力目录。` }] };
     }
     return { content: [{ type: 'text', text: JSON.stringify(planFor(cap, args), null, 2) }] };
+  }
+  if (method === 'prompts/list') {
+    // 把能力列成「可选项」（客户端会显示为菜单/下拉/slash 列表），用户直接选，不靠触发词。
+    return { prompts: capabilities.list().map((c) => ({
+      name: toolName(c.id),
+      title: c.name,
+      description: `${c.name}（${capabilities.statusLabel(c.status)}）：${c.one_liner}`,
+    })) };
+  }
+  if (method === 'prompts/get') {
+    const nm = String((params && params.name) || '');
+    const cap = capabilities.list().find((c) => toolName(c.id) === nm);
+    if (!cap) { const e = new Error('unknown prompt: ' + nm); e.code = -32602; throw e; }
+    return {
+      description: cap.one_liner,
+      messages: [{ role: 'user', content: { type: 'text',
+        text: `用 srvprice-client 执行「${cap.name}」：${cap.one_liner}\n命令：${cap.demo || cap.command}\n状态：${capabilities.statusLabel(cap.status)}。按固定步骤做；登录/验证码/授权/付款等人工门由我本人完成。` } }],
+    };
   }
   if (method && method.startsWith('notifications/')) return null;
   const err = new Error(`不支持的方法：${method}`);

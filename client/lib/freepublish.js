@@ -74,22 +74,50 @@ function parseValidity(text) {
   };
 }
 
+// 判定某个 claim 结果是否对应这条 catalog 项（vendor/mode/conatus/invite/model 匹配）。
+// 抽出来给 latestClaim（决定 claim 状态/evidence）与 latestFreeModelList（决定免费模型清单）复用，避免两套漂移。
+function matchClaimResult(item, r, aliases) {
+  if (canonicalVendor(r.vendor, aliases) !== canonicalVendor(item.vendor, aliases)) return false;
+  // free_models 与 inspect 同厂商会互相覆盖：按 mode 隔离匹配
+  let match = item.mode === 'free_models' ? r.mode === 'free_models' : r.mode !== 'free_models';
+  if (match && item.model_id && /conatus-free/i.test(item.model_id)) match = /conatus-free/i.test(`${r.url || ''} ${r.label || ''}`);
+  else if (match && /promotion\/invite/i.test(item.claim_url || '')) match = /promotion\/invite/i.test(r.url || '');
+  else if (match && item.model_id) match = String(r.url || '').includes(item.model_id) || String(r.label || '') === item.label;
+  return !!match;
+}
+
 function latestClaim(item, runs, aliases) {
-  const want = canonicalVendor(item.vendor, aliases);
   const all = [];
   for (const run of runs || []) {
     for (const r of (run.results || [])) {
-      if (canonicalVendor(r.vendor, aliases) !== want) continue;
-      // free_models 与 inspect 同厂商会互相覆盖：按 mode 隔离匹配
-      let match = item.mode === 'free_models' ? r.mode === 'free_models' : r.mode !== 'free_models';
-      if (match && item.model_id && /conatus-free/i.test(item.model_id)) match = /conatus-free/i.test(`${r.url || ''} ${r.label || ''}`);
-      else if (match && /promotion\/invite/i.test(item.claim_url || '')) match = /promotion\/invite/i.test(r.url || '');
-      else if (match && item.model_id) match = String(r.url || '').includes(item.model_id) || String(r.label || '') === item.label;
-      if (match) all.push({ at: run.at || '', r });
+      if (matchClaimResult(item, r, aliases)) all.push({ at: run.at || '', r });
     }
   }
   all.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   return all[0] || null;
+}
+
+// 最近一次「成功盘点出模型清单」的结果（models 非空的最新 run）。
+// ★ 不拿失败/空清单覆盖历史：某次 inspect_failed（models:[]）不该把之前抓到的清单抹掉。
+function latestFreeModelList(item, runs, aliases) {
+  const all = [];
+  for (const run of runs || []) {
+    for (const r of (run.results || [])) {
+      if (!matchClaimResult(item, r, aliases)) continue;
+      if (!Array.isArray(r.models) || !r.models.length) continue;
+      all.push({ at: run.at || '', r });
+    }
+  }
+  all.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const best = all[0];
+  if (!best) return null;
+  const seen = new Set();
+  const ids = [];
+  for (const m of best.r.models) {
+    const id = m && (m.model_id || m.id);
+    if (id && !seen.has(id)) { seen.add(id); ids.push(String(id)); }
+  }
+  return ids.length ? ids : null;
 }
 
 function mapClaimStatus(raw) {
@@ -151,10 +179,15 @@ function build(opts = {}) {
     const status = itemStatus(raw, freeType, claimStatus, validity);
     const snapHit = snapItems.find((s) => canonicalVendor(s.vendor_key || s.id, aliases) === vendorKey && (!raw.model_id || !s.model_id || s.model_id === raw.model_id));
     const quotaId = `${vendorKey}::${raw.model_id || `scheme:${freeType}:${String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`}`;
-    // free_models：最近一次盘点出的免费模型 ID 清单（仅公开名称）
-    const freeModels = raw.mode === 'free_models' && claim && Array.isArray(claim.r.models)
-      ? claim.r.models.map((m) => m && m.model_id).filter(Boolean)
-      : null;
+    // free_models：优先最近一次盘点捕获的清单，否则回退 catalog 的 static_models；free_models 模式恒为数组
+    let freeModels = null;
+    let freeModelsSource = null;
+    if (raw.mode === 'free_models') {
+      const captured = latestFreeModelList(raw, runs, aliases);
+      const staticList = Array.isArray(raw.static_models) ? raw.static_models.map(String).filter(Boolean) : [];
+      freeModels = captured && captured.length ? captured : staticList;
+      freeModelsSource = captured && captured.length ? 'claim' : (staticList.length ? 'catalog' : 'none');
+    }
 
     items.push({
       quota_id: quotaId,
@@ -165,6 +198,7 @@ function build(opts = {}) {
       free_type: freeType,
       mode: raw.mode,
       claim_action: raw.mode,
+      claimable: raw.mode === 'claim' || raw.mode === 'inspect',
       claim_url: raw.claim_url || null,
       claim_status: claimStatus,
       status,
@@ -172,8 +206,9 @@ function build(opts = {}) {
       validity,
       eligibility: { audience: inferAudience(raw), requires_login: raw.mode === 'claim' || !!raw.login_url },
       market_listable: false,
-      free_models: freeModels && freeModels.length ? freeModels : undefined,
-      free_model_count: freeModels && freeModels.length ? freeModels.length : undefined,
+      free_models: raw.mode === 'free_models' ? freeModels : undefined,
+      free_model_count: raw.mode === 'free_models' ? freeModels.length : undefined,
+      free_models_source: raw.mode === 'free_models' ? freeModelsSource : undefined,
       notes: raw.notes || '',
       evidence: {
         last_checked_at: claim ? claim.at : null,
@@ -186,13 +221,26 @@ function build(opts = {}) {
     });
   }
 
+  const stats = { total: items.length, by_status: countBy(items, 'status'), by_free_type: countBy(items, 'free_type') };
+  const fmItems = items.filter((x) => x.mode === 'free_models');
+  const byVendor = {};
+  let fmTotal = 0;
+  let fmPopulated = 0;
+  for (const x of fmItems) {
+    const c = x.free_model_count || 0;
+    fmTotal += c;
+    if (c > 0) fmPopulated += 1;
+    byVendor[x.vendor_key] = (byVendor[x.vendor_key] || 0) + c;
+  }
+  stats.free_models = { vendors: fmItems.length, total: fmTotal, populated_vendors: fmPopulated, by_vendor: byVendor };
+
   const doc = {
     schema_version: 'free-quota/v1',
     generated_at: now,
     as_of: new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10), // 北京时间日期
     source: { collector: 'srvprice-client', catalog_sha256: sha(JSON.stringify(catalog)), claims_sha256: sha(JSON.stringify(runs)) },
     items,
-    stats: { total: items.length, by_status: countBy(items, 'status'), by_free_type: countBy(items, 'free_type') }
+    stats
   };
   return doc;
 }
@@ -219,6 +267,10 @@ function validate(doc) {
   for (const it of doc.items || []) {
     for (const k of ['quota_id', 'vendor_key', 'vendor_display', 'free_type', 'status', 'claim_status']) {
       if (!it[k]) errors.push(`${it.quota_id || '?'} 缺 ${k}`);
+    }
+    if (it.mode === 'free_models') {
+      if (!Array.isArray(it.free_models)) errors.push(`${it.quota_id} free_models 非数组`);
+      else if (typeof it.free_model_count !== 'number' || it.free_model_count !== it.free_models.length) errors.push(`${it.quota_id} free_model_count 与 free_models 不一致`);
     }
     if (ids.has(it.quota_id)) errors.push(`quota_id 重复：${it.quota_id}`);
     ids.add(it.quota_id);

@@ -16,7 +16,11 @@ const KEY_STORAGES = ['tx_api_key', 'fm_key'];  // 新版 SPA 用 localStorage.f
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 function bridgeExec(step, timeoutMs = 60000) {
-  return bc.execStep(step, timeoutMs);
+  // 用本节点实际桥端口(runtime.bridge_port)；否则 bc 默认 8790 可能被别的进程(如 aiglade.exe)占用 → 连错桥("桥返回的不是 JSON")。
+  let port;
+  try { port = require('./userconfig').runtime().bridge_port; } catch (_) {}
+  if (!Number.isFinite(port)) port = cfg.defaultPort();
+  return bc.execStep(step, timeoutMs, { port });
 }
 
 async function captureKey() {
@@ -79,4 +83,62 @@ function sanitize(v) {
   return out;
 }
 
-module.exports = { BASE, CONSOLE_URL, KEY_STORAGE, KEY_STORAGES, captureKey, closeTab, getJson, sanitize };
+function postJson(path, body) {
+  return new Promise((resolve) => {
+    const u = new URL(path, BASE);
+    const data = Buffer.from(JSON.stringify(body || {}));
+    const req = https.request({
+      hostname: u.hostname,
+      path: u.pathname + u.search,
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': data.length, accept: 'application/json' },
+      timeout: 20000
+    }, (res) => {
+      let b = '';
+      res.on('data', (d) => { b += d; });
+      res.on('end', () => { let json = null; try { json = JSON.parse(b); } catch (_) {} resolve({ status: res.statusCode, json: json, text: b.slice(0, 500) }); });
+    });
+    req.on('error', (e) => resolve({ status: 0, json: null, text: e.message }));
+    req.on('timeout', () => { req.destroy(); resolve({ status: 0, json: null, text: 'timeout' }); });
+    req.write(data);
+    req.end();
+  });
+}
+
+// 写：接入一把平台 key（服务端 AES 加密进 user_keys，idempotent）。不返回 key_id，需 myKeys 反查。
+async function addKey(apiKey, platform, platformKey) {
+  const r = await postJson('/api/gateway/add-key', { api_key: apiKey, platform: platform, platform_key: platformKey });
+  const ok = r.status === 200 && r.json && r.json.code === 200;
+  return { ok: ok, status: r.status, msg: (r.json && r.json.msg) || r.text };
+}
+
+async function myKeys(apiKey) {
+  const r = await getJson('/api/gateway/my-keys', apiKey);
+  var arr = (r.json && (r.json.data || r.json.keys)) || (Array.isArray(r.json) ? r.json : []);
+  return { ok: r.status === 200, status: r.status, rows: Array.isArray(arr) ? arr : [] };
+}
+
+async function findKeyId(apiKey, platform) {
+  const { rows } = await myKeys(apiKey);
+  // 只取自己接入的 key（own）：排除订阅共享(shared)与他人挂靠(is_market)，且未停用 —— 否则上架会报「这把 key 不属于你」。
+  const hit = rows.find((x) => x && String(x.platform) === String(platform) && !x.is_market && !x.shared && !x.disabled);
+  return hit ? hit.id : null;
+}
+
+// 挂牌：{key_id, price_per_1m, [listing_quota_type:'free', quota_total, quota_remaining, expires_at|daily_quota, quota_source_ref, owner,...]}
+async function createOffering(apiKey, payload) {
+  const r = await postJson('/api/gateway/usage/offerings', Object.assign({ api_key: apiKey }, payload || {}));
+  const ok = r.status === 200 && r.json && r.json.code === 200;
+  return { ok: ok, status: r.status, data: (r.json && r.json.data) || null, msg: (r.json && r.json.msg) || r.text };
+}
+
+async function myOfferings(apiKey) {
+  const r = await getJson('/api/gateway/usage/my-offerings', apiKey);
+  return { ok: r.status === 200, status: r.status, data: r.json };
+}
+
+module.exports = {
+  BASE, CONSOLE_URL, KEY_STORAGE, KEY_STORAGES,
+  captureKey, closeTab, getJson, sanitize,
+  postJson, addKey, myKeys, findKeyId, createOffering, myOfferings
+};

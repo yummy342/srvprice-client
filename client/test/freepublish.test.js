@@ -63,3 +63,32 @@ test('freepublish：claim 状态映射', () => {
   assert.strictEqual(freepub.mapClaimStatus('inspect_failed'), 'unknown');
   assert.strictEqual(freepub.mapClaimStatus('ineligible'), 'ineligible');
 });
+
+test('freepublish：free_models 用 static_models 兜底，恒为数组且计数一致', () => {
+  const doc = buildDoc();
+  const fm = (v) => doc.items.find((x) => x.vendor_key === v && x.mode === 'free_models');
+  const zhipu = fm('zhipu');
+  assert.deepStrictEqual(zhipu.free_models, ['glm-4.7-flash', 'glm-4.6v-flash']);
+  assert.strictEqual(zhipu.free_model_count, 2);
+  assert.strictEqual(zhipu.free_models_source, 'catalog');
+  assert.strictEqual(fm('agnes').free_model_count, 5);
+  for (const v of ['silicon', 'poixe', 'aihubmix', 'openrouter']) {
+    const it = fm(v);
+    if (!it) continue;
+    assert.ok(Array.isArray(it.free_models), `${v} free_models 应是数组`);
+    assert.strictEqual(it.free_model_count, it.free_models.length);
+  }
+  assert.deepStrictEqual(freepub.validate(doc), []);
+});
+
+test('freepublish：claimable 与 stats.free_models 汇总自洽', () => {
+  const doc = buildDoc();
+  assert.strictEqual(doc.items.find((x) => x.mode === 'claim').claimable, true);
+  assert.strictEqual(doc.items.find((x) => x.mode === 'inspect').claimable, true);
+  assert.strictEqual(doc.items.find((x) => x.mode === 'free_models').claimable, false);
+  const fmItems = doc.items.filter((x) => x.mode === 'free_models');
+  const s = doc.stats.free_models;
+  const sum = fmItems.reduce((a, x) => a + (x.free_model_count || 0), 0);
+  assert.strictEqual(s.total, sum);
+  assert.strictEqual(s.vendors, fmItems.length);
+});

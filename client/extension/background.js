@@ -1794,6 +1794,53 @@ async function execViaScripting(step) {
       return { ok: !!j.ok, detail: { item: j.item, env: j.env, masked: j.masked, message: j.message || j.error || null } };
     } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   }
+  // 抓「原始」key 返回给调用方（不回 mask）：仅供 free connect 一次性把领取到的 key 双写进 vault+tokenexchage。
+  //   安全：原始 key 只在调用方进程内存短暂存在，写两处加密存储后立即清；不打印/不落盘。
+  if (step && step.do && step.do.action === 'capture_key_raw') {
+    const t = await pickVendorTab();
+    if (!t || !t.id) return { ok: false, error: 'no vendor tab' };
+    try {
+      const res = await chrome.scripting.executeScript({
+        target: { tabId: t.id },
+        func: () => {
+          const ok = (v) => {
+            v = String(v || '').trim();
+            if (!(v.length >= 20 && v.length <= 400)) return false;
+            if (/\s/.test(v) || !/^[A-Za-z0-9._:+/=-]+$/.test(v)) return false;
+            if (!/[A-Za-z]/.test(v)) return false;
+            if (/^(sk|AIza|gsk_)/i.test(v)) return true;
+            if (!/[0-9]/.test(v)) return false;
+            return !/^(proj|project|org|team|app)[-_]/i.test(v);
+          };
+          const cands = [];
+          const roots = [document];
+          for (let i = 0; i < roots.length && roots.length < 50; i++) {
+            let els = [];
+            try { els = Array.from(roots[i].querySelectorAll('*')); } catch (_) {}
+            for (const el of els) { if (el.shadowRoot) roots.push(el.shadowRoot); }
+          }
+          const allIn = (sel) => { const out = []; for (const r of roots) { try { out.push(...r.querySelectorAll(sel)); } catch (_) {} } return out; };
+          for (const el of allIn('input,textarea')) { const v = String(el.value || '').trim(); if (ok(v)) cands.push(v); }
+          for (const el of allIn('span,div,code,pre,p,strong,b,td,button,a,li,label,section,article')) {
+            const txt = String(el.textContent || '');
+            for (const tt of (txt.match(/[A-Za-z0-9._:+/=-]{20,400}/g) || [])) { if (ok(tt)) cands.push(tt); }
+          }
+          try {
+            const bodyText = String(document.body && document.body.innerText || '');
+            for (const tt of (bodyText.match(/[A-Za-z0-9._:+/=-]{20,400}/g) || [])) { if (ok(tt)) cands.push(tt); }
+          } catch (_) {}
+          const uniq = Array.from(new Set(cands));
+          const strong = uniq.filter((v) => /^(sk|AIza|gsk_)/i.test(v));
+          const pool = strong.length ? strong : uniq;
+          pool.sort((a, b) => b.length - a.length);
+          return pool[0] || '';
+        }
+      });
+      const value = (res && res[0] && res[0].result) || '';
+      if (!value) return { ok: false, error: 'no key-shaped text' };
+      return { ok: true, detail: { value: value, url: t.url } };
+    } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  }
   // 诊断：抓取页面上的邀请链接/邀请码（只读；输出在调用侧打码）
   if (step && step.do && step.do.action === 'extract_invite') {
     const t = await pickVendorTab();

@@ -368,6 +368,10 @@ async function main() {
       '                            从当前浏览器批量导出登录 Cookie（含 HttpOnly，不打印值）',
       '  cookies import --file <导出文件> [--platforms a,b]',
       '                            把 Cookie 导入当前浏览器，用于专用 Chrome 继承登录态',
+      '  cookie keepalive [--platforms a,b] [--days N] [--all] [--dry-run]',
+      '                            到期前用专用 Chrome 重访平台续期登录 Cookie（需先 up）',
+      '  free connect [--vendor x] [--all] [--dry-run]',
+      '                            领取后把免费 key 入 vault+tokenexchage 并上架（可自用/买卖，需先 up）',
       '  cookies save [--out file] 保存所有平台登录 Cookie（默认 cookies/state.json）',
       '  cookies restore [--file f] 从状态文件回填 Cookie（Chrome 重启后用）',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
@@ -480,17 +484,26 @@ async function main() {
     let user = String(val('--user', ''));
     if (!token && loginMode === 'browser') {
       // 浏览器点击登录：打开 srvprice.com 登录页，扩展读 Cookie → 服务端换 publisher token。
+      // ★ 首次（还没存过发布会话）默认打开「注册页」，没账号的新用户可当场注册；
+      //   已登录过则打开登录页。两页底部互通。--register / --login 可强制。
+      const firstTime = has('--register') || (!has('--login') && !secrets.getPublisherSession());
+      const page = firstTime ? 'register' : 'login';
+      const url = 'https://www.srvprice.com/' + page;
       const rt = userconfig.runtime();
       const bport = rt.bridge_port || cfg.defaultPort();
       const op = await bc.execStep({
         step_id: 'open_srvprice_login',
-        do: { action: 'open', url: 'https://www.srvprice.com/login', new_tab: true },
+        do: { action: 'open', url, new_tab: true },
       }, 30000, { port: bport }).catch(() => null);
       if (!op || op.ok === false) {
         out({ ok: false, error: '本地桥不可用：先运行 srvprice-client up，再重试 login' });
         return 6;
       }
-      console.error('已打开 srvprice.com 登录页；请在浏览器里点登录，登录后会自动继续…');
+      if (firstTime) {
+        console.error('已打开 srvprice.com 注册页：首次使用请填邮箱 + 密码（至少 8 位）→「注册并登录」；已有账号可切到登录页 https://www.srvprice.com/login 。完成后会自动继续…');
+      } else {
+        console.error('已打开 srvprice.com 登录页：请在浏览器里点登录（没有账号？页面底部「注册」）。完成后会自动继续…');
+      }
       let cookie = '';
       const deadline = Date.now() + 300000;
       while (Date.now() < deadline) {
@@ -521,6 +534,9 @@ async function main() {
       }
     }
     if (!token) {
+      if (!user && loginMode === 'srvprice') {
+        console.error('还没有账号？先打开 https://www.srvprice.com/register 注册（邮箱 + 密码至少 8 位），再回来输入；已有账号直接输入即可。');
+      }
       if (!user) {
         user = await askLine(loginMode === 'te' ? 'TokenExchage 账号/邮箱: '
           : loginMode === 'local' ? 'GEO 账号: ' : 'srvprice.com 邮箱: ');
@@ -1910,6 +1926,96 @@ async function main() {
     const detail = (r && r.detail) || {};
     out({ ok: !!(r && r.ok), target: 'bridge:' + port, imported: detail.imported, failed: detail.failed, total: detail.total, error: (r && r.error) || null });
     return r && r.ok ? 0 : 6;
+  }
+
+  if (cmd === 'cookie' && args[1] === 'keepalive') {
+    // 平台登录 cookie 保活：会话有 TTL（如某些平台 ~7 天），到期前用专用 Chrome 带着有效 cookie
+    //   重访该平台的「登录态页面」(editor/draft/home)，让平台重发/滑动续期 cookie。需先 `up`（桥在跑）。
+    //   用法：cookie keepalive [--platforms a,b] [--days N] [--all] [--dry-run] [--wait ms]
+    const userconfig = require('../lib/userconfig');
+    const formats = require('../lib/formats');
+    const rt = userconfig.runtime();
+    const port = rt.bridge_port || cfg.defaultPort();
+    const execOnBridge = (step, timeoutMs) => bc.execStep(step, timeoutMs || 60000, { port });
+    const matrix = formats.matrix().platforms || {};
+    const plats = vals('--platforms').flatMap((v) => String(v).split(',')).map((s) => s.trim()).filter(Boolean);
+    const days = Number(val('--days', '4'));
+    const threshold = Number.isFinite(days) && days >= 0 ? days : 4;
+    const refreshAll = has('--all');
+    const dry = has('--dry-run');
+    const waitMs = Number(val('--wait', '8000')) || 8000;
+    const names = plats.length ? plats : Object.keys(matrix).filter((p) => matrix[p] && (matrix[p].editor_url || matrix[p].login_url));
+    if (!names.length) { out({ ok: false, error: '没有可选平台' }); return 2; }
+    const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
+    const urls = [];
+    for (const p of names) {
+      const v = matrix[p] || {};
+      const u = v.editor_url || v.draft_url || v.login_url;
+      if (u) urls.push(u);
+      for (const d of (v.domains || [])) urls.push('https://' + String(d).replace(/^\./, '') + '/');
+    }
+    const ex = await execOnBridge({ step_id: 'cookie-keepalive-read', do: { action: 'cookies_export', urls } }, 180000).catch((e) => ({ ok: false, error: String(e.message || e) }));
+    if (!ex || !ex.ok || !ex.detail) { out({ ok: false, error: (ex && ex.error) || '读取 cookie 失败：先运行 srvprice-client up' }); return 6; }
+    const allCookies = ex.detail.cookies || [];
+    const nowSec = Date.now() / 1000;
+    const results = [];
+    for (const p of names) {
+      const v = matrix[p] || {};
+      const home = v.editor_url || v.draft_url || v.login_url || ('https://' + ((v.domains || [''])[0] || ''));
+      const host = hostOf(home);
+      const mine = allCookies.filter((c) => {
+        const d = String(c.domain || '').replace(/^\./, '');
+        return host && (d === host || host.endsWith('.' + d) || d.endsWith('.' + host));
+      });
+      let maxExp = 0;
+      for (const c of mine) { const e = Number(c.expires); if (Number.isFinite(e) && e > nowSec && e > maxExp) maxExp = e; }
+      const daysLeft = maxExp > 0 ? Math.round(((maxExp - nowSec) / 86400) * 10) / 10 : null;
+      const entry = { platform: p, cookies: mine.length, days_left: daysLeft };
+      if (!mine.length) { entry.action = 'no_cookies'; results.push(entry); continue; }
+      const need = refreshAll || (daysLeft != null && daysLeft <= threshold);
+      if (!need) { entry.action = 'ok'; results.push(entry); continue; }
+      if (dry) { entry.action = 'would_refresh'; results.push(entry); continue; }
+      try {
+        const op = await execOnBridge({ step_id: 'cookie-keepalive-open', do: { action: 'open', url: home, new_tab: true } }, 30000);
+        if (!op || op.ok === false) { entry.action = 'open_failed'; entry.error = (op && op.error) || 'open failed'; results.push(entry); continue; }
+        await new Promise((r) => setTimeout(r, waitMs));
+        await execOnBridge({ step_id: 'cookie-keepalive-close', do: { action: 'close', match: host } }, 20000).catch(() => null);
+        entry.action = 'refreshed';
+      } catch (e) { entry.action = 'error'; entry.error = String(e.message || e).slice(0, 200); }
+      results.push(entry);
+    }
+    out({ ok: true, port, threshold_days: threshold, dry_run: dry, results });
+    return 0;
+  }
+
+  if (cmd === 'free' && args[1] === 'connect') {
+    // 领取后把已到手的免费 key 自动双写：① 本地 srv-vault ② tokenexchage(user_keys) → 上架（可自用/可买卖）。
+    //   --dry-run 只读 canonical 打印将抓取的 vendor/key页/将上架参数（离线可跑，不碰浏览器）。
+    const fc = require('../lib/freeconnect');
+    const vendorArg = String(val('--vendor', ''));
+    const dry = has('--dry-run');
+    const names = vendorArg ? vendorArg.split(',').map((s) => s.trim()).filter(Boolean) : fc.allVendors();
+    if (dry) {
+      const canon = await fc.fetchCanonical();
+      const plans = names.map((v) => {
+        const page = fc.pageFor(v);
+        const off = fc.offeringFor(canon, v);
+        return { vendor: v, platform: page ? page.platform : null, key_url: page ? page.key_url : null, vault: page ? page.vault_name : null, list_as: off ? (off.has_quota ? 'free' : 'paid') : null, offering: off };
+      });
+      out({ ok: true, dry_run: true, canonical: fc.CANONICAL_URL, canonical_ok: !!canon, plans });
+      return 0;
+    }
+    const canon = await fc.fetchCanonical();
+    const fromVault = has('--from-vault');
+    const results = [];
+    for (const v of names) {
+      const page = fc.pageFor(v);
+      if (!page) { results.push({ vendor: v, ok: false, error: '无 key 页映射（data/free-key-pages.json）' }); continue; }
+      if (fromVault) { results.push(await fc.connectFromVault(v, fc.offeringFor(canon, v))); continue; }
+      results.push(await fc.connectOne(page, fc.offeringFor(canon, v), { captureOnly: has('--capture-only') }));
+    }
+    out({ ok: results.every((r) => r.ok), results });
+    return results.every((r) => r.ok) ? 0 : 6;
   }
 
   if (cmd === 'article' && args[1] === 'push') {

@@ -1,6 +1,6 @@
 {
-  "registry_version": "2026.12.10.1",
-  "updated_at": "2026-12-10",
+  "registry_version": "2026.12.12.1",
+  "updated_at": "2026-12-12",
   "sections": [
     { "id": "server", "name": "服务器 / 云主机", "one_liner": "按配置和三年总成本比价、选型、看优惠" },
     { "id": "model", "name": "大模型 / API", "one_liner": "推荐模型、找免费额度、领取 API key" },
@@ -56,6 +56,30 @@
       "human_gates": ["vendor_login", "captcha"],
       "command": "srvprice-client quota claim --vendor <vendor>",
       "demo": "srvprice-client quota models --vendor <vendor>"
+    },
+    {
+      "id": "model.freequota_connect",
+      "section": "model",
+      "name": "添加免费额度",
+      "one_liner": "领取免费额度后自动抓 key 入 vault + tokenexchage 并上架（可自用/可买卖，额度用尽硬停）",
+      "triggers": ["额度", "领取", "上架", "接入"],
+      "status": "beta",
+      "needs": ["vendor_login", "bridge_up"],
+      "human_gates": ["vendor_login", "captcha"],
+      "command": "srvprice-client free connect --vendor <vendor>",
+      "demo": "srvprice-client free connect --dry-run"
+    },
+    {
+      "id": "model.free_models",
+      "section": "model",
+      "name": "聚合免费模型",
+      "one_liner": "聚合各平台免费模型清单（智谱/Agnes/OpenRouter/硅基/Poixe/AIHubmix 等），盘点并接入聚合器",
+      "triggers": ["模型", "免费", "聚合"],
+      "status": "beta",
+      "needs": [],
+      "human_gates": [],
+      "command": "srvprice-client free connect --all --dry-run",
+      "demo": "srvprice-client free connect --dry-run"
     },
     {
       "id": "domain.compare",
