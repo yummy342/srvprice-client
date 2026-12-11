@@ -70,10 +70,10 @@ srvprice-client --version
 没有就一律用 npx（不要 `npm i -g` 除非用户要求）：
 
 ```bash
-npx -y srvprice-client@0.2.9 <command>
+npx -y srvprice-client@0.2.10 <command>
 ```
 
-下文用 `SPC` 代指 `srvprice-client` 或 `npx -y srvprice-client@0.2.9`。
+下文用 `SPC` 代指 `srvprice-client` 或 `npx -y srvprice-client@0.2.10`。
 
 ## 主流程
 

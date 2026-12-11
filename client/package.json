@@ -1,6 +1,6 @@
 {
   "name": "srvprice-client",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "description": "srvprice client：服务器/模型/域名/建站/营销发布能力，经能力注册表路由给 agent；含浏览器扩展、本地桥、MCP 与多平台发布管路",
   "type": "commonjs",
   "bin": {

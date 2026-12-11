@@ -3077,7 +3077,20 @@ async function main() {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(r, null, 2) + '\n');
     let sent = null;
-    if (has('--notify')) sent = await notifylib.send(r);
+    if (has('--notify')) {
+      // 提醒邮件是月付权益：发送前查 srvprice 权益，免费用户只保留站内清单。
+      const ent = await require('../lib/marketing_api').entitlement();
+      const allowed = !!(ent && ent.ok && ent.features && ent.features.usage_reminders);
+      if (!allowed) {
+        const up = (ent && (ent.upgrade || (ent.entitlement && ent.entitlement.upgrade))) || {};
+        sent = { ok: false, skipped: true, reason: 'pro_required',
+                 message: '提醒邮件仅对 srvprice 月付 Pro 开放；本次只写本地提醒清单，不发邮件。',
+                 upgrade_url: up.url || 'https://www.srvprice.com/account#plan' };
+        console.error(sent.message);
+      } else {
+        sent = await notifylib.send(r);
+      }
+    }
     out({ ok: true, file, days: r.days, count: r.count, items: r.items, notify: sent });
     return sent && sent.ok === false && !sent.skipped ? 6 : 0;
   }

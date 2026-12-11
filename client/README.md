@@ -50,10 +50,10 @@ srvprice-client marketing run --file article.md --platforms zhihu,csdn --confirm
 - 没有封面/图片会显式记录“纯文本”，不会静默降级。
 - `preview` 未确认会停下并给出 resume 命令；平台没登录/扩展没连会停在 login 人工门。
 
-## 发布快速开始（0.2.9）
+## 发布快速开始（0.2.10）
 
 ```bash
-npm i -g srvprice-client@0.2.9     # 或直接 npx -y srvprice-client@0.2.9 <cmd>
+npm i -g srvprice-client@0.2.10     # 或直接 npx -y srvprice-client@0.2.10 <cmd>
 srvprice-client setup && srvprice-client login   # login 在终端里输入账号密码
 srvprice-client up
 ```
