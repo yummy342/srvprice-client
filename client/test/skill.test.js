@@ -17,6 +17,10 @@ test('skill install 到项目目录并写版本标记', () => {
     const dest = path.join(dir, '.claude', 'skills', 'srv-publish');
     assert.ok(fs.existsSync(path.join(dest, 'SKILL.md')));
     assert.ok(fs.existsSync(path.join(dest, 'references', 'failure-playbook.md')));
+    // 一句话入口技能也要装
+    const srvDest = path.join(dir, '.claude', 'skills', 'srvc');
+    assert.ok(fs.existsSync(path.join(srvDest, 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(srvDest, '.installed-from')));
     const marker = fs.readFileSync(path.join(dest, '.installed-from'), 'utf8').trim();
     assert.strictEqual(marker, require('../package.json').version);
     const st = skill.status({ project: true });

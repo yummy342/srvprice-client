@@ -3,6 +3,12 @@
 > 面向 agent / 用户的稳定功能清单。MCP 工具 14 个；CLI 命令按能力线分组。
 > 当前版本：仓库 0.2.15（npm latest 0.2.14，0.2.15 未发布）。
 
+## 一句话启动
+
+- 终端/agent 里输入 **`srvc`**：直接输出 7 个主功能菜单。
+- Claude Code 技能：**`/srvc`**（`init` 会同时安装 `srv-publish` 与 `srvc` 两个技能）。
+- MCP 已接入时：调用 `srvprice_main_features` 取同一份菜单。
+
 ## 0. MCP 接入后的 7 个主功能（用户视角）
 
 > 接入时 `initialize` 会先列出这 7 项；工具 `srvprice_main_features` 可随时重取；CLI `features` 同源。

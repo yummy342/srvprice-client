@@ -310,7 +310,9 @@ function daemonState() {
 
 async function main() {
   if (!cmd) {
-    process.stdout.write(capabilities.mapText() + '\n');
+    // 一句话启动：`srvc`（或 node bin/srvprice-client.js）直接给 7 个主功能菜单。
+    process.stdout.write(require('../lib/main_features').text() + '\n');
+    process.stdout.write('\n一句话启动：srvc ｜ 全部命令：srvc --help ｜ 能力地图：srvc capabilities\n');
     return 0;
   }
 
@@ -320,7 +322,7 @@ async function main() {
       '  start [--pair]            起本地桥（127.0.0.1:8790；--pair 自动打开配对页）',
       '  status                    配置 / 流程库概览',
       '  capabilities [--json]     能力地图 / 给 agent 的稳定契约',
-      '  features [--json]         接入 MCP 后的 5 个主要功能（用户视角）',
+      '  features [--json]         接入 MCP 后的 7 个主要功能（用户视角）',
       '  init [--yes]              安装 SKILL 到 agent；--yes 同时写 MCP 配置',
       '  mcp serve                 MCP stdio server（能力目录 + 固定管路入口）',
       '  marketing demo            营销试跑：不登录、不真发，先看发布计划',
