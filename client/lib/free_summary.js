@@ -55,6 +55,7 @@ function buildSummary(args) {
 
   const quota = [];
   let totalTokens = 0;
+  let expiredTokens = 0;
   let dailyTokens = 0;
   for (const vendor of Object.keys(QUOTA_META)) {
     if (EXCLUDED.has(vendor)) continue;
@@ -62,7 +63,10 @@ function buildSummary(args) {
     const rows = byVendor[vendor] || [];
     const status = pickStatus(rows);
     const label = meta.label || (rows[0] && rows[0].vendor_display) || vendor;
-    if (meta.total_tokens) totalTokens += meta.total_tokens;
+    if (meta.total_tokens) {
+      if (status === 'expired') expiredTokens += meta.total_tokens;
+      else totalTokens += meta.total_tokens;
+    }
     if (meta.daily_tokens) dailyTokens += meta.daily_tokens;
     quota.push({
       vendor: vendor, label: label, status: status, status_label: STATUS_LABEL[status] || status,
@@ -95,21 +99,27 @@ function buildSummary(args) {
     lines.push(`- ${q.label}：${q.display}（${q.status_label}）`);
   }
   const totalBits = [];
-  if (totalTokens) totalBits.push(`可确认的一次性 Token 额度合计约 ${fmtTokens(totalTokens)}`);
-  if (dailyTokens) totalBits.push(`另有每日额度 ${fmtTokens(dailyTokens)}/日`);
+  if (totalTokens) totalBits.push(`当前可用的一次性 Token 额度约 ${fmtTokens(totalTokens)}`);
+  if (expiredTokens) totalBits.push(`另有已过期 ${fmtTokens(expiredTokens)}（不计入）`);
+  if (dailyTokens) totalBits.push(`每日额度 ${fmtTokens(dailyTokens)}/日`);
   lines.push('');
   lines.push(totalBits.length ? totalBits.join('；') + '。' : '部分平台额度以控制台为准。');
   lines.push('');
-  lines.push(`【免费模型】共 ${modelTotal} 个，当前可用 ${modelAvailable} 个`);
-  for (const m of freeModels) {
-    lines.push(`- ${m.label}：${m.count} 个（${m.status_label}）`);
+  lines.push(`【免费模型】当前可用 ${modelAvailable} 个`
+    + (modelTotal > modelAvailable ? `（另有 ${modelTotal - modelAvailable} 个已过期/下线，不计入）` : ''));
+  for (const m of freeModels.filter((x) => x.status === 'available')) {
+    lines.push(`- ${m.label}：${m.count} 个`);
+  }
+  const dead = freeModels.filter((x) => x.status !== 'available');
+  if (dead.length) {
+    lines.push(`已过期/下线（不计入）：${dead.map((m) => `${m.label} ${m.count} 个（${m.status_label}）`).join('、')}`);
   }
   lines.push('');
   lines.push('说明：领取/实名/验证码由用户本人完成；免费额度与免费模型以平台当期规则为准，过期或渠道下线会标注。');
 
   return {
     generated_from: args && args.source || 'canonical',
-    quota: { rows: quota, total_tokens: totalTokens || null, daily_tokens: dailyTokens || null },
+    quota: { rows: quota, total_tokens: totalTokens || null, expired_tokens: expiredTokens || null, daily_tokens: dailyTokens || null },
     free_models: { rows: freeModels, total: modelTotal, available: modelAvailable },
     text: lines.join('\n')
   };

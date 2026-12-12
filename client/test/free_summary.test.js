@@ -34,12 +34,14 @@ test('免费额度：按平台列出，xunfei 被排除', () => {
   assert.strictEqual(q.label, '七牛 Conatus Free');
 });
 
-test('免费额度：总量合计与每日额度', () => {
+test('免费额度：可用总量与过期部分分开', () => {
   const s = fsummary.buildSummary({ items: ITEMS });
-  // 6500 万 (tokenhub) + 1700 万 (qianfan) + 50 万 (modelverse) = 8250 万
-  assert.strictEqual(s.quota.total_tokens, 82500000);
+  // 可用：6500 万 (tokenhub) + 50 万 (modelverse) = 6550 万；千帆 1700 万已过期单列
+  assert.strictEqual(s.quota.total_tokens, 65500000);
+  assert.strictEqual(s.quota.expired_tokens, 17000000);
   assert.strictEqual(s.quota.daily_tokens, 100000000);
-  assert.match(s.text, /8250 万/);
+  assert.match(s.text, /6550 万/);
+  assert.match(s.text, /1700 万（不计入）/);
   assert.match(s.text, /1 亿\/日/);
 });
 
@@ -50,8 +52,9 @@ test('免费模型：总数 137，可用 32', () => {
   const top = s.free_models.rows[0];
   assert.strictEqual(top.vendor, 'poixe');
   assert.strictEqual(top.count, 80);
-  assert.match(s.text, /共 137 个/);
   assert.match(s.text, /当前可用 32 个/);
+  assert.match(s.text, /另有 105 个已过期\/下线，不计入/);
+  assert.ok(!s.text.includes('共 137 个')); // 不再把头口径写成总数
 });
 
 test('fmtTokens 格式化', () => {
