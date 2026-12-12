@@ -114,11 +114,24 @@ async function myKeys(apiKey) {
   return { ok: r.status === 200, status: r.status, rows: Array.isArray(arr) ? arr : [] };
 }
 
-async function findKeyId(apiKey, platform) {
+// 服务端 kp 预览口径：前 4 + '****' + 后 4（如 sk-a****e704）。
+function keyPreview(k) {
+  const s = String(k == null ? '' : k);
+  return s.length > 8 ? s.slice(0, 4) + '****' + s.slice(-4) : null;
+}
+
+async function findKeyId(apiKey, platform, platformKey) {
   const { rows } = await myKeys(apiKey);
   // 只取自己接入的 key（own）：排除订阅共享(shared)与他人挂靠(is_market)，且未停用 —— 否则上架会报「这把 key 不属于你」。
-  const hit = rows.find((x) => x && String(x.platform) === String(platform) && !x.is_market && !x.shared && !x.disabled);
-  return hit ? hit.id : null;
+  const own = rows.filter((x) => x && String(x.platform) === String(platform) && !x.is_market && !x.shared && !x.disabled);
+  // 同一平台可能已有多把 key：给了明文就必须按预览精确匹配；
+  // 匹配不到返回 null（=「还没入库」），让调用方去 add-key，绝不能回退到别的旧 key。
+  const pv = platformKey ? keyPreview(platformKey) : null;
+  if (pv) {
+    const hit = own.find((x) => x.kp && String(x.kp) === pv);
+    return hit ? hit.id : null;
+  }
+  return own.length ? own[0].id : null;
 }
 
 // 挂牌：{key_id, price_per_1m, [listing_quota_type:'free', quota_total, quota_remaining, expires_at|daily_quota, quota_source_ref, owner,...]}
@@ -133,8 +146,15 @@ async function myOfferings(apiKey) {
   return { ok: r.status === 200, status: r.status, data: r.json };
 }
 
+// 撤下自己的挂单（控制台同款：POST .../offerings/:id/withdraw {api_key}）。
+async function withdrawOffering(apiKey, offeringId) {
+  const r = await postJson('/api/gateway/usage/offerings/' + encodeURIComponent(offeringId) + '/withdraw', { api_key: apiKey });
+  const ok = r.status === 200 && r.json && r.json.code === 200;
+  return { ok: ok, status: r.status, msg: (r.json && r.json.msg) || r.text };
+}
+
 module.exports = {
   BASE, CONSOLE_URL, KEY_STORAGE, KEY_STORAGES,
   captureKey, closeTab, getJson, sanitize,
-  postJson, addKey, myKeys, findKeyId, createOffering, myOfferings
+  postJson, addKey, myKeys, findKeyId, keyPreview, createOffering, myOfferings, withdrawOffering
 };

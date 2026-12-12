@@ -10,6 +10,13 @@ test('tokenexchage：base URL 与只读端点常量', () => {
   assert.deepStrictEqual(tx.KEY_STORAGES, ['tx_api_key', 'fm_key']);
 });
 
+test('tokenexchage：keyPreview 与服务端 kp 口径一致（前4****后4）', () => {
+  assert.strictEqual(tx.keyPreview('qdOn1234567890ABCD8FJQ'), 'qdOn****8FJQ');
+  assert.strictEqual(tx.keyPreview('sk-abcdefgh1234e704'), 'sk-a****e704');
+  assert.strictEqual(tx.keyPreview('short'), null);
+  assert.strictEqual(tx.keyPreview(null), null);
+});
+
 test('tokenexchage：sanitize 递归移除 key 类字段', () => {
   const input = {
     offering_id: 'o1',

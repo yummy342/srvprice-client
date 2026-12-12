@@ -9,7 +9,7 @@
     "silicon":    { "key_url": "https://cloud.siliconflow.cn/account/ak",           "vault_name": "MODEL_SILICONFLOW_KEY", "env": "SILICONFLOW_API_KEY", "platform": "silicon" },
     "poixe":      { "key_url": "https://poixe.com/token",                           "vault_name": "MODEL_POIXE_KEY",      "env": "POIXE_API_KEY",      "platform": "poixe" },
     "aihubmix":   { "key_url": "https://aihubmix.com/token",                        "vault_name": "MODEL_AIHUBMIX_KEY",   "env": "AIHUBMIX_API_KEY",   "platform": "aihubmix" },
-    "qiniu":      { "key_url": "https://portal.qiniu.com/ai/model/apikey",          "vault_name": "MODEL_QINIU_KEY",      "env": "QINIU_API_KEY",      "platform": "qiniu" },
+    "qiniu":      { "key_url": "https://portal.qiniu.com/ai-inference/api-key",      "vault_name": "MODEL_QINIU_KEY",      "env": "QINIU_API_KEY",      "platform": "qiniu" },
     "tokenhub":   { "key_url": "https://console.cloud.tencent.com/tokenhub",        "vault_name": "MODEL_TENCENT_KEY",    "env": "TENCENT_API_KEY",    "platform": "tencent" }
   }
 }

@@ -52,6 +52,7 @@ function offeringFor(canon, vendor) {
   const expires = (it.validity && it.validity.expires_at) || null;
   const daily = q.daily_quota || null;
   return {
+    model: it.model_id || null,
     quota_total: total,
     quota_remaining: total,
     daily_quota: daily,
@@ -101,19 +102,34 @@ function _mask(s) {
 }
 
 // 一把 raw key：add-key 入 tokenexchage → 反查 key_id → 上架（额度类 free / 模型类 paid）。connectOne 与 connectFromVault 复用，避免漂移。
+// 打码/占位值绝不能当 key 用（vault-cli 输出脱敏会把真 key 换成 [REDACTED]）。
+function isPlaceholderKey(k) {
+  const s = String(k == null ? '' : k).trim();
+  return !s || /^\s*\[REDACTED\]\s*$/i.test(s) || /\*{4}/.test(s);
+}
+
 async function publishKey(apiKey, platform, raw, offering) {
-  const add = await tx.addKey(apiKey, platform, raw);
-  if (!add.ok) return { ok: false, add_key: 'fail', error: _mask(add.msg) };
-  const keyId = await tx.findKeyId(apiKey, platform);
-  if (!keyId) return { ok: false, add_key: 'ok', key_id: null, error: '反查 key_id 失败' };
+  if (isPlaceholderKey(raw)) return { ok: false, error: 'key 为空或被打码（拒绝上架）：请用连接器在 vault 子进程内取用明文' };
+  // 幂等：这把 key 已在本账号下（按预览匹配）就不再 add-key，避免重复插入 user_keys。
+  let addTag = 'existing';
+  let keyId = await tx.findKeyId(apiKey, platform, raw);
+  if (!keyId) {
+    const add = await tx.addKey(apiKey, platform, raw);
+    if (!add.ok) return { ok: false, add_key: 'fail', error: _mask(add.msg) };
+    addTag = 'ok';
+    keyId = await tx.findKeyId(apiKey, platform, raw);
+    if (!keyId) return { ok: false, add_key: 'ok', key_id: null, error: '反查 key_id 失败' };
+  }
   const off = offering || {};
   const hasQuota = !!off.has_quota;
+  const base = { key_id: keyId, price_per_1m: 1 };
+  if (off.model) base.model = off.model;
   const payload = hasQuota
-    ? Object.assign({ key_id: keyId, price_per_1m: 1, listing_quota_type: 'free', quota_source: 'srvprice_client_free_quota' }, off)
-    : { key_id: keyId, price_per_1m: 1 };
+    ? Object.assign(base, { listing_quota_type: 'free', quota_source: 'srvprice_client_free_quota' }, off)
+    : base;
   delete payload.has_quota;
   const cr = await tx.createOffering(apiKey, payload);
-  return { ok: cr.ok, add_key: 'ok', key_id: keyId, list_as: hasQuota ? 'free' : 'paid', offering: cr.ok ? cr.data : ('fail:' + _mask(cr.msg)) };
+  return { ok: cr.ok, add_key: addTag, key_id: keyId, list_as: hasQuota ? 'free' : 'paid', offering: cr.ok ? cr.data : ('fail:' + _mask(cr.msg)) };
 }
 
 // 抓 key → 入 vault → 入 tokenexchage user_keys → 上架。opts: {offering, dryRun}
@@ -136,27 +152,31 @@ async function connectOne(page, offering, opts) {
   }
 }
 
-// 从 vault 直推 tokenexchage：key 已在 vault（如七牛验证码后已入库），无需回页面重抓。
-// 经 vault-cli 读原始 key 到父进程（短暂内存），父进程做 add-key + 上架，用完即清。
+// 从 vault 直推 tokenexchage：key 已在 vault，无需回页面重抓。
+// ★ key 不出 vault 边界：整个「用 key」动作在 vault-cli run 的子进程里执行（vault-cli 会脱敏子进程 stdout，
+//   若把 key 打成 stdout 再读回父进程，只会拿到 [REDACTED]）。子进程只回结果 JSON，不含明文。
 async function connectFromVault(vendor, offering) {
   const page = pageFor(vendor);
   if (!page) return { vendor: vendor, ok: false, error: '无 key 页映射（data/free-key-pages.json）' };
   const { spawnSync } = require('child_process');
   const vaultCli = require('./vault').vaultCli();
-  const printer = path.join(__dirname, '..', 'tools', 'print-vault-env.js');
-  const pr = spawnSync(process.execPath, [vaultCli, 'run', page.vault_name, 'node "' + printer + '" ' + page.env],
-    { encoding: 'utf8', timeout: 30000, windowsHide: true });
-  let raw = String(pr.stdout || '').trim();
-  if (!raw) return { vendor: vendor, ok: false, error: 'vault 读取失败: ' + (String(pr.stderr || '').slice(0, 160) || page.vault_name + ' 无值') };
-  const out = { vendor: vendor, platform: page.platform };
-  try {
-    const tk = await tx.captureKey();
-    if (!tk.ok) { out.ok = false; out.error = 'tokenexchage 未登录: ' + _mask(tk.error); return out; }
-    Object.assign(out, await publishKey(tk.key, page.platform, raw, offering));
-    return out;
-  } finally {
-    raw = null;
+  const worker = path.join(__dirname, '..', 'tools', 'vault-connect-one.js');
+  // vault-cli run 不透传自定义 env、且会脱敏子进程输出 —— 上架元数据（无密文）走 argv base64。
+  const offB64 = Buffer.from(JSON.stringify(offering || null), 'utf8').toString('base64');
+  const cmd = '"' + process.execPath + '" "' + worker + '" ' + vendor + ' ' + offB64;
+  const pr = spawnSync(process.execPath, [vaultCli, 'run', page.vault_name, cmd], {
+    encoding: 'utf8', timeout: 120000, windowsHide: true
+  });
+  const outText = String(pr.stdout || '').trim();
+  const lines = outText.split(/\r?\n/).filter(Boolean);
+  let res = null;
+  try { res = JSON.parse(lines[lines.length - 1]); } catch (_) {}
+  if (!res || typeof res !== 'object') {
+    return { vendor: vendor, ok: false, error: 'vault 子进程无有效结果: ' + (String(pr.stderr || '').trim().slice(0, 200) || outText.slice(0, 200) || 'empty') };
   }
+  res.vendor = vendor;
+  if (!res.platform) res.platform = page.platform;
+  return res;
 }
 
-module.exports = { CANONICAL_URL, pageFor, allVendors, fetchCanonical, offeringFor, captureVendorKey, publishKey, connectOne, connectFromVault };
+module.exports = { CANONICAL_URL, pageFor, allVendors, fetchCanonical, offeringFor, captureVendorKey, publishKey, isPlaceholderKey, connectOne, connectFromVault };
