@@ -14,7 +14,10 @@ const SNAPSHOT_URL = process.env.SRVPRICE_MODEL_SNAPSHOT || 'https://www.srvpric
 const MARKET_URL = (process.env.SRVPRICE_MARKET_URL || 'https://tokenexchage.com') + '/api/gateway/usage/listings';
 const VENDORS = require('../data/model-vendors.json');
 const CAPS = require('../data/platform-capabilities.json');
-const SAVINGS = require('../data/savings-options.json');
+// 价格快照优先（具体数字）；没有快照时回退到只有入口的 savings-options。
+let SAVINGS;
+try { SAVINGS = require('../data/savings-snapshot.json'); }
+catch (_) { SAVINGS = require('../data/savings-options.json'); }
 
 // snapshot vendor_key → tokenexchage 市场 platform slug
 const MARKET_PLATFORM = {
@@ -132,11 +135,56 @@ const SAVINGS_KEY = {
 function savingsFor(vendorKey) {
   const key = SAVINGS_KEY[vendorKey] || vendorKey;
   const v = (SAVINGS.vendors || {})[key] || {};
-  return { resource_packs: v.resource_packs || [], savings_plans: v.savings_plans || [] };
+  return {
+    resource_packs: v.resource_packs || [],
+    savings_plans: v.savings_plans || [],
+    token_plans: v.token_plans || [],
+    as_of: SAVINGS.as_of || null
+  };
+}
+
+function fmtPack(p) {
+  const bits = [];
+  if (p.price_cny != null) bits.push('¥' + p.price_cny);
+  if (p.tokens) bits.push(fmtTokens(p.tokens) + ' Tokens');
+  if (p.validity) bits.push(p.validity);
+  return p.name + (bits.length ? '：' + bits.join('，') : '');
+}
+
+function fmtSavings(p) {
+  const bits = [];
+  if (p.discount) bits.push(p.discount);
+  if (p.min_commit_cny_per_month != null) bits.push('¥' + p.min_commit_cny_per_month + '/月起');
+  if (Array.isArray(p.terms_months)) bits.push(p.terms_months.join('/') + ' 个月');
+  if (p.note) bits.push(p.note);
+  return p.name + (bits.length ? '：' + bits.join('；') : '');
+}
+
+function fmtTokenPlan(p) {
+  const bits = [];
+  if (p.price_cny_per_month != null) bits.push('¥' + p.price_cny_per_month + '/月');
+  else if (p.price_usd_per_month != null) bits.push('$' + p.price_usd_per_month + '/月');
+  else if (p.min_price_cny_per_month != null) bits.push('¥' + p.min_price_cny_per_month + '/月起');
+  if (p.price_cny_per_million_tokens != null) bits.push('¥' + p.price_cny_per_million_tokens + '/百万 Tokens');
+  if (p.promo_price_cny != null) bits.push('活动 ¥' + p.promo_price_cny);
+  if (p.credits != null) bits.push(String(p.credits) + (typeof p.credits === 'number' ? ' 积分' : ''));
+  if (p.tokens) bits.push(p.tokens);
+  if (p.quota) bits.push(p.quota);
+  if (p.afp) bits.push(p.afp + ' AFP');
+  if (p.annual_cny) bits.push('年付 ¥' + p.annual_cny);
+  return p.name + (bits.length ? '：' + bits.join('；') : '');
+}
+
+function fmtTokens(n) {
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n >= 1e8) return (n / 1e8).toFixed(1).replace(/\.?0+$/, '') + ' 亿';
+  if (n >= 1e4) return (n / 1e4).toFixed(0) + ' 万';
+  return String(n);
 }
 
 function describeMatch(item, modelName, marketRows) {
   const cap = capsFor(vendorAlias(item.vendor_key));
+  const sv = savingsFor(item.vendor_key);
   const plan = planRow(cap);
   const out = {
     vendor: item.vendor, vendor_key: item.vendor_key, model: modelName,
@@ -144,8 +192,10 @@ function describeMatch(item, modelName, marketRows) {
     free_tier: item.free_tier || null, free_quota: item.quota || null, free_expiry: item.expiry || null,
     plan: plan, plan_steps: item.plan_steps || (cap && cap.plans && cap.plans.steps) || null,
     rebate: item.rebate || null, price_source_url: item.price_source_url || null,
-    resource_packs: savingsFor(item.vendor_key).resource_packs,
-    savings_plans: savingsFor(item.vendor_key).savings_plans,
+    resource_packs: sv.resource_packs,
+    savings_plans: sv.savings_plans,
+    token_plans: sv.token_plans,
+    savings_as_of: sv.as_of,
     market: marketFor(marketRows, item.vendor_key, modelName),
     savings: []
   };
@@ -185,7 +235,8 @@ async function findForModel(model, opts) {
     lines.push('可换完整模型名，或先查平台套餐：plan token。');
     return { ok: false, error: 'model not found', source: snap.source, matches: [], suggestions: near, text: lines.join('\n') };
   }
-  lines.push(`模型「${q}」的省钱方案（数据源：${snap.source}）：`);
+  const asOf = (matches[0] && matches[0].savings_as_of) || SAVINGS.as_of || '—';
+  lines.push(`模型「${q}」的省钱方案（价格快照 ${asOf}；额度数据源：${snap.source}）：`);
   for (const m of matches) {
     lines.push('');
     lines.push(`■ ${m.vendor}（${m.vendor_key}${m.channel ? '，' + m.channel : ''}）`);
@@ -193,11 +244,12 @@ async function findForModel(model, opts) {
     lines.push(`1) 免费额度：${m.free_tier ? m.free_tier + (m.free_quota ? '；' + m.free_quota : '') + (m.free_expiry ? '；有效期 ' + m.free_expiry : '') : '无 / 以控制台为准'}`);
     if (m.resource_packs.length) {
       lines.push('2) 资源包：');
-      for (const p of m.resource_packs) lines.push(`   - ${p.name}${p.price ? '（' + p.price + '）' : '（价格以控制台为准）'}${p.url ? ' 入口 ' + p.url : ''}${p.note ? '；' + p.note : ''}`);
-    } else lines.push('2) 资源包：暂无公开资源包（以控制台为准）');
+      m.resource_packs.slice(0, 4).forEach((p) => lines.push('   - ' + fmtPack(p)));
+      if (m.resource_packs.length > 4) lines.push(`   - …共 ${m.resource_packs.length} 档`);
+    } else lines.push('2) 资源包：暂无公开定价资源包');
     if (m.savings_plans.length) {
       lines.push('3) 节省计划：');
-      for (const p of m.savings_plans) lines.push(`   - ${p.name}${p.price ? '（' + p.price + '）' : '（以官方规则为准）'}${p.url ? ' 入口 ' + p.url : ''}${p.note ? '；' + p.note : ''}`);
+      m.savings_plans.forEach((p) => lines.push('   - ' + fmtSavings(p)));
     } else lines.push('3) 节省计划：暂无公开节省计划');
     if (m.market && m.market.length) {
       lines.push(`4) tokenexchage 其他卖家：${m.market.length} 条在售`);
@@ -209,9 +261,15 @@ async function findForModel(model, opts) {
     } else {
       lines.push('4) tokenexchage 其他卖家：暂无该平台在售' + (mk.ok ? '' : '（市场不可达）'));
     }
-    if (m.plan) lines.push(`5) Token Plan：${m.plan.summary || '可订阅'}${m.plan.price_hint ? '；参考价 ' + m.plan.price_hint : ''}${m.plan.url ? '；入口 ' + m.plan.url : ''}`);
-    else if (m.plan_steps) lines.push(`5) Token Plan：${m.plan_steps}`);
-    else lines.push('5) Token Plan：暂无订阅套餐');
+    if (m.token_plans && m.token_plans.length) {
+      lines.push('5) Token Plan（价格快照）：');
+      m.token_plans.slice(0, 5).forEach((p) => lines.push('   - ' + fmtTokenPlan(p)));
+      if (m.token_plans.length > 5) lines.push(`   - …共 ${m.token_plans.length} 档`);
+    } else if (m.plan) {
+      lines.push(`5) Token Plan：${m.plan.summary || '可订阅'}${m.plan.price_hint ? '；参考价 ' + m.plan.price_hint : ''}${m.plan.url ? '；入口 ' + m.plan.url : ''}`);
+    } else if (m.plan_steps) {
+      lines.push(`5) Token Plan：${m.plan_steps}`);
+    } else lines.push('5) Token Plan：暂无订阅套餐');
     if (m.rebate && m.rebate.plan) lines.push(`- 返利：${m.rebate.plan}${m.rebate.type ? '（' + m.rebate.type + '）' : ''}`);
     if (m.price_source_url) lines.push(`- 按量价目：${m.price_source_url}`);
     lines.push('- 建议：先用免费额度；有预付需求再看资源包/节省计划；固定用量可对比 Token Plan；也可看 tokenexchage 其他卖家在售。');
@@ -219,11 +277,31 @@ async function findForModel(model, opts) {
   return { ok: true, model: q, source: snap.source, matches: matches, text: lines.join('\n') };
 }
 
+// 平台 id（capabilities）→ 价格快照 vendor key
+const SNAPSHOT_KEY = {
+  ali: 'bailian', huoshan: 'ark', baidu: 'qianfan', hunyuan: 'tokenhub',
+  xunfei: 'xunfei', qiniu: 'qiniu', zhipu: 'zhipu', minimax: 'minimax',
+  novita: 'novita', mistral: 'mistral', agnes: 'agnes', silicon: 'silicon'
+};
+
+function snapshotPlans(platformId) {
+  const key = SNAPSHOT_KEY[platformId] || platformId;
+  const v = (SAVINGS.vendors || {})[key] || {};
+  return v.token_plans || [];
+}
+
 // 选 Token Plan：按平台/模型列出
 async function tokenPlans(opts) {
   opts = opts || {};
   const platform = String(opts.platform || '').trim();
   let rows = (CAPS.platforms || []).map(planRow).filter(Boolean);
+  rows = rows.map((r) => {
+    const tp = snapshotPlans(r.platform);
+    if (!tp.length) return Object.assign({}, r, { plans: [], plan_count: 0 });
+    return Object.assign({}, r, {
+      plans: tp, plan_count: tp.length, price_hint: fmtTokenPlan(tp[0])
+    });
+  });
   let modelVendors = null;
   if (opts.model) {
     const snap = await loadSnapshot();
@@ -246,10 +324,16 @@ async function tokenPlans(opts) {
     });
   }
   rows.sort((a, b) => (a.price_hint ? 0 : 1) - (b.price_hint ? 0 : 1) || a.label.localeCompare(b.label));
-  const lines = ['可选的 Token Plan / 订阅套餐（入口需用户本人点击，登录/付款为人工门）：'];
+  const lines = [`可选的 Token Plan / 订阅套餐（价格快照 ${SAVINGS.as_of || '—'}；入口需用户本人点击，登录/付款为人工门）：`];
   if (!rows.length) lines.push('没有匹配的套餐。可用 plan token 看全部，或换平台/模型。');
   for (const r of rows) {
-    lines.push(`- ${r.label}${r.price_hint ? '：' + r.price_hint : ''}${r.summary ? '；' + r.summary : ''}${r.url ? '；入口 ' + r.url : ''}`);
+    if (r.plans && r.plans.length) {
+      lines.push(`- ${r.label}（${r.plans.length} 档${r.url ? '；入口 ' + r.url : ''}）：`);
+      r.plans.slice(0, 6).forEach((p) => lines.push('   - ' + fmtTokenPlan(p)));
+      if (r.plans.length > 6) lines.push(`   - …共 ${r.plans.length} 档`);
+    } else {
+      lines.push(`- ${r.label}${r.price_hint ? '：' + r.price_hint : ''}${r.summary ? '；' + r.summary : ''}${r.url ? '；入口 ' + r.url : ''}`);
+    }
   }
   return { ok: true, count: rows.length, rows: rows, text: lines.join('\n') };
 }

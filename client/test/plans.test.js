@@ -15,8 +15,8 @@ test('指定的模型找节省方案：命中平台并给出免费/套餐/价目
   assert.ok(/阿里|百炼/.test(m.vendor));
   assert.match(r.text, /qwen4-max/);
   assert.match(r.text, /建议/);
-  // 阿里云百炼在 capabilities 里有套餐说明
-  assert.match(r.text, /套餐|订阅/);
+  // 5 类里的具体项（资源包/节省计划/Token Plan 至少命中一类）
+  assert.match(r.text, /资源包|节省计划|Token Plan/);
 });
 
 test('节省方案覆盖 5 类：免费/资源包/节省计划/市场/Token Plan', async () => {
@@ -27,8 +27,12 @@ test('节省方案覆盖 5 类：免费/资源包/节省计划/市场/Token Plan
   assert.match(t, /3\) 节省计划/);
   assert.match(t, /4\) tokenexchage 其他卖家/);
   assert.match(t, /5\) Token Plan/);
-  assert.match(t, /百炼模型资源包/);
-  assert.match(t, /阿里云节省计划/);
+  assert.match(t, /价格快照 2026-12-13/);
+  assert.match(t, /qwen-plus 1200 万 Tokens：¥11\.66/);
+  assert.match(t, /qwen-max 3900 万 Tokens：¥125/);
+  assert.match(t, /共 7 档/);
+  assert.match(t, /AI 通用型节省计划：最高 5\.3 折/);
+  assert.match(t, /¥1000\/月起/);
 });
 
 test('marketFor：按平台/模型过滤并按价排序', () => {
@@ -57,12 +61,21 @@ test('找不到模型：返回相近建议而不是报错崩掉', async () => {
   assert.ok(Array.isArray(r.suggestions));
 });
 
-test('Token Plan：按平台筛选 xunfei，带参考价和入口', async () => {
+test('Token Plan：按平台筛选 xunfei，带具体档位和入口', async () => {
   const r = await plans.tokenPlans({ platform: 'xunfei' });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.count, 1);
   assert.ok(r.rows[0].url.includes('xfyun.cn'));
-  assert.match(String(r.rows[0].price_hint || ''), /¥/);
+  assert.strictEqual(r.rows[0].plans.length, 3);
+  assert.match(r.text, /¥200\/月/);
+  assert.match(r.text, /¥2000\/月/);
+});
+
+test('Token Plan：qianfan 显示具体档位价格', async () => {
+  const r = await plans.tokenPlans({ platform: 'qianfan' });
+  assert.strictEqual(r.count, 1);
+  assert.match(r.text, /¥9\.9\/月/);
+  assert.match(r.text, /活动 ¥4\.9/);
 });
 
 test('Token Plan：平台别名 qianfan 能命中 baidu', async () => {
