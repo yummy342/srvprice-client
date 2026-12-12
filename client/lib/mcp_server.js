@@ -30,7 +30,7 @@ function toolList() {
     inputSchema: { type: 'object', properties: {} },
   }, {
     name: 'srvprice_find_plan',
-    description: '指定模型找节省方案：免费额度 / 订阅套餐 / 返利 / 按量价目，并给出先后建议。',
+    description: '指定模型找节省方案：①免费额度 ②资源包 ③节省计划 ④tokenexchage 其他卖家在售 ⑤Token Plan，附返利与按量价目和先后建议。',
     inputSchema: {
       type: 'object',
       properties: {

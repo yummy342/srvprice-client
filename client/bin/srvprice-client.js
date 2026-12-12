@@ -380,7 +380,7 @@ async function main() {
       '  cookie keepalive [--platforms a,b] [--days N] [--all] [--dry-run]',
       '                            到期前用专用 Chrome 重访平台续期登录 Cookie（需先 up）',
       '  quota summary [--json]    免费资源总览：可领免费额度（平台+总量）与免费模型（平台+数量）',
-      '  plan find --model <name>  指定模型找节省方案（免费额度/订阅套餐/返利/按量价目）',
+      '  plan find --model <name>  指定模型找节省方案（免费额度/资源包/节省计划/市场卖家/Token Plan）',
       '  plan token [--platform X] [--model Y]  选 Token Plan：列出可订阅套餐、参考价和入口',
       '  referral list|open <id>    推荐配置：服务端签名校验后列出；open 需用户显式执行（不静默打开）',
       '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run] [--model M]',
