@@ -3,6 +3,18 @@
 > 面向 agent / 用户的稳定功能清单。MCP 工具 14 个；CLI 命令按能力线分组。
 > 当前版本：仓库 0.2.15（npm latest 0.2.14，0.2.15 未发布）。
 
+## 0. MCP 接入后的 7 个主功能（用户视角）
+
+> 接入时 `initialize` 会先列出这 7 项；工具 `srvprice_main_features` 可随时重取；CLI `features` 同源。
+
+1. **营销发布新建**：写稿/配图并发布到你自己的平台账号（默认草稿）。工具 `srvprice_marketing_publish`。
+2. **免费模型接入**：盘点各平台免费模型清单并接入聚合/上架。工具 `srvprice_model_free_models`、`srvprice_model_freequota_connect`。
+3. **免费额度接入**：控制台领取免费额度 → 抓 key 入 vault → 上架 tokenexchage。工具 `srvprice_model_freequota`、`srvprice_model_freequota_connect`。
+4. **大模型节省方案**：指定模型的 5 类省钱方案（免费/资源包/节省计划/市场在售/Token Plan）。工具 `srvprice_find_plan`、`srvprice_model_savings_plan`、`srvprice_token_plans`。
+5. **服务器节省方案**：按配置与三年总成本比价，含新客优惠、续费价与套餐建议。工具 `srvprice_server_compare`、`srvprice_server_purchase`。
+6. **域名比价**：首年/续费/转移价跨注册商比较与购买入口。工具 `srvprice_domain_compare`。
+7. **建站方案**：选型、成本估算与上线检查清单/模板建议（即将上线）。工具 `srvprice_site_guide`。
+
 ## A. 模型省钱与免费资源（本次重点）
 
 ### A1. MCP 工具

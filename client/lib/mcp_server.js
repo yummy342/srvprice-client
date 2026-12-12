@@ -7,6 +7,7 @@ const capabilities = require('./capabilities');
 const pipeline = require('./pipeline');
 const freeSummary = require('./free_summary');
 const plans = require('./plans');
+const mainFeatures = require('./main_features');
 
 function freeSummaryText() {
   try { return freeSummary.loadSummary().text; } catch (_) { return ''; }
@@ -23,6 +24,10 @@ function toolList() {
   const tools = [{
     name: 'srvprice_capabilities',
     description: '列出 srvprice client 的全部能力、状态、触发说法和试跑命令。任何“推广/发文章/选服务器/领额度”的问题先调它确认。',
+    inputSchema: { type: 'object', properties: {} },
+  }, {
+    name: 'srvprice_main_features',
+    description: 'MCP 接入后的 7 个主要功能：营销发布新建、免费模型接入、免费额度接入、大模型节省方案、服务器节省方案、域名比价、建站方案；含对应工具与命令。',
     inputSchema: { type: 'object', properties: {} },
   }, {
     name: 'srvprice_free_summary',
@@ -113,8 +118,8 @@ async function handle(msg) {
       capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
       serverInfo: { name: 'srvprice', version: pkgVersion },
       // 每次 MCP 接入都下发「全功能提示」+ 免费资源说明（可领额度/免费模型，用户一眼能看懂）。
-      instructions: capabilities.mapText() + (freeSummaryText() ? '\n\n' + freeSummaryText() : '')
-        + '\n\n指定模型想省钱：调用 srvprice_find_plan（输入模型名，给出免费额度/订阅套餐/返利/按量价目）；要选订阅套餐：调用 srvprice_token_plans。',
+      instructions: mainFeatures.text() + '\n\n' + capabilities.mapText()
+        + (freeSummaryText() ? '\n\n' + freeSummaryText() : ''),
     };
   }
   if (method === 'ping') return {};
@@ -128,6 +133,19 @@ async function handle(msg) {
                                hash: capabilities.hash(),
                                sections: capabilities.sections(),
                                capabilities: capabilities.list() }, null, 2) }] };
+    }
+    if (name === 'srvprice_main_features') {
+      return { content: [
+        { type: 'text', text: mainFeatures.text() },
+        { type: 'text', text: JSON.stringify(mainFeatures.FEATURES, null, 2) }
+      ] };
+    }
+    if (name === 'srvprice_model_savings_plan') {
+      const r = await plans.findForModel(args.model);
+      return { content: [
+        { type: 'text', text: r.text || r.error || '未找到' },
+        { type: 'text', text: JSON.stringify({ ok: r.ok, model: r.model || args.model, matches: r.matches || [], suggestions: r.suggestions || [] }, null, 2) }
+      ] };
     }
     if (name === 'srvprice_free_summary') {
       const s = freeSummary.loadSummary();

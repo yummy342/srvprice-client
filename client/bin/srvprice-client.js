@@ -320,6 +320,7 @@ async function main() {
       '  start [--pair]            起本地桥（127.0.0.1:8790；--pair 自动打开配对页）',
       '  status                    配置 / 流程库概览',
       '  capabilities [--json]     能力地图 / 给 agent 的稳定契约',
+      '  features [--json]         接入 MCP 后的 5 个主要功能（用户视角）',
       '  init [--yes]              安装 SKILL 到 agent；--yes 同时写 MCP 配置',
       '  mcp serve                 MCP stdio server（能力目录 + 固定管路入口）',
       '  marketing demo            营销试跑：不登录、不真发，先看发布计划',
@@ -4075,6 +4076,14 @@ async function main() {
     const r = await stt.transcribe(file, { lang: val('--lang', 'zh') });
     out(r);
     return r.ok ? 0 : 6;
+  }
+
+  if (cmd === 'features') {
+    // MCP 接入后的 5 个主要功能（用户视角菜单）
+    const mf = require('../lib/main_features');
+    if (has('--json')) out({ features: mf.FEATURES });
+    else console.log(mf.text());
+    return 0;
   }
 
   if (cmd === 'plan') {
