@@ -4,6 +4,7 @@
   "note": "免费平台 → 取 API key 的页面 + vault 条目名/env + tokenexchage platform 名。key_url 为各平台控制台取 key 页，可能需要按实际调整。",
   "vendors": {
     "zhipu":      { "key_url": "https://bigmodel.cn/usercenter/proj-mgmt/apikeys", "vault_name": "MODEL_ZHIPU_KEY",      "env": "ZHIPUAI_API_KEY",    "platform": "zhipu" },
+    "cohere":     { "key_url": "https://dashboard.cohere.com/api-keys",              "vault_name": "MODEL_COHERE_KEY",     "env": "COHERE_API_KEY",     "platform": "cohere" },
     "agnes":      { "key_url": "https://platform.agnes-ai.com/",                    "vault_name": "MODEL_AGNES_KEY",      "env": "AGNES_API_KEY",      "platform": "agnes" },
     "openrouter": { "key_url": "https://openrouter.ai/settings/keys",               "vault_name": "MODEL_OPENROUTER_KEY", "env": "OPENROUTER_API_KEY", "platform": "openrouter" },
     "silicon":    { "key_url": "https://cloud.siliconflow.cn/account/ak",           "vault_name": "MODEL_SILICONFLOW_KEY", "env": "SILICONFLOW_API_KEY", "platform": "silicon" },

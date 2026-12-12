@@ -8,7 +8,7 @@
       "mode": "inspect",
       "claim_url": "https://bailian.console.aliyun.com/cn-beijing/costing-balance/free-quota",
       "login_url": "https://bailian.console.aliyun.com/",
-      "notes": "控制台「免费额度」页；新用户额度自动发放，无领取按钮；记录有额度模型数/到期时间。"
+      "notes": "控制台「免费额度」页；新用户额度自动发放，无领取按钮；记录有额度模型数/到期时间。 今日实测：DashScope key 免费额度已耗尽（FreeTierOnly），需充值或关闭仅免费模式。"
     },
     {
       "vendor": "qiniu",
@@ -141,7 +141,7 @@
         "agnes-image-2.1-flash",
         "agnes-video-v2.0"
       ],
-      "notes": "文本/图像/视频核心模型无限期免费，限流约 20 RPM、无 SLA；Pro 收费。国内站 platform.agnes-ai.cn。"
+      "notes": "文本/图像/视频核心模型无限期免费，限流约 20 RPM、无 SLA；Pro 收费。国内站 platform.agnes-ai.cn。 今日实测：agnes-3.0-flash 可调用，已上架 tokenexchage（platform agnes）。"
     },
     {
       "vendor": "cohere",
@@ -149,7 +149,7 @@
       "mode": "inspect",
       "claim_url": "https://dashboard.cohere.com/api-keys",
       "login_url": "https://dashboard.cohere.com/",
-      "notes": "注册后自动提供 free trial key（限速），无需绑卡；登录后可在 dashboard 直接创建/查看，额度/限速以控制台为准。"
+      "notes": "注册后自动提供 free trial key（限速），无需绑卡；登录后可在 dashboard 直接创建/查看，额度/限速以控制台为准。 今日实测：key 可调用（command-a-03-2025），已上架（platform cohere）。"
     },
     {
       "vendor": "mistral",
@@ -157,7 +157,7 @@
       "mode": "inspect",
       "claim_url": "https://console.mistral.ai/api-keys",
       "login_url": "https://console.mistral.ai/",
-      "notes": "Free mode：无需信用卡，按限速免费调用；具体额度未公布。"
+      "notes": "Free mode：无需信用卡，按限速免费调用；具体额度未公布。 今日实测：中枢网关 PLAT_ENDPOINT 无 mistral 路由，暂不上架。"
     },
     {
       "vendor": "openrouter",
@@ -191,7 +191,7 @@
       "mode": "inspect",
       "claim_url": "https://astraflow.ucloud.cn/experience-modelverse/text-model",
       "login_url": "https://astraflow.ucloud.cn/",
-      "notes": "注册即送 Modelverse 免费调用额度 + Sandbox 体验资格；档案另记 50 万 tokens + 生图 5 张（旧资料，需登录核对）。"
+      "notes": "注册即送 Modelverse 免费调用额度 + Sandbox 体验资格；档案另记 50 万 tokens + 生图 5 张（旧资料，需登录核对）。 今日实测：qwen3.8-flash 可调用（api.modelverse.cn），已上架（platform astraflow）。"
     },
     {
       "vendor": "dmx",
@@ -232,7 +232,7 @@
       "parser": "aihubmix-doc",
       "full_text": true,
       "wait_ms": 9000,
-      "notes": "免费模型为 -free 后缀；官网模型列表不标注免费，清单见官方博客。新账号 10 次免费调用；充值 $1 后每日 100 次 / 1M tokens（全免费模型共享）。最近实测文档列出 27 个 -free ID。2026-12-06 实测：国内 DNS 污染（解析到 Facebook IP），真实 IP 34.110.243.254 亦 TLS 重置，需代理才能抓取。"
+      "notes": "免费模型为 -free 后缀；官网模型列表不标注免费，清单见官方博客。新账号 10 次免费调用；充值 $1 后每日 100 次 / 1M tokens（全免费模型共享）。最近实测文档列出 27 个 -free ID。2026-12-06 实测：国内 DNS 污染（解析到 Facebook IP），真实 IP 34.110.243.254 亦 TLS 重置，需代理才能抓取。 今日实测：:free 模型均返回 no_available_channel（渠道下线），暂不上架。"
     },
     {
       "vendor": "poixe",
@@ -242,7 +242,7 @@
       "card_selector": "tr",
       "parser": "poixe-pricing",
       "wait_ms": 15000,
-      "notes": "模型名以 :free 结尾免费调用；价格表标 free 的模型可加 :free。每日免费配额分大杯/小杯两组、各组独立、每日自动刷新（首页说明）。最近实测 82 个。2026-12-06 实测：国内 DNS 污染（解析到 Facebook IP），真实 IP 104.21.75.2/172.67.209.147 亦重置，需代理才能抓取。"
+      "notes": "模型名以 :free 结尾免费调用；价格表标 free 的模型可加 :free。每日免费配额分大杯/小杯两组、各组独立、每日自动刷新（首页说明）。最近实测 82 个。2026-12-06 实测：国内 DNS 污染（解析到 Facebook IP），真实 IP 104.21.75.2/172.67.209.147 亦重置，需代理才能抓取。 今日实测：vault key 返回 Incorrect API key，需重取后再上架。"
     }
   ]
 }
