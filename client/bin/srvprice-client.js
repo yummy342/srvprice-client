@@ -378,8 +378,8 @@ async function main() {
       '                            把本机 cookie 包元数据（数量/账号/机器哈希/IP）上报 console，不含 cookie 值',
       '  cookie keepalive [--platforms a,b] [--days N] [--all] [--dry-run]',
       '                            到期前用专用 Chrome 重访平台续期登录 Cookie（需先 up）',
-      '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run]',
-      '                            领取后把免费 key 入 vault+tokenexchage 并上架；--dry-run 仅打印计划；--from-vault 用 vault 已有 key；--capture-only 用已显示 key 的当前页(仍会上架)',
+      '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run] [--model M]',
+      '                            领取后把免费 key 入 vault+tokenexchage 并上架；--dry-run 仅打印计划；--from-vault 用 vault 已有 key；--capture-only 用已显示 key 的当前页(仍会上架)；--model 指定上架的免费模型',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
       '                            用本机浏览器把文章推到 CSDN（默认存草稿）',
       '  article publish csdn|zhihu --article <draftId> [--keep-tabs]',
@@ -2154,13 +2154,20 @@ async function main() {
     //   --dry-run 只读 canonical 打印将抓取的 vendor/key页/将上架参数（离线可跑，不碰浏览器）。
     const fc = require('../lib/freeconnect');
     const vendorArg = String(val('--vendor', ''));
+    const modelOverride = String(val('--model', '') || '').trim();
     const dry = has('--dry-run');
     const names = (vendorArg && !has('--all')) ? vendorArg.split(',').map((s) => s.trim()).filter(Boolean) : fc.allVendors();
+    const offeringForVendor = (canon, v) => {
+      const base = fc.offeringFor(canon, v);
+      if (!modelOverride) return base;
+      // 一把 key 只能挂一条 listing：用 --model 指定该平台上架的免费模型。
+      return Object.assign({ has_quota: false }, base || {}, { model: modelOverride });
+    };
     if (dry) {
       const canon = await fc.fetchCanonical();
       const plans = names.map((v) => {
         const page = fc.pageFor(v);
-        const off = fc.offeringFor(canon, v);
+        const off = offeringForVendor(canon, v);
         return { vendor: v, platform: page ? page.platform : null, key_url: page ? page.key_url : null, vault: page ? page.vault_name : null, list_as: off ? (off.has_quota ? 'free' : 'paid') : null, offering: off };
       });
       out({ ok: true, dry_run: true, canonical: fc.CANONICAL_URL, canonical_ok: !!canon, plans });
@@ -2173,8 +2180,9 @@ async function main() {
     for (const v of names) {
       const page = fc.pageFor(v);
       if (!page) { results.push({ vendor: v, ok: false, error: '无 key 页映射（data/free-key-pages.json）' }); continue; }
-      if (fromVault) { results.push(await fc.connectFromVault(v, fc.offeringFor(canon, v))); continue; }
-      results.push(await fc.connectOne(page, fc.offeringFor(canon, v), { captureOnly: has('--capture-only') }));
+      const off = offeringForVendor(canon, v);
+      if (fromVault) { results.push(await fc.connectFromVault(v, off)); continue; }
+      results.push(await fc.connectOne(page, off, { captureOnly: has('--capture-only') }));
     }
     out({ ok: results.every((r) => r.ok), results });
     return results.every((r) => r.ok) ? 0 : 6;

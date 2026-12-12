@@ -10,6 +10,14 @@
     "poixe":      { "key_url": "https://poixe.com/token",                           "vault_name": "MODEL_POIXE_KEY",      "env": "POIXE_API_KEY",      "platform": "poixe" },
     "aihubmix":   { "key_url": "https://aihubmix.com/token",                        "vault_name": "MODEL_AIHUBMIX_KEY",   "env": "AIHUBMIX_API_KEY",   "platform": "aihubmix" },
     "qiniu":      { "key_url": "https://portal.qiniu.com/ai-inference/api-key",      "vault_name": "MODEL_QINIU_KEY",      "env": "QINIU_API_KEY",      "platform": "qiniu" },
-    "tokenhub":   { "key_url": "https://console.cloud.tencent.com/tokenhub",        "vault_name": "MODEL_TENCENT_KEY",    "env": "TENCENT_API_KEY",    "platform": "tencent" }
+    "modelverse": { "key_url": "https://astraflow.ucloud.cn/experience-modelverse/text-model", "vault_name": "MODEL_MODELVERSE_KEY", "env": "MODELVERSE_API_KEY", "platform": "astraflow" },
+    "ark":        { "key_url": "https://console.volcengine.com/ark/region:cn-beijing/apiKey", "vault_name": "MODEL_VOLCENGINE_KEY", "env": "VOLCENGINE_API_KEY", "platform": "bytedance" },
+    "deepseek":   { "key_url": "https://platform.deepseek.com/api_keys",              "vault_name": "MODEL_DEEPSEEK_KEY",   "env": "DEEPSEEK_API_KEY",  "platform": "deepseek" },
+    "kimi":       { "key_url": "https://platform.moonshot.cn/console/api-keys",       "vault_name": "MODEL_KIMI_KEY",       "env": "MOONSHOT_API_KEY",  "platform": "kimi" },
+    "minimax":    { "key_url": "https://platform.minimaxi.com/user-center/basic-information/interface-key", "vault_name": "MODEL_MINIMAX_KEY", "env": "MODEL_API_KEY", "platform": "minimax" },
+    "novita":     { "key_url": "https://novita.ai/settings/key-management",          "vault_name": "MODEL_NOVITA_KEY",     "env": "NOVITA_API_KEY",    "platform": "novita" },
+    "dmx":        { "key_url": "https://www.dmxapi.cn/console/token",               "vault_name": "MODEL_DMX_KEY",        "env": "DMX_API_KEY",       "platform": "dmxapi" },
+    "tokenhub":   { "key_url": "https://console.cloud.tencent.com/tokenhub",        "vault_name": "MODEL_TENCENT_KEY",    "env": "TENCENT_API_KEY",    "platform": "tencent" },
+    "xunfei":     { "key_url": "https://maas.xfyun.cn/",                             "vault_name": "MODEL_XUNFEI_KEY",     "env": "XUNFEI_API_KEY",     "platform": "xunfei" }
   }
 }
