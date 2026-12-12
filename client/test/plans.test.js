@@ -28,11 +28,30 @@ test('节省方案覆盖 5 类：免费/资源包/节省计划/市场/Token Plan
   assert.match(t, /4\) tokenexchage 其他卖家/);
   assert.match(t, /5\) Token Plan/);
   assert.match(t, /价格快照 2026-12-13/);
-  assert.match(t, /qwen-plus 1200 万 Tokens：¥11\.66/);
-  assert.match(t, /qwen-max 3900 万 Tokens：¥125/);
-  assert.match(t, /共 7 档/);
+  // qwen4-max 没有对应的公开资源包（qwen-plus/max 的包不适用于它）
+  assert.match(t, /暂无公开定价资源包/);
   assert.match(t, /AI 通用型节省计划：最高 5\.3 折/);
   assert.match(t, /¥1000\/月起/);
+});
+
+test('资源包按模型过滤：qwen-plus 只看到 qwen-plus 的包', async () => {
+  const r = await plans.findForModel('qwen-plus');
+  assert.match(r.text, /qwen-plus 1200 万 Tokens：¥11\.66/);
+  assert.match(r.text, /qwen-plus 1\.1 亿 Tokens：¥114\.4/);
+  assert.ok(!r.text.includes('qwen-max 1800 万 Tokens'));
+});
+
+test('DeepSeek V4.1 Flash：用 model_hosts 补充火山/百炼/ModelVerse/Mistral', async () => {
+  const r = await plans.findForModel('deepseek-v4.1-flash');
+  assert.strictEqual(r.ok, true);
+  const vs = r.matches.map((m) => m.vendor);
+  assert.ok(vs.some((v) => /火山/.test(v)));
+  assert.ok(vs.some((v) => /阿里/.test(v)));
+  assert.ok(vs.some((v) => /ModelVerse/.test(v)));
+  assert.ok(vs.some((v) => /Mistral/.test(v)));
+  assert.match(r.text, /Agent Plan Small：¥40\/月/);
+  assert.match(r.text, /C 类/);
+  assert.match(r.text, /ModelVerse/);
 });
 
 test('marketFor：按平台/模型过滤并按价排序', () => {

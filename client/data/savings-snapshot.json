@@ -5,123 +5,562 @@
   "vendors": {
     "bailian": {
       "token_plans": [
-        { "name": "Token Plan（39 元起）", "price_cny_per_month": 39, "note": "活动价/档位以购买页为准", "url": "https://bailian.console.aliyun.com/", "source": "阿里云百炼 2026 活动页", "as_of": "2026-12-13" }
+        {
+          "name": "Token Plan（39 元起）",
+          "price_cny_per_month": 39,
+          "note": "活动价/档位以购买页为准",
+          "url": "https://bailian.console.aliyun.com/",
+          "source": "阿里云百炼 2026 活动页",
+          "as_of": "2026-12-13"
+        }
       ],
       "resource_packs": [
-        { "name": "qwen-plus 1200 万 Tokens", "price_cny": 11.66, "tokens": 12000000, "validity": "3/6/12 个月", "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package", "source": "阿里云百炼文档", "as_of": "2026-12-13" },
-        { "name": "qwen-plus 1.1 亿 Tokens", "price_cny": 114.4, "tokens": 110000000, "validity": "3/6/12 个月", "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package", "source": "阿里云百炼文档", "as_of": "2026-12-13" },
-        { "name": "qwen-max 1800 万 Tokens", "price_cny": 57.6, "tokens": 18000000, "validity": "1 年", "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package", "source": "阿里云百炼文档", "as_of": "2026-12-13" },
-        { "name": "qwen-max 3900 万 Tokens", "price_cny": 125, "tokens": 39000000, "validity": "1 年", "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package", "source": "阿里云百炼文档", "as_of": "2026-12-13" },
-        { "name": "qwen-max 3.9 亿 Tokens", "price_cny": 1250, "tokens": 390000000, "validity": "1 年", "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package", "source": "阿里云百炼文档", "as_of": "2026-12-13" },
-        { "name": "qwen-max 11.7 亿 Tokens", "price_cny": 3750, "tokens": 1170000000, "validity": "1 年", "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package", "source": "阿里云百炼文档", "as_of": "2026-12-13" },
-        { "name": "qwen-max 19.5 亿 Tokens", "price_cny": 6250, "tokens": 1950000000, "validity": "1 年", "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package", "source": "阿里云百炼文档", "as_of": "2026-12-13" }
+        {
+          "name": "qwen-plus 1200 万 Tokens",
+          "price_cny": 11.66,
+          "tokens": 12000000,
+          "validity": "3/6/12 个月",
+          "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package",
+          "source": "阿里云百炼文档",
+          "as_of": "2026-12-13",
+          "applies_to": [
+            "qwen-plus"
+          ]
+        },
+        {
+          "name": "qwen-plus 1.1 亿 Tokens",
+          "price_cny": 114.4,
+          "tokens": 110000000,
+          "validity": "3/6/12 个月",
+          "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package",
+          "source": "阿里云百炼文档",
+          "as_of": "2026-12-13",
+          "applies_to": [
+            "qwen-plus"
+          ]
+        },
+        {
+          "name": "qwen-max 1800 万 Tokens",
+          "price_cny": 57.6,
+          "tokens": 18000000,
+          "validity": "1 年",
+          "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package",
+          "source": "阿里云百炼文档",
+          "as_of": "2026-12-13",
+          "applies_to": [
+            "qwen-max"
+          ]
+        },
+        {
+          "name": "qwen-max 3900 万 Tokens",
+          "price_cny": 125,
+          "tokens": 39000000,
+          "validity": "1 年",
+          "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package",
+          "source": "阿里云百炼文档",
+          "as_of": "2026-12-13",
+          "applies_to": [
+            "qwen-max"
+          ]
+        },
+        {
+          "name": "qwen-max 3.9 亿 Tokens",
+          "price_cny": 1250,
+          "tokens": 390000000,
+          "validity": "1 年",
+          "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package",
+          "source": "阿里云百炼文档",
+          "as_of": "2026-12-13",
+          "applies_to": [
+            "qwen-max"
+          ]
+        },
+        {
+          "name": "qwen-max 11.7 亿 Tokens",
+          "price_cny": 3750,
+          "tokens": 1170000000,
+          "validity": "1 年",
+          "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package",
+          "source": "阿里云百炼文档",
+          "as_of": "2026-12-13",
+          "applies_to": [
+            "qwen-max"
+          ]
+        },
+        {
+          "name": "qwen-max 19.5 亿 Tokens",
+          "price_cny": 6250,
+          "tokens": 1950000000,
+          "validity": "1 年",
+          "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package",
+          "source": "阿里云百炼文档",
+          "as_of": "2026-12-13",
+          "applies_to": [
+            "qwen-max"
+          ]
+        }
       ],
       "savings_plans": [
-        { "name": "AI 通用型节省计划", "discount": "最高 5.3 折（约省 47%）", "min_commit_cny_per_month": 1000, "terms_months": [3, 6, 12, 24], "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package", "note": "A 类直供模型打折；C 类（DeepSeek/Kimi/GLM/MiniMax 等）原价 1:1 抵扣不打折；当月额度清零不结转", "source": "阿里云百炼文档", "as_of": "2026-12-13" }
+        {
+          "name": "AI 通用型节省计划",
+          "discount": "最高 5.3 折（约省 47%）",
+          "min_commit_cny_per_month": 1000,
+          "terms_months": [
+            3,
+            6,
+            12,
+            24
+          ],
+          "url": "https://help.aliyun.com/zh/model-studio/savings-plan-and-resource-package",
+          "note": "A 类直供模型打折；C 类（DeepSeek/Kimi/GLM/MiniMax 等）原价 1:1 抵扣不打折；当月额度清零不结转",
+          "source": "阿里云百炼文档",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "tokenhub": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "通用 Lite", "price_cny_per_month": 39, "credits": 780, "tokens": "约 3500 万", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "通用 Standard", "price_cny_per_month": 99, "credits": 1980, "tokens": "约 1 亿", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "通用 Pro", "price_cny_per_month": 299, "credits": 5980, "tokens": "约 3.2 亿", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "通用 Max", "price_cny_per_month": 599, "credits": 11980, "tokens": "约 6.5 亿", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "Hy Lite", "price_cny_per_month": 28, "credits": 560, "tokens": "约 3500 万", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "Hy Standard", "price_cny_per_month": 78, "credits": 1560, "tokens": "约 1 亿", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "Hy Pro", "price_cny_per_month": 238, "credits": 4760, "tokens": "约 3.2 亿", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "Hy Max", "price_cny_per_month": 468, "credits": 9360, "tokens": "约 6.5 亿", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "企业轻享", "price_cny_per_million_tokens": 2, "min_price_cny_per_month": 100, "quota": "5000 万～50 亿 Tokens/月", "note": "Auto 智能路由", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" },
-        { "name": "企业专业", "min_price_cny_per_month": 500, "credits": "5 万积分起", "note": "100 积分 = 1 元；多模型/多 Key", "url": "https://cloud.tencent.com/act/pro/tokenplan", "as_of": "2026-12-13" }
+        {
+          "name": "通用 Lite",
+          "price_cny_per_month": 39,
+          "credits": 780,
+          "tokens": "约 3500 万",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "通用 Standard",
+          "price_cny_per_month": 99,
+          "credits": 1980,
+          "tokens": "约 1 亿",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "通用 Pro",
+          "price_cny_per_month": 299,
+          "credits": 5980,
+          "tokens": "约 3.2 亿",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "通用 Max",
+          "price_cny_per_month": 599,
+          "credits": 11980,
+          "tokens": "约 6.5 亿",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Hy Lite",
+          "price_cny_per_month": 28,
+          "credits": 560,
+          "tokens": "约 3500 万",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Hy Standard",
+          "price_cny_per_month": 78,
+          "credits": 1560,
+          "tokens": "约 1 亿",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Hy Pro",
+          "price_cny_per_month": 238,
+          "credits": 4760,
+          "tokens": "约 3.2 亿",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Hy Max",
+          "price_cny_per_month": 468,
+          "credits": 9360,
+          "tokens": "约 6.5 亿",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "企业轻享",
+          "price_cny_per_million_tokens": 2,
+          "min_price_cny_per_month": 100,
+          "quota": "5000 万～50 亿 Tokens/月",
+          "note": "Auto 智能路由",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "企业专业",
+          "min_price_cny_per_month": 500,
+          "credits": "5 万积分起",
+          "note": "100 积分 = 1 元；多模型/多 Key",
+          "url": "https://cloud.tencent.com/act/pro/tokenplan",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "qianfan": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "个人 Mini 尝鲜版", "price_cny_per_month": 9.9, "promo_price_cny": 4.9, "credits": 1400, "tokens": "约 1000 万", "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" },
-        { "name": "个人 Lite 标准版", "price_cny_per_month": 39, "promo_price_cny": 19.9, "credits": 11500, "tokens": "约 4200 万", "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" },
-        { "name": "个人 Standard", "price_cny_per_month": 100, "promo_price_cny": 49.9, "credits": 22000, "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" },
-        { "name": "个人 Pro 进阶版", "price_cny_per_month": 200, "promo_price_cny": 99.9, "credits": 45000, "tokens": "约 2.3 亿", "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" },
-        { "name": "个人 Max 专业版", "price_cny_per_month": 600, "promo_price_cny": 299.9, "credits": 165000, "tokens": "约 7 亿", "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" },
-        { "name": "企业轻享版（每席）", "price_cny_per_month": 198, "promo_price_cny": 149, "credits": 25000, "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" },
-        { "name": "企业标准版（每席）", "price_cny_per_month": 598, "promo_price_cny": 419, "credits": 70000, "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" },
-        { "name": "企业高级版（每席）", "price_cny_per_month": 1498, "promo_price_cny": 989, "credits": 175000, "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" },
-        { "name": "企业尊享版（每席）", "price_cny_per_month": 2500, "promo_price_cny": 1398, "credits": 250000, "url": "https://cloud.baidu.com/product/ai_benefit.html", "as_of": "2026-12-13" }
+        {
+          "name": "个人 Mini 尝鲜版",
+          "price_cny_per_month": 9.9,
+          "promo_price_cny": 4.9,
+          "credits": 1400,
+          "tokens": "约 1000 万",
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "个人 Lite 标准版",
+          "price_cny_per_month": 39,
+          "promo_price_cny": 19.9,
+          "credits": 11500,
+          "tokens": "约 4200 万",
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "个人 Standard",
+          "price_cny_per_month": 100,
+          "promo_price_cny": 49.9,
+          "credits": 22000,
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "个人 Pro 进阶版",
+          "price_cny_per_month": 200,
+          "promo_price_cny": 99.9,
+          "credits": 45000,
+          "tokens": "约 2.3 亿",
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "个人 Max 专业版",
+          "price_cny_per_month": 600,
+          "promo_price_cny": 299.9,
+          "credits": 165000,
+          "tokens": "约 7 亿",
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "企业轻享版（每席）",
+          "price_cny_per_month": 198,
+          "promo_price_cny": 149,
+          "credits": 25000,
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "企业标准版（每席）",
+          "price_cny_per_month": 598,
+          "promo_price_cny": 419,
+          "credits": 70000,
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "企业高级版（每席）",
+          "price_cny_per_month": 1498,
+          "promo_price_cny": 989,
+          "credits": 175000,
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "企业尊享版（每席）",
+          "price_cny_per_month": 2500,
+          "promo_price_cny": 1398,
+          "credits": 250000,
+          "url": "https://cloud.baidu.com/product/ai_benefit.html",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "zhipu": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "GLM Coding Lite", "price_cny_per_month": 118, "quota": "每周 10,000 积分", "url": "https://www.bigmodel.cn/glm-coding", "as_of": "2026-12-13" },
-        { "name": "GLM Coding Pro", "price_cny_per_month": 538, "quota": "6 倍 Lite 用量", "url": "https://www.bigmodel.cn/glm-coding", "as_of": "2026-12-13" },
-        { "name": "GLM Coding Max", "price_cny_per_month": 1078, "quota": "14 倍 Lite 用量", "url": "https://www.bigmodel.cn/glm-coding", "as_of": "2026-12-13" },
-        { "name": "团队标准席位", "price_cny_per_month": 598, "quota": "每周 66,000 积分/席，起购 2 席", "url": "https://www.bigmodel.cn/glm-coding", "as_of": "2026-12-13" }
+        {
+          "name": "GLM Coding Lite",
+          "price_cny_per_month": 118,
+          "quota": "每周 10,000 积分",
+          "url": "https://www.bigmodel.cn/glm-coding",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "GLM Coding Pro",
+          "price_cny_per_month": 538,
+          "quota": "6 倍 Lite 用量",
+          "url": "https://www.bigmodel.cn/glm-coding",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "GLM Coding Max",
+          "price_cny_per_month": 1078,
+          "quota": "14 倍 Lite 用量",
+          "url": "https://www.bigmodel.cn/glm-coding",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "团队标准席位",
+          "price_cny_per_month": 598,
+          "quota": "每周 66,000 积分/席，起购 2 席",
+          "url": "https://www.bigmodel.cn/glm-coding",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "ark": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "Agent Plan Small", "price_cny_per_month": 40, "afp": 20000, "promo_price_cny": 9.9, "promo_note": "首 2 个月 2.5 折", "annual_cny": 456, "url": "https://www.volcengine.com/activity/agentplan", "as_of": "2026-12-13" },
-        { "name": "Agent Plan Medium", "price_cny_per_month": 200, "afp": 100000, "promo_price_cny": 49.9, "promo_note": "首 2 个月 2.5 折", "annual_cny": 2280, "url": "https://www.volcengine.com/activity/agentplan", "as_of": "2026-12-13" },
-        { "name": "AFP 叠加包", "price_cny_per_afp": 0.002, "url": "https://www.volcengine.com/activity/agentplan", "as_of": "2026-12-13" }
+        {
+          "name": "Agent Plan Small",
+          "price_cny_per_month": 40,
+          "afp": 20000,
+          "promo_price_cny": 9.9,
+          "promo_note": "首 2 个月 2.5 折",
+          "annual_cny": 456,
+          "url": "https://www.volcengine.com/activity/agentplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Agent Plan Medium",
+          "price_cny_per_month": 200,
+          "afp": 100000,
+          "promo_price_cny": 49.9,
+          "promo_note": "首 2 个月 2.5 折",
+          "annual_cny": 2280,
+          "url": "https://www.volcengine.com/activity/agentplan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "AFP 叠加包",
+          "price_cny_per_afp": 0.002,
+          "url": "https://www.volcengine.com/activity/agentplan",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "qiniu": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "OPC 菁英 PersonalStartupV1", "price_cny_per_month": 99, "list_price_cny": 198, "quota": "约 4950 万积分/月（每周刷新）", "note": "个人/小团队入门，限时 5 折", "url": "https://portal.qiniu.com/ai-inference/subscription", "as_of": "2026-12-13" },
-        { "name": "Token Plan Enterprise S", "price_cny_per_month": 2999, "quota": "约 10.7 亿积分/月", "url": "https://portal.qiniu.com/ai-inference/subscription", "as_of": "2026-12-13" },
-        { "name": "Token Plan Enterprise M", "price_cny_per_month": 4999, "quota": "约 20.8 亿积分/月", "url": "https://portal.qiniu.com/ai-inference/subscription", "as_of": "2026-12-13" },
-        { "name": "Token Plan Enterprise B", "price_cny_per_month": 9999, "quota": "约 50 亿积分/月", "note": "包季 4.5 折、包年 4 折", "url": "https://portal.qiniu.com/ai-inference/subscription", "as_of": "2026-12-13" }
+        {
+          "name": "OPC 菁英 PersonalStartupV1",
+          "price_cny_per_month": 99,
+          "list_price_cny": 198,
+          "quota": "约 4950 万积分/月（每周刷新）",
+          "note": "个人/小团队入门，限时 5 折",
+          "url": "https://portal.qiniu.com/ai-inference/subscription",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Token Plan Enterprise S",
+          "price_cny_per_month": 2999,
+          "quota": "约 10.7 亿积分/月",
+          "url": "https://portal.qiniu.com/ai-inference/subscription",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Token Plan Enterprise M",
+          "price_cny_per_month": 4999,
+          "quota": "约 20.8 亿积分/月",
+          "url": "https://portal.qiniu.com/ai-inference/subscription",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Token Plan Enterprise B",
+          "price_cny_per_month": 9999,
+          "quota": "约 50 亿积分/月",
+          "note": "包季 4.5 折、包年 4 折",
+          "url": "https://portal.qiniu.com/ai-inference/subscription",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "minimax": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "M Plan Go", "price_cny_per_month": 49, "annual_cny": 490, "url": "https://www.minimax.cn/m-plan", "as_of": "2026-12-13" },
-        { "name": "M Plan Explore", "price_cny_per_month": 119, "annual_cny": 1190, "quota": "3× Go", "url": "https://www.minimax.cn/m-plan", "as_of": "2026-12-13" },
-        { "name": "M Plan Build", "price_cny_per_month": 469, "annual_cny": 4690, "quota": "12× Go", "url": "https://www.minimax.cn/m-plan", "as_of": "2026-12-13" },
-        { "name": "M Plan Scale", "price_cny_per_month": 1299, "quota": "33× Go", "url": "https://www.minimax.cn/m-plan", "as_of": "2026-12-13" }
+        {
+          "name": "M Plan Go",
+          "price_cny_per_month": 49,
+          "annual_cny": 490,
+          "url": "https://www.minimax.cn/m-plan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "M Plan Explore",
+          "price_cny_per_month": 119,
+          "annual_cny": 1190,
+          "quota": "3× Go",
+          "url": "https://www.minimax.cn/m-plan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "M Plan Build",
+          "price_cny_per_month": 469,
+          "annual_cny": 4690,
+          "quota": "12× Go",
+          "url": "https://www.minimax.cn/m-plan",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "M Plan Scale",
+          "price_cny_per_month": 1299,
+          "quota": "33× Go",
+          "url": "https://www.minimax.cn/m-plan",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "xunfei": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "Token Plan 团队版·标准", "price_cny_per_month": 200, "quota": "20,000 Credits、200 万 TPM，31 天", "url": "https://maas.xfyun.cn/tokenPlan/subscription", "as_of": "2026-12-13" },
-        { "name": "Token Plan 团队版·高级", "price_cny_per_month": 600, "url": "https://maas.xfyun.cn/tokenPlan/subscription", "as_of": "2026-12-13" },
-        { "name": "Token Plan 团队版·尊享", "price_cny_per_month": 2000, "url": "https://maas.xfyun.cn/tokenPlan/subscription", "as_of": "2026-12-13" }
+        {
+          "name": "Token Plan 团队版·标准",
+          "price_cny_per_month": 200,
+          "quota": "20,000 Credits、200 万 TPM，31 天",
+          "url": "https://maas.xfyun.cn/tokenPlan/subscription",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Token Plan 团队版·高级",
+          "price_cny_per_month": 600,
+          "url": "https://maas.xfyun.cn/tokenPlan/subscription",
+          "as_of": "2026-12-13"
+        },
+        {
+          "name": "Token Plan 团队版·尊享",
+          "price_cny_per_month": 2000,
+          "url": "https://maas.xfyun.cn/tokenPlan/subscription",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "novita": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "Coding Plan Lite", "price_usd_per_month": 19.9, "note": "按月可取消；Dedicated Endpoints 另有月付", "url": "https://novita.ai/coding-plan", "as_of": "2026-12-13" }
+        {
+          "name": "Coding Plan Lite",
+          "price_usd_per_month": 19.9,
+          "note": "按月可取消；Dedicated Endpoints 另有月付",
+          "url": "https://novita.ai/coding-plan",
+          "as_of": "2026-12-13"
+        }
       ]
     },
     "mistral": {
       "resource_packs": [],
       "savings_plans": [],
       "token_plans": [
-        { "name": "付费升级计划", "price_cny_per_month": null, "note": "Free 档限速；付费档位价格以订阅页为准", "url": "https://admin.mistral.ai/subscription/upgrade/plans", "as_of": "2026-12-13" }
+        {
+          "name": "付费升级计划",
+          "price_cny_per_month": null,
+          "note": "Free 档限速；付费档位价格以订阅页为准",
+          "url": "https://admin.mistral.ai/subscription/upgrade/plans",
+          "as_of": "2026-12-13"
+        }
       ]
     },
-    "cohere": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "silicon": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "agnes": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "modelverse": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "poixe": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "aihubmix": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "openrouter": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "deepseek": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "kimi": { "resource_packs": [], "savings_plans": [], "token_plans": [] },
-    "stepfun": { "resource_packs": [], "savings_plans": [], "token_plans": [] }
+    "cohere": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "silicon": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "agnes": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "modelverse": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "poixe": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "aihubmix": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "openrouter": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "deepseek": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "kimi": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    },
+    "stepfun": {
+      "resource_packs": [],
+      "savings_plans": [],
+      "token_plans": []
+    }
+  },
+  "model_hosts": {
+    "deepseek-v4.1-flash": {
+      "ark": {
+        "label": "火山方舟",
+        "channel": "domestic",
+        "free_tier": "新用户免费推理额度（以控制台为准）",
+        "price_source_url": "https://www.volcengine.com/pricing",
+        "note": "Agent Plan 覆盖 DeepSeek V4 系列"
+      },
+      "bailian": {
+        "label": "阿里云百炼",
+        "channel": "domestic",
+        "free_tier": "新用户各模型独立额度（通常 100 万 tokens，以控制台为准）",
+        "note": "DeepSeek 属 C 类直供：可抵扣节省计划但不打折"
+      },
+      "modelverse": {
+        "label": "ModelVerse（UCloud 星图）",
+        "channel": "domestic",
+        "free_tier": "注册赠送约 50 万 Tokens + 生图体验",
+        "price_source_url": "https://astraflow.ucloud.cn/experience-modelverse/text-model"
+      },
+      "mistral": {
+        "label": "Mistral",
+        "channel": "foreign",
+        "free_tier": "无 API 免费档（Free mode 不含 API）"
+      }
+    },
+    "qwen-plus": {
+      "bailian": {
+        "label": "阿里云百炼",
+        "channel": "domestic",
+        "free_tier": "新用户各模型独立额度（通常 100 万 tokens，以控制台为准）"
+      }
+    }
   }
 }

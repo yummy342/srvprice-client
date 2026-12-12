@@ -96,14 +96,19 @@ async function marketListings() {
   return { ok: true, rows: rows };
 }
 
+function normModel(s) {
+  // 模型名归一化：忽略大小写、空格、连字符、点等（"DeepSeek V4.1 Flash" == "deepseek-v4.1-flash"）。
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
 function marketFor(rows, vendorKey, model) {
-  const ql = String(model || '').toLowerCase();
+  const ql = normModel(model);
   const want = new Set([String(vendorKey || '').toLowerCase(), vendorAlias(vendorKey).toLowerCase(), String(MARKET_PLATFORM[vendorKey] || '').toLowerCase()].filter(Boolean));
   return (rows || []).filter((r) => {
     const p = String(r.platform || '').toLowerCase();
     if (!want.has(p)) return false;
     if (r.enabled === 0 || r.enabled === false) return false;
-    if (r.model) return String(r.model).toLowerCase().includes(ql);
+    if (r.model) return normModel(r.model).includes(ql);
     return true; // 平台级 listing（model=null）也适用
   }).sort((a, b) => (Number(a.price_per_1m) || 1e9) - (Number(b.price_per_1m) || 1e9)).slice(0, 5);
 }
@@ -182,6 +187,18 @@ function fmtTokens(n) {
   return String(n);
 }
 
+// 模型 → 平台补充表（快照漏挂的平台）：用于在 model-snapshot 缺项时仍能列出资源。
+function hostsFor(q) {
+  const H = SAVINGS.model_hosts || {};
+  const qn = normModel(q);
+  if (!qn) return {};
+  for (const key of Object.keys(H)) {
+    const kn = normModel(key);
+    if (kn === qn || (kn && qn.includes(kn)) || (kn && kn.includes(qn))) return H[key] || {};
+  }
+  return {};
+}
+
 function describeMatch(item, modelName, marketRows) {
   const cap = capsFor(vendorAlias(item.vendor_key));
   const sv = savingsFor(item.vendor_key);
@@ -192,7 +209,11 @@ function describeMatch(item, modelName, marketRows) {
     free_tier: item.free_tier || null, free_quota: item.quota || null, free_expiry: item.expiry || null,
     plan: plan, plan_steps: item.plan_steps || (cap && cap.plans && cap.plans.steps) || null,
     rebate: item.rebate || null, price_source_url: item.price_source_url || null,
-    resource_packs: sv.resource_packs,
+    resource_packs: sv.resource_packs.filter((p) => {
+      if (!Array.isArray(p.applies_to) || !p.applies_to.length) return true;
+      const qn = normModel(modelName);
+      return p.applies_to.some((m) => qn.includes(normModel(m)));
+    }),
     savings_plans: sv.savings_plans,
     token_plans: sv.token_plans,
     savings_as_of: sv.as_of,
@@ -215,17 +236,32 @@ async function findForModel(model, opts) {
   const snap = await loadSnapshot();
   const mk = await marketListings();
   const ql = q.toLowerCase();
+  const qn = normModel(q);
   const matches = [];
   const suggestions = new Set();
   for (const item of snap.items) {
     const models = item.models || [];
-    let hit = models.find((x) => String(x.name || '').toLowerCase() === ql);
-    if (!hit) hit = models.find((x) => String(x.name || '').toLowerCase().includes(ql));
+    let hit = models.find((x) => normModel(x.name) === qn);
+    if (!hit) hit = models.find((x) => qn && normModel(x.name).includes(qn));
     if (!hit && (String(item.vendor || '').toLowerCase().includes(ql) || String(item.vendor_key || '').toLowerCase().includes(ql))) {
       hit = models.find((x) => x.status !== '已下线') || models[0] || { name: q, scene: [], status: null };
     }
     models.forEach((x) => { if (String(x.name || '').length <= 40) suggestions.add(x.name); });
     if (hit) matches.push(describeMatch(item, hit.name || q, mk.rows));
+  }
+  // 快照缺项时，用 model_hosts 补充已知承载平台（如 DeepSeek V4.1 Flash 的火山/百炼/ModelVerse）。
+  const hostMap = hostsFor(q);
+  const seen = new Set(matches.map((m) => vendorAlias(m.vendor_key)));
+  for (const [vk, meta] of Object.entries(hostMap)) {
+    if (seen.has(vendorAlias(vk))) continue;
+    const item = {
+      vendor: meta.label || vk, vendor_key: vk, channel: meta.channel || null,
+      models: [{ name: q, scene: [], status: '在列' }],
+      free_tier: meta.free_tier || null, free_tier_note: null, quota: null, expiry: null,
+      price_source_url: meta.price_source_url || null, rebate: null, plan_steps: meta.note || null
+    };
+    matches.push(describeMatch(item, q, mk.rows));
+    seen.add(vendorAlias(vk));
   }
   const lines = [];
   if (!matches.length) {
@@ -305,10 +341,10 @@ async function tokenPlans(opts) {
   let modelVendors = null;
   if (opts.model) {
     const snap = await loadSnapshot();
-    const ql = String(opts.model).toLowerCase();
+    const ql = normModel(opts.model);
     modelVendors = new Set();
     for (const item of snap.items) {
-      if ((item.models || []).some((x) => String(x.name || '').toLowerCase().includes(ql))) {
+      if ((item.models || []).some((x) => ql && normModel(x.name).includes(ql))) {
         modelVendors.add(vendorAlias(item.vendor_key));
         modelVendors.add(item.vendor_key);
       }
@@ -338,4 +374,4 @@ async function tokenPlans(opts) {
   return { ok: true, count: rows.length, rows: rows, text: lines.join('\n') };
 }
 
-module.exports = { loadSnapshot, findForModel, tokenPlans, describeMatch, marketFor, planRow, priceHint, VENDORS };
+module.exports = { loadSnapshot, findForModel, tokenPlans, describeMatch, marketFor, planRow, priceHint, normModel, VENDORS };
