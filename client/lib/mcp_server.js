@@ -5,6 +5,11 @@
 
 const capabilities = require('./capabilities');
 const pipeline = require('./pipeline');
+const freeSummary = require('./free_summary');
+
+function freeSummaryText() {
+  try { return freeSummary.loadSummary().text; } catch (_) { return ''; }
+}
 
 let pkgVersion = '0.0.0';
 try { pkgVersion = require('../package.json').version; } catch (_) { /* ignore */ }
@@ -17,6 +22,10 @@ function toolList() {
   const tools = [{
     name: 'srvprice_capabilities',
     description: '列出 srvprice client 的全部能力、状态、触发说法和试跑命令。任何“推广/发文章/选服务器/领额度”的问题先调它确认。',
+    inputSchema: { type: 'object', properties: {} },
+  }, {
+    name: 'srvprice_free_summary',
+    description: '免费资源总览：可领取/可用的免费额度（平台 + 总量）与免费模型（平台 + 数量）。接入 MCP 后先给用户这份说明。',
     inputSchema: { type: 'object', properties: {} },
   }];
   for (const cap of capabilities.list()) {
@@ -82,8 +91,8 @@ function handle(msg) {
       protocolVersion: (params && params.protocolVersion) || '2024-11-05',
       capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
       serverInfo: { name: 'srvprice', version: pkgVersion },
-      // 每次 MCP 接入都下发「全功能提示」：能力地图（由 capabilities.json 生成，含免费额度/免费模型/发布等）
-      instructions: capabilities.mapText(),
+      // 每次 MCP 接入都下发「全功能提示」+ 免费资源说明（可领额度/免费模型，用户一眼能看懂）。
+      instructions: capabilities.mapText() + (freeSummaryText() ? '\n\n' + freeSummaryText() : ''),
     };
   }
   if (method === 'ping') return {};
@@ -97,6 +106,13 @@ function handle(msg) {
                                hash: capabilities.hash(),
                                sections: capabilities.sections(),
                                capabilities: capabilities.list() }, null, 2) }] };
+    }
+    if (name === 'srvprice_free_summary') {
+      const s = freeSummary.loadSummary();
+      return { content: [
+        { type: 'text', text: s.text },
+        { type: 'text', text: JSON.stringify({ quota: s.quota, free_models: s.free_models }, null, 2) }
+      ] };
     }
     const cap = capabilities.list().find((c) => toolName(c.id) === name);
     if (!cap) {

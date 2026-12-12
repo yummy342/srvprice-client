@@ -379,6 +379,7 @@ async function main() {
       '                            把本机 cookie 包元数据（数量/账号/机器哈希/IP）上报 console，不含 cookie 值',
       '  cookie keepalive [--platforms a,b] [--days N] [--all] [--dry-run]',
       '                            到期前用专用 Chrome 重访平台续期登录 Cookie（需先 up）',
+      '  quota summary [--json]    免费资源总览：可领免费额度（平台+总量）与免费模型（平台+数量）',
       '  referral list|open <id>    推荐配置：服务端签名校验后列出；open 需用户显式执行（不静默打开）',
       '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run] [--model M]',
       '                            领取后把免费 key 入 vault+tokenexchage 并上架；--dry-run 仅打印计划；--from-vault 用 vault 已有 key；--capture-only 用已显示 key 的当前页(仍会上架)；--model 指定上架的免费模型',
@@ -3331,6 +3332,14 @@ async function main() {
       model_count: vr.model_count, message: w.ok ? null : w.message
     });
     return w.ok ? 0 : 6;
+  }
+
+  if (cmd === 'quota' && args[1] === 'summary') {
+    // 免费资源总览：可领额度（平台+总量）与免费模型（平台+数量）；MCP 的 srvprice_free_summary 同源。
+    const s = require('../lib/free_summary').loadSummary();
+    if (has('--json')) out(s);
+    else console.log(s.text);
+    return 0;
   }
 
   if (cmd === 'quota' && args[1] === 'push') {
