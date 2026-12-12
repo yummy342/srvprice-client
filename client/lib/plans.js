@@ -11,8 +11,19 @@ const fs = require('fs');
 const path = require('path');
 
 const SNAPSHOT_URL = process.env.SRVPRICE_MODEL_SNAPSHOT || 'https://www.srvprice.com/api/model-snapshot';
+const MARKET_URL = (process.env.SRVPRICE_MARKET_URL || 'https://tokenexchage.com') + '/api/gateway/usage/listings';
 const VENDORS = require('../data/model-vendors.json');
 const CAPS = require('../data/platform-capabilities.json');
+const SAVINGS = require('../data/savings-options.json');
+
+// snapshot vendor_key → tokenexchage 市场 platform slug
+const MARKET_PLATFORM = {
+  bailian: 'aliyun', 'aliyun-bailian': 'aliyun', aliyun: 'aliyun',
+  ark: 'bytedance', volcengine: 'bytedance', 'volcengine-ark': 'bytedance',
+  tokenhub: 'tencent', tencent: 'tencent', 'tencent-tokenhub': 'tencent',
+  qianfan: 'baidu', moonshot: 'kimi', kimi: 'kimi',
+  modelverse: 'astraflow', astraflow: 'astraflow'
+};
 
 let _snap = { at: 0, items: null };
 
@@ -74,6 +85,26 @@ function vendorAlias(vendorKey) {
   return map[vendorKey] || vendorKey;
 }
 
+async function marketListings() {
+  if (process.env.SRVPRICE_PLANS_OFFLINE === '1') return { ok: false, error: 'offline', rows: [] };
+  const j = await httpsGetJson(MARKET_URL, 8000);
+  const data = j && (j.data !== undefined ? j.data : j);
+  const rows = Array.isArray(data) ? data : [];
+  return { ok: true, rows: rows };
+}
+
+function marketFor(rows, vendorKey, model) {
+  const ql = String(model || '').toLowerCase();
+  const want = new Set([String(vendorKey || '').toLowerCase(), vendorAlias(vendorKey).toLowerCase(), String(MARKET_PLATFORM[vendorKey] || '').toLowerCase()].filter(Boolean));
+  return (rows || []).filter((r) => {
+    const p = String(r.platform || '').toLowerCase();
+    if (!want.has(p)) return false;
+    if (r.enabled === 0 || r.enabled === false) return false;
+    if (r.model) return String(r.model).toLowerCase().includes(ql);
+    return true; // 平台级 listing（model=null）也适用
+  }).sort((a, b) => (Number(a.price_per_1m) || 1e9) - (Number(b.price_per_1m) || 1e9)).slice(0, 5);
+}
+
 function priceHint(steps) {
   const s = String(steps || '');
   const m = s.match(/(?:¥|￥|\$)\s?\d[\d,.]*(?:\s*\/\s*(?:席\/月|月|季|年|天))?/);
@@ -90,7 +121,21 @@ function planRow(cap) {
   };
 }
 
-function describeMatch(item, modelName) {
+const SAVINGS_KEY = {
+  bailian: 'bailian', 'aliyun-bailian': 'bailian', aliyun: 'bailian',
+  ark: 'ark', huoshan: 'ark', volcengine: 'ark',
+  tokenhub: 'tokenhub', tencent: 'tokenhub', 'tencent-tokenhub': 'tokenhub',
+  qianfan: 'qianfan', baidu: 'qianfan', moonshot: 'kimi', kimi: 'kimi',
+  modelverse: 'modelverse', astraflow: 'modelverse'
+};
+
+function savingsFor(vendorKey) {
+  const key = SAVINGS_KEY[vendorKey] || vendorKey;
+  const v = (SAVINGS.vendors || {})[key] || {};
+  return { resource_packs: v.resource_packs || [], savings_plans: v.savings_plans || [] };
+}
+
+function describeMatch(item, modelName, marketRows) {
   const cap = capsFor(vendorAlias(item.vendor_key));
   const plan = planRow(cap);
   const out = {
@@ -99,6 +144,9 @@ function describeMatch(item, modelName) {
     free_tier: item.free_tier || null, free_quota: item.quota || null, free_expiry: item.expiry || null,
     plan: plan, plan_steps: item.plan_steps || (cap && cap.plans && cap.plans.steps) || null,
     rebate: item.rebate || null, price_source_url: item.price_source_url || null,
+    resource_packs: savingsFor(item.vendor_key).resource_packs,
+    savings_plans: savingsFor(item.vendor_key).savings_plans,
+    market: marketFor(marketRows, item.vendor_key, modelName),
     savings: []
   };
   const m = (item.models || []).find((x) => String(x.name || '').toLowerCase() === String(modelName).toLowerCase());
@@ -115,6 +163,7 @@ async function findForModel(model, opts) {
   const q = String(model || '').trim();
   if (!q) return { ok: false, error: '缺少 model（模型名，如 qwen4-max）', matches: [] };
   const snap = await loadSnapshot();
+  const mk = await marketListings();
   const ql = q.toLowerCase();
   const matches = [];
   const suggestions = new Set();
@@ -126,7 +175,7 @@ async function findForModel(model, opts) {
       hit = models.find((x) => x.status !== '已下线') || models[0] || { name: q, scene: [], status: null };
     }
     models.forEach((x) => { if (String(x.name || '').length <= 40) suggestions.add(x.name); });
-    if (hit) matches.push(describeMatch(item, hit.name || q));
+    if (hit) matches.push(describeMatch(item, hit.name || q, mk.rows));
   }
   const lines = [];
   if (!matches.length) {
@@ -141,13 +190,31 @@ async function findForModel(model, opts) {
     lines.push('');
     lines.push(`■ ${m.vendor}（${m.vendor_key}${m.channel ? '，' + m.channel : ''}）`);
     if (m.model_status) lines.push(`- 模型状态：${m.model_status}${m.scenes && m.scenes.length ? '，场景：' + m.scenes.join('/') : ''}`);
-    if (m.free_tier) lines.push(`- 免费额度：${m.free_tier}${m.free_quota ? '；' + m.free_quota : ''}${m.free_expiry ? '；有效期 ' + m.free_expiry : ''}`);
-    else lines.push('- 免费额度：无 / 以控制台为准');
-    if (m.plan) lines.push(`- 订阅套餐：${m.plan.summary || '可订阅'}${m.plan.price_hint ? '；参考价 ' + m.plan.price_hint : ''}${m.plan.url ? '；入口 ' + m.plan.url : ''}`);
-    else if (m.plan_steps) lines.push(`- 套餐说明：${m.plan_steps}`);
+    lines.push(`1) 免费额度：${m.free_tier ? m.free_tier + (m.free_quota ? '；' + m.free_quota : '') + (m.free_expiry ? '；有效期 ' + m.free_expiry : '') : '无 / 以控制台为准'}`);
+    if (m.resource_packs.length) {
+      lines.push('2) 资源包：');
+      for (const p of m.resource_packs) lines.push(`   - ${p.name}${p.price ? '（' + p.price + '）' : '（价格以控制台为准）'}${p.url ? ' 入口 ' + p.url : ''}${p.note ? '；' + p.note : ''}`);
+    } else lines.push('2) 资源包：暂无公开资源包（以控制台为准）');
+    if (m.savings_plans.length) {
+      lines.push('3) 节省计划：');
+      for (const p of m.savings_plans) lines.push(`   - ${p.name}${p.price ? '（' + p.price + '）' : '（以官方规则为准）'}${p.url ? ' 入口 ' + p.url : ''}${p.note ? '；' + p.note : ''}`);
+    } else lines.push('3) 节省计划：暂无公开节省计划');
+    if (m.market && m.market.length) {
+      lines.push(`4) tokenexchage 其他卖家：${m.market.length} 条在售`);
+      for (const r of m.market.slice(0, 3)) {
+        const q = r.listing_quota_type === 'free' ? '，免费额度' : '';
+        const exp = r.expires_at ? '，至 ' + String(r.expires_at).slice(0, 10) : '';
+        lines.push(`   - ${r.model || '平台级'}：价 ${r.price_per_1m != null ? r.price_per_1m : '?'}/1M${q}${exp}`);
+      }
+    } else {
+      lines.push('4) tokenexchage 其他卖家：暂无该平台在售' + (mk.ok ? '' : '（市场不可达）'));
+    }
+    if (m.plan) lines.push(`5) Token Plan：${m.plan.summary || '可订阅'}${m.plan.price_hint ? '；参考价 ' + m.plan.price_hint : ''}${m.plan.url ? '；入口 ' + m.plan.url : ''}`);
+    else if (m.plan_steps) lines.push(`5) Token Plan：${m.plan_steps}`);
+    else lines.push('5) Token Plan：暂无订阅套餐');
     if (m.rebate && m.rebate.plan) lines.push(`- 返利：${m.rebate.plan}${m.rebate.type ? '（' + m.rebate.type + '）' : ''}`);
     if (m.price_source_url) lines.push(`- 按量价目：${m.price_source_url}`);
-    lines.push('- 建议：先用免费额度；长期固定用量再对比订阅套餐/返利，按需用量走按量。');
+    lines.push('- 建议：先用免费额度；有预付需求再看资源包/节省计划；固定用量可对比 Token Plan；也可看 tokenexchage 其他卖家在售。');
   }
   return { ok: true, model: q, source: snap.source, matches: matches, text: lines.join('\n') };
 }
@@ -187,4 +254,4 @@ async function tokenPlans(opts) {
   return { ok: true, count: rows.length, rows: rows, text: lines.join('\n') };
 }
 
-module.exports = { loadSnapshot, findForModel, tokenPlans, describeMatch, planRow, priceHint, VENDORS };
+module.exports = { loadSnapshot, findForModel, tokenPlans, describeMatch, marketFor, planRow, priceHint, VENDORS };

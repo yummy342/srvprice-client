@@ -19,6 +19,31 @@ test('指定的模型找节省方案：命中平台并给出免费/套餐/价目
   assert.match(r.text, /套餐|订阅/);
 });
 
+test('节省方案覆盖 5 类：免费/资源包/节省计划/市场/Token Plan', async () => {
+  const r = await plans.findForModel('qwen4-max');
+  const t = r.text;
+  assert.match(t, /1\) 免费额度/);
+  assert.match(t, /2\) 资源包/);
+  assert.match(t, /3\) 节省计划/);
+  assert.match(t, /4\) tokenexchage 其他卖家/);
+  assert.match(t, /5\) Token Plan/);
+  assert.match(t, /百炼模型资源包/);
+  assert.match(t, /阿里云节省计划/);
+});
+
+test('marketFor：按平台/模型过滤并按价排序', () => {
+  const rows = [
+    { platform: 'aliyun', model: null, price_per_1m: 5, enabled: 1 },
+    { platform: 'aliyun', model: 'qwen4-max', price_per_1m: 2, enabled: 1 },
+    { platform: 'aliyun', model: 'other', price_per_1m: 1, enabled: 1 },
+    { platform: 'silicon', model: 'qwen4-max', price_per_1m: 1, enabled: 1 }
+  ];
+  const hit = plans.marketFor(rows, 'bailian', 'qwen4-max');
+  assert.strictEqual(hit.length, 2);
+  assert.strictEqual(hit[0].price_per_1m, 2);
+  assert.strictEqual(hit[1].model, null);
+});
+
 test('模型名大小写不敏感 / 子串命中', async () => {
   const r = await plans.findForModel('QWEN4');
   assert.strictEqual(r.ok, true);

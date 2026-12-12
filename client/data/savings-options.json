@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-12",
+  "note": "指定模型的「节省方案」结构化口径。只放可核实的入口/说明；没有确切价格就写 null + 以控制台为准，不编造数字。tokenexchage 其他卖家在售由线上接口实时获取，不在此文件。",
+  "vendors": {
+    "bailian": {
+      "resource_packs": [
+        { "name": "百炼模型资源包", "price": null, "unit": null, "url": "https://bailian.console.aliyun.com/", "note": "预付费资源包，按模型/规格购买；价格与适用模型以控制台为准" }
+      ],
+      "savings_plans": [
+        { "name": "阿里云节省计划", "price": null, "url": "https://www.aliyun.com/product/sp", "note": "承诺消费换折扣；是否覆盖百炼模型消费以官方规则为准" }
+      ]
+    },
+    "tokenhub": {
+      "resource_packs": [
+        { "name": "Token 福利包 / 兑换码", "price": null, "unit": null, "url": "https://console.cloud.tencent.com/tokenhub", "note": "控制台 Token 福利包、兑换码；以页面为准" }
+      ],
+      "savings_plans": []
+    },
+    "qianfan": {
+      "resource_packs": [
+        { "name": "Token 福利包 / 兑换码", "price": null, "unit": null, "url": "https://console.bce.baidu.com/qianfan/resource/token-plan", "note": "个人版/团队版页内的 Token 福利包与兑换码" }
+      ],
+      "savings_plans": []
+    },
+    "zhipu": {
+      "resource_packs": [
+        { "name": "资源包（体验/预付）", "price": null, "unit": null, "url": "https://bigmodel.cn/console/finance", "note": "控制台「财务 → 资源包」查看/购买" }
+      ],
+      "savings_plans": []
+    },
+    "ark": { "resource_packs": [], "savings_plans": [] },
+    "xunfei": { "resource_packs": [], "savings_plans": [] },
+    "silicon": { "resource_packs": [], "savings_plans": [] },
+    "agnes": { "resource_packs": [], "savings_plans": [] },
+    "qiniu": { "resource_packs": [], "savings_plans": [] },
+    "modelverse": { "resource_packs": [], "savings_plans": [] },
+    "mistral": { "resource_packs": [], "savings_plans": [] },
+    "cohere": { "resource_packs": [], "savings_plans": [] },
+    "poixe": { "resource_packs": [], "savings_plans": [] },
+    "aihubmix": { "resource_packs": [], "savings_plans": [] },
+    "novita": { "resource_packs": [], "savings_plans": [] }
+  }
+}
