@@ -45,4 +45,9 @@ function refund(runId) {
   return call('POST', '/api/marketing/generate/refund', { run_id: runId });
 }
 
-module.exports = { entitlement, reserve, commit, refund, normalize };
+// 本机 cookie 包元数据上报（不含 cookie 值）：console 展示每平台数量/账号/机器。
+function cookieReport(payload) {
+  return call('POST', '/api/console/cookie-report', payload);
+}
+
+module.exports = { entitlement, reserve, commit, refund, cookieReport, call, normalize };

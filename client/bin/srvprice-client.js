@@ -364,16 +364,22 @@ async function main() {
       '  probe                     取当前页面的文本样本和按钮文案（校准用）',
       '  storage-state [--platform csdn] [--out file]',
       '                            导出当前页登录态到本地文件（含 Cookie，不打印内容）',
-      '  cookies export --platforms a,b [--urls u1,u2] [--domains d1,d2] [--out file]',
+      '  cookies export --platforms a,b [--urls u1,u2] [--domains d1,d2] [--out file] [--account id]',
       '                            从当前浏览器批量导出登录 Cookie（含 HttpOnly，不打印值）',
       '  cookies import --file <导出文件> [--platforms a,b]',
       '                            把 Cookie 导入当前浏览器，用于专用 Chrome 继承登录态',
+      '  cookies account [id]      查看/设置默认 cookie 平台主账号（如 aliyun_119…；不用 acc1/acc2）',
+      '  cookies list              列出本机按平台主账号分包的 cookie 包与平台账号身份',
+      '  cookies save [--account 平台主账号] [--platforms a,b] [--file f] [--no-report]',
+      '                            按平台主账号保存 Cookie 包（含各域平台账号身份；存 accounts/<id>/）并上报元数据',
+      '  cookies restore [--account 平台主账号] [--file f] [--force]',
+      '                            回填 Cookie（--file 缺失即报错；包账号不符需 --force；无账号时回退旧版扁平包）',
+      '  cookies report [--account id] [--no-machine-info] [--no-ip]',
+      '                            把本机 cookie 包元数据（数量/账号/机器哈希/IP）上报 console，不含 cookie 值',
       '  cookie keepalive [--platforms a,b] [--days N] [--all] [--dry-run]',
       '                            到期前用专用 Chrome 重访平台续期登录 Cookie（需先 up）',
       '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run]',
       '                            领取后把免费 key 入 vault+tokenexchage 并上架；--dry-run 仅打印计划；--from-vault 用 vault 已有 key；--capture-only 用已显示 key 的当前页(仍会上架)',
-      '  cookies save [--out file] 保存所有平台登录 Cookie（默认 cookies/state.json）',
-      '  cookies restore [--file f] 从状态文件回填 Cookie（Chrome 重启后用）',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
       '                            用本机浏览器把文章推到 CSDN（默认存草稿）',
       '  article publish csdn|zhihu --article <draftId> [--keep-tabs]',
@@ -1832,9 +1838,73 @@ async function main() {
     return 0;
   }
 
+  if (cmd === 'cookies' && args[1] === 'account') {
+    // 查看/设置默认 cookie 账号：支持 `cookies account <id>` 与 `cookies account set <id>`。
+    const cookiestore = require('../lib/cookiestore');
+    const isSet = args[2] === 'set';
+    const id = String((isSet ? args[3] : args[2]) || val('--id') || '').trim();
+    if (!id) {
+      if (isSet) { out({ ok: false, error: '用法：cookies account set <平台主账号>' }); return 2; }
+      out({ ok: true, account_id: cookiestore.getDefaultAccount(), resolved: cookiestore.resolveAccountId(), dir: cookiestore.accountsDir() });
+      return 0;
+    }
+    const saved = cookiestore.setDefaultAccount(id);
+    out({ ok: true, account_id: saved.account_id, note: '检测不到平台主账号时用它兜底；save 仍优先使用当前 cookie 里的真实平台账号' });
+    return 0;
+  }
+
+  if (cmd === 'cookies' && args[1] === 'list') {
+    // 列出本机按平台主账号分包的 cookie 包（只回元数据：包内平台账号身份/数量，不回 cookie 值）。
+    const cookiestore = require('../lib/cookiestore');
+    const accounts = cookiestore.listAccounts();
+    out({ ok: true, dir: cookiestore.accountsDir(), account_count: accounts.length, accounts });
+    return 0;
+  }
+
+  if (cmd === 'cookies' && args[1] === 'report') {
+    // 把本机 cookie 包元数据上报给 srvprice console（无 cookie 值）。
+    const cookiestore = require('../lib/cookiestore');
+    const cr = require('../lib/cookiereport');
+    const mi = require('../lib/machineinfo');
+    let accountId = cookiestore.resolveAccountId(val('--account'));
+    let rd = accountId ? cookiestore.readState(accountId) : { state: null };
+    if (!rd.state) {
+      // 未设置账号时，若本机只有一个账号包，就用它。
+      const list = cookiestore.listAccounts().filter((a) => !a.legacy);
+      if (list.length === 1) { accountId = list[0].account_id; rd = cookiestore.readState(accountId); }
+    }
+    if (!accountId || !rd.state) {
+      out({ ok: false, error: '找不到 cookie 包：先 cookies save（或 cookies account set <平台主账号>）' });
+      return 2;
+    }
+    const state = rd.state;
+    let rows = [], machine = null, report = null;
+    try {
+      rows = cr.buildRows({ cookies: state.cookies || [], platforms: state.platforms || {} });
+      if (!has('--no-machine-info')) {
+        machine = mi.collect();
+        if (!has('--no-ip')) machine.public_ip = await mi.publicIp();
+      }
+      const payload = cr.buildPayload({
+        accountId, nodeId: state.node_id || cookiestore.resolveNodeId(),
+        machine, rows, savedAt: new Date().toISOString()
+      });
+      report = await cr.sendReport(payload);
+    } catch (e) {
+      report = { ok: false, error: String(e.message || e).slice(0, 200) };
+    }
+    out({
+      ok: !!report.ok, account_id: accountId, rows: rows.length, platforms: rows.length,
+      machine: machine ? { hostname: machine.hostname, machine_hash: machine.machine_hash, public_ip: machine.public_ip } : null,
+      report
+    });
+    if (report.ok) return 0;
+    return (report.skipped && /session/.test(String(report.reason))) ? 7 : 6;
+  }
+
   if (cmd === 'cookies' && ['export', 'import', 'save', 'restore'].includes(args[1])) {
     // Cookie 搬家：在「已登录的浏览器」export/save，在「目标浏览器」import/restore。
-    // save/restore 用固定状态文件（默认 ~/AppData/Local/srvprice-client/cookies-state.json）。
+    // save/restore 按客户端账号分包：cookies/accounts/<accountId>/state.json（含平台账号身份）。
     // 文件含登录凭据：不打印值，只报数量/域名；文件权限 0600。
     const userconfig = require('../lib/userconfig');
     const formats = require('../lib/formats');
@@ -1843,6 +1913,7 @@ async function main() {
     const port = rt.bridge_port || cfg.defaultPort();
     const execOnBridge = (step, timeoutMs) => bc.execStep(step, timeoutMs || 60000, { port });
     const matrix = formats.matrix().platforms || {};
+    let accountId = cookiestore.resolveAccountId(val('--account'));
     const plats = vals('--platforms').flatMap((v) => String(v).split(',')).map((s) => s.trim()).filter(Boolean);
     const urls = vals('--urls').flatMap((v) => String(v).split(',')).map((s) => s.trim()).filter(Boolean);
     const domains = vals('--domains').flatMap((v) => String(v).split(',')).map((s) => s.trim()).filter(Boolean);
@@ -1852,7 +1923,6 @@ async function main() {
       for (const d of ((matrix[p] || {}).domains || [])) domains.push(d);
     }
     if (args[1] === 'save' || args[1] === 'restore') {
-      const stateFile = path.resolve(String(val('--file', cookiestore.stateFile())));
       if (!plats.length && !urls.length && !domains.length) {
         for (const [, v] of Object.entries(matrix)) {
           if (!v.login_url) continue;
@@ -1865,23 +1935,103 @@ async function main() {
         const r = await execOnBridge({ step_id: 'cookies-save', do: { action: 'cookies_export', urls, domains } }, 180000);
         if (!r || !r.ok || !r.detail) { out({ ok: false, error: (r && r.error) || 'cookies_export failed' }); return 6; }
         const cookies = r.detail.cookies || [];
-        fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-        fs.writeFileSync(stateFile, JSON.stringify({ saved_at: new Date().toISOString(), cookies }), { mode: 0o600 });
+        // 包主键 = 平台主账号（从刚抓到的 cookies 派生）；首次自动记住，避免下次换名。
+        const detected = cookiestore.detectPlatforms(cookies);
+        const derivedId = cookiestore.resolveAccountId(val('--account'), detected);
+        if (!derivedId) {
+          out({
+            ok: false,
+            error: '无法从当前 cookie 推断平台主账号：先 cookies account set <平台主账号>（如 aliyun_1192039159078549）',
+            detected: cookiestore.summarizePlatforms(detected)
+          });
+          return 2;
+        }
+        const configured = cookiestore.getDefaultAccount();
+        const explicitAccount = val('--account') || process.env.SRVPRICE_COOKIE_ACCOUNT;
+        const derived = !configured && !explicitAccount;
+        accountId = derivedId;
+        if (derived) {
+          try { cookiestore.setDefaultAccount(accountId); } catch (_) {}
+        }
+        // 配置里的默认账号与当前真实登录账号不一致：以检测到的为准，并提示（不静默串包）。
+        const accountConfigMismatch = (configured && configured !== derivedId && !explicitAccount)
+          ? { configured: configured, detected: derivedId } : null;
+        const prev = cookiestore.readState(accountId);
+        const prevCount = prev.state ? (prev.state.cookie_count || (prev.state.cookies || []).length) : 0;
+        const state = cookiestore.buildState({
+          accountId, nodeId: cookiestore.resolveNodeId(), cookies,
+          previous: prev.state
+        });
+        const explicitFile = val('--file');
+        const wrote = cookiestore.writeState(accountId, state, explicitFile ? { file: path.resolve(String(explicitFile)) } : {});
+        // 上报元数据（不含 cookie 值）；失败只提示，不影响保存结果与退出码。
+        let report = null;
+        if (!has('--no-report') && process.env.SRVPRICE_NO_REPORT !== '1') {
+          try {
+            const cr = require('../lib/cookiereport');
+            const mi = require('../lib/machineinfo');
+            const rows = cr.buildRows({ cookies, platforms: state.platforms || {} });
+            const machine = mi.collect();
+            if (process.env.SRVPRICE_NO_IP !== '1') machine.public_ip = await mi.publicIp();
+            const payload = cr.buildPayload({ accountId, nodeId: state.node_id, machine, rows, savedAt: state.saved_at });
+            report = await cr.sendReport(payload);
+          } catch (e) {
+            report = { ok: false, error: String(e.message || e).slice(0, 160) };
+          }
+          if (report && report.skipped) console.error('cookie 元数据未上报：' + (report.hint || report.reason));
+        }
         out({
-          ok: true, file: stateFile, cookies: cookies.length,
+          ok: true, account_id: accountId, account_auto_set: derived, account_config_mismatch: accountConfigMismatch,
+          node_id: state.node_id, file: wrote.file, backup: wrote.backup,
+          primary_account: state.primary_account,
+          cookies: cookies.length, previous_cookies: prevCount,
+          shrink: prevCount > cookies.length ? { from: prevCount, to: cookies.length } : null,
           domains: [...new Set(cookies.map((c) => c.domain))].sort().slice(0, 40),
-          note: '已保存登录 Cookie；Chrome 重启后可用 cookies restore 回填，文件别外传'
+          platforms: cookiestore.summarizePlatforms(state.platforms),
+          changed_platform_accounts: state.changed_platform_accounts,
+          report,
+          note: '已按平台主账号保存；包内记录各域名平台账号身份；Chrome 重启后可用 cookies restore --account ' + accountId + ' 回填'
         });
         return 0;
       }
-      if (!fs.existsSync(stateFile)) { out({ ok: false, error: '没有 cookie 状态文件：先 cookies save' }); return 2; }
-      let payload;
-      try { payload = JSON.parse(fs.readFileSync(stateFile, 'utf8')); }
-      catch (e) { out({ ok: false, error: 'JSON 解析失败：' + e.message }); return 2; }
+      // restore：--file > 账号包 > 旧版扁平包（legacy）；显式文件缺失必须报错，不能回退成别的包。
+      const explicitFile = val('--file');
+      let stateFile = null;
+      let payload = null;
+      let legacy = false;
+      if (explicitFile) {
+        stateFile = path.resolve(String(explicitFile));
+        if (!fs.existsSync(stateFile)) { out({ ok: false, error: '找不到 --file：' + stateFile }); return 2; }
+        try { payload = JSON.parse(fs.readFileSync(stateFile, 'utf8')); }
+        catch (e) { out({ ok: false, error: 'JSON 解析失败：' + e.message }); return 2; }
+        if (payload && !Array.isArray(payload) && payload.account_id && accountId
+            && String(payload.account_id) !== String(accountId) && !has('--force')) {
+          out({ ok: false, error: 'cookie 包属于账号 ' + payload.account_id + '，与请求的 ' + accountId + ' 不一致；确认要导入请加 --force' });
+          return 2;
+        }
+      } else if (accountId) {
+        stateFile = cookiestore.accountStateFile(accountId);
+        if (fs.existsSync(stateFile)) {
+          try { payload = JSON.parse(fs.readFileSync(stateFile, 'utf8')); }
+          catch (e) { out({ ok: false, error: 'JSON 解析失败：' + e.message }); return 2; }
+        } else {
+          const rd = cookiestore.readState(accountId);
+          if (!rd.state) { out({ ok: false, error: '没有该账号的 cookie 包：先 cookies save --account ' + accountId }); return 2; }
+          payload = rd.state; stateFile = rd.file; legacy = rd.legacy;
+        }
+      } else {
+        // 没有配置账号时仍允许恢复旧版扁平包（升级用户）
+        stateFile = cookiestore.stateFile();
+        if (!fs.existsSync(stateFile)) { out({ ok: false, error: '没有 cookie 包：先 cookies save（或 cookies account <平台主账号>）' }); return 2; }
+        try { payload = JSON.parse(fs.readFileSync(stateFile, 'utf8')); }
+        catch (e) { out({ ok: false, error: 'JSON 解析失败：' + e.message }); return 2; }
+        legacy = true;
+      }
       const list = Array.isArray(payload) ? payload : (payload.cookies || []);
       const r = await execOnBridge({ step_id: 'cookies-restore', do: { action: 'cookies_import', cookies: list } }, 300000);
       const detail = (r && r.detail) || {};
-      out({ ok: !!(r && r.ok), target: 'bridge:' + port, file: stateFile, imported: detail.imported, failed: detail.failed, total: detail.total, error: (r && r.error) || null });
+      const restoreAccount = accountId || (payload && !Array.isArray(payload) && payload.account_id) || (legacy ? 'legacy' : null);
+      out({ ok: !!(r && r.ok), account_id: restoreAccount, legacy, target: 'bridge:' + port, file: stateFile, imported: detail.imported, failed: detail.failed, total: detail.total, error: (r && r.error) || null });
       return r && r.ok ? 0 : 6;
     }
 
@@ -1898,11 +2048,22 @@ async function main() {
       const cookies = r.detail.cookies || [];
       const outFile = path.resolve(String(val('--out', cookiestore.exportFile('export.json'))));
       fs.mkdirSync(path.dirname(outFile), { recursive: true });
-      fs.writeFileSync(outFile, JSON.stringify({ exported_at: new Date().toISOString(), urls, domains, cookies }), { mode: 0o600 });
+      const platforms = cookiestore.detectPlatforms(cookies);
+      const primary = cookiestore.primaryPlatformAccount(platforms);
+      const exportAccountId = accountId || (primary && primary.key) || null;
+      fs.writeFileSync(outFile, JSON.stringify({
+        version: 2,
+        account_id: exportAccountId,
+        primary_account: primary,
+        node_id: cookiestore.resolveNodeId(),
+        exported_at: new Date().toISOString(),
+        urls, domains, platforms, cookies
+      }, null, 2) + '\n', { mode: 0o600 });
       out({
-        ok: true, file: outFile, cookies: cookies.length,
+        ok: true, account_id: exportAccountId, file: outFile, cookies: cookies.length,
         domains: [...new Set(cookies.map((c) => c.domain))].sort().slice(0, 40),
-        note: '文件含登录 Cookie，只用于导入另一个 Chrome，别外传/别打印'
+        platforms: cookiestore.summarizePlatforms(platforms),
+        note: '文件含登录 Cookie，只用于导入另一个 Chrome；按客户端账号归属，别外传/别打印'
       });
       return 0;
     }

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-12",
+  "note": "与 srvprice-webctl-extension/background.js 的 COOKIE_TARGETS 保持一致：用于把本地 cookie 域名映射成 console 的板块/平台名。",
+  "targets": [
+    { "board": "域名", "platform": "Porkbun", "domain": "porkbun.com" },
+    { "board": "域名", "platform": "Spaceship", "domain": "spaceship.com" },
+    { "board": "域名", "platform": "西部数码", "domain": "west.cn" },
+    { "board": "域名", "platform": "阿里云域名", "domain": "aliyun.com" },
+    { "board": "服务器", "platform": "阿里云", "domain": "aliyun.com" },
+    { "board": "服务器", "platform": "腾讯云", "domain": "cloud.tencent.com" },
+    { "board": "服务器", "platform": "UCloud", "domain": "ucloud.cn" },
+    { "board": "服务器", "platform": "西部数码", "domain": "west.cn" },
+    { "board": "服务器", "platform": "DigitalOcean", "domain": "digitalocean.com" },
+    { "board": "服务器", "platform": "Vultr", "domain": "vultr.com" },
+    { "board": "服务器", "platform": "AWS", "domain": "aws.amazon.com" },
+    { "board": "服务器", "platform": "Google Cloud", "domain": "cloud.google.com" },
+    { "board": "服务器", "platform": "Azure", "domain": "azure.com" },
+    { "board": "大模型", "platform": "百炼", "domain": "aliyun.com" },
+    { "board": "大模型", "platform": "火山方舟", "domain": "volcengine.com" },
+    { "board": "大模型", "platform": "智谱", "domain": "bigmodel.cn" },
+    { "board": "大模型", "platform": "Groq", "domain": "groq.com" },
+    { "board": "大模型", "platform": "OpenRouter", "domain": "openrouter.ai" },
+    { "board": "营销", "platform": "知乎", "domain": "zhihu.com" },
+    { "board": "营销", "platform": "CSDN", "domain": "csdn.net" },
+    { "board": "营销", "platform": "微博", "domain": "weibo.com" }
+  ]
+}
