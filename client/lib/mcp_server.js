@@ -6,6 +6,7 @@
 const capabilities = require('./capabilities');
 const pipeline = require('./pipeline');
 const freeSummary = require('./free_summary');
+const plans = require('./plans');
 
 function freeSummaryText() {
   try { return freeSummary.loadSummary().text; } catch (_) { return ''; }
@@ -27,6 +28,26 @@ function toolList() {
     name: 'srvprice_free_summary',
     description: '免费资源总览：可领取/可用的免费额度（平台 + 总量）与免费模型（平台 + 数量）。接入 MCP 后先给用户这份说明。',
     inputSchema: { type: 'object', properties: {} },
+  }, {
+    name: 'srvprice_find_plan',
+    description: '指定模型找节省方案：免费额度 / 订阅套餐 / 返利 / 按量价目，并给出先后建议。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        model: { type: 'string', description: '模型名，如 qwen4-max / doubao-seed-2-1-pro / spark-x2.6' },
+      },
+      required: ['model'],
+    },
+  }, {
+    name: 'srvprice_token_plans',
+    description: '选 Token Plan：按平台或模型列出可订阅的套餐、参考价和入口（登录/付款由用户本人完成）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        platform: { type: 'string', description: '平台 id 或名称片段，如 xunfei / qianfan / 七牛' },
+        model: { type: 'string', description: '模型名；给定时只列出该模型所属平台的套餐' },
+      },
+    },
   }];
   for (const cap of capabilities.list()) {
     tools.push({
@@ -84,7 +105,7 @@ function planFor(cap, args) {
   };
 }
 
-function handle(msg) {
+async function handle(msg) {
   const { id, method, params } = msg || {};
   if (method === 'initialize') {
     return {
@@ -92,7 +113,8 @@ function handle(msg) {
       capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
       serverInfo: { name: 'srvprice', version: pkgVersion },
       // 每次 MCP 接入都下发「全功能提示」+ 免费资源说明（可领额度/免费模型，用户一眼能看懂）。
-      instructions: capabilities.mapText() + (freeSummaryText() ? '\n\n' + freeSummaryText() : ''),
+      instructions: capabilities.mapText() + (freeSummaryText() ? '\n\n' + freeSummaryText() : '')
+        + '\n\n指定模型想省钱：调用 srvprice_find_plan（输入模型名，给出免费额度/订阅套餐/返利/按量价目）；要选订阅套餐：调用 srvprice_token_plans。',
     };
   }
   if (method === 'ping') return {};
@@ -112,6 +134,20 @@ function handle(msg) {
       return { content: [
         { type: 'text', text: s.text },
         { type: 'text', text: JSON.stringify({ quota: s.quota, free_models: s.free_models }, null, 2) }
+      ] };
+    }
+    if (name === 'srvprice_find_plan') {
+      const r = await plans.findForModel(args.model);
+      return { content: [
+        { type: 'text', text: r.text || r.error || '未找到' },
+        { type: 'text', text: JSON.stringify({ ok: r.ok, model: r.model || args.model, matches: r.matches || [], suggestions: r.suggestions || [] }, null, 2) }
+      ] };
+    }
+    if (name === 'srvprice_token_plans') {
+      const r = await plans.tokenPlans({ platform: args.platform, model: args.model });
+      return { content: [
+        { type: 'text', text: r.text },
+        { type: 'text', text: JSON.stringify({ count: r.count, rows: r.rows }, null, 2) }
       ] };
     }
     const cap = capabilities.list().find((c) => toolName(c.id) === name);
@@ -148,25 +184,36 @@ function handle(msg) {
 
 function serve() {
   let buf = '';
+  let pending = 0;
+  let ended = false;
+  const maybeExit = () => { if (ended && pending === 0) process.exit(0); };
   const processLine = (line) => {
     line = line.trim();
     if (!line) return;
     let msg;
     try { msg = JSON.parse(line); } catch (_) { return; }
     const hasId = Object.prototype.hasOwnProperty.call(msg, 'id');
-    try {
-      const result = handle(msg);
+    const reply = (result) => {
       if (hasId && result !== null) {
         process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\n');
       }
-    } catch (err) {
+    };
+    const fail = (err) => {
       if (hasId) {
         process.stdout.write(JSON.stringify({
           jsonrpc: '2.0', id: msg.id,
-          error: { code: err && err.code || -32603,
-                   message: String(err && err.message || err) },
+          error: { code: err && err.code || -32603, message: String(err && err.message || err) },
         }) + '\n');
       }
+    };
+    // 工具调用可能是异步的（如查线上 model-snapshot）：stdin 关闭后要等这些 promise 落地再退出。
+    pending++;
+    try {
+      Promise.resolve(handle(msg)).then(reply).catch(fail).finally(() => { pending--; maybeExit(); });
+    } catch (err) {
+      fail(err);
+      pending--;
+      maybeExit();
     }
   };
   process.stdin.setEncoding('utf8');
@@ -181,7 +228,8 @@ function serve() {
   });
   process.stdin.on('end', () => {
     if (buf.trim()) processLine(buf);  // 最后一条消息可能没有换行
-    process.exit(0);
+    ended = true;
+    maybeExit();
   });
   return new Promise(() => {}); // 常驻直到 stdin 关闭
 }
