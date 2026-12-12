@@ -25,6 +25,7 @@ const { loadFlows, planFlow, runFlow, resolveFlowVars, validateFlow, eventsToFlo
 const flowhealth = require('../lib/flowhealth');
 const flowlib = require('../lib/flowlib');
 const referrals = require('../lib/referrals');
+const referralConfig = require('../lib/referralconfig');
 const fm = require('../lib/freemodel');
 const tx = require('../lib/tokenexchage');
 const fq = require('../lib/freequota');
@@ -378,6 +379,7 @@ async function main() {
       '                            把本机 cookie 包元数据（数量/账号/机器哈希/IP）上报 console，不含 cookie 值',
       '  cookie keepalive [--platforms a,b] [--days N] [--all] [--dry-run]',
       '                            到期前用专用 Chrome 重访平台续期登录 Cookie（需先 up）',
+      '  referral list|open <id>    推荐配置：服务端签名校验后列出；open 需用户显式执行（不静默打开）',
       '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run] [--model M]',
       '                            领取后把免费 key 入 vault+tokenexchage 并上架；--dry-run 仅打印计划；--from-vault 用 vault 已有 key；--capture-only 用已显示 key 的当前页(仍会上架)；--model 指定上架的免费模型',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
@@ -4061,6 +4063,43 @@ async function main() {
     const r = await stt.transcribe(file, { lang: val('--lang', 'zh') });
     out(r);
     return r.ok ? 0 : 6;
+  }
+
+  if (cmd === 'referral') {
+    // 推荐配置（台账 §五）：服务端签名 → 客户端验签/版本不降级/失败回退官方入口。
+    // 只在用户显式执行 `referral open <id> --yes` 时打开浏览器；其余流程一律不静默访问。
+    const sub = args[1] || 'list';
+    if (sub === 'list') {
+      const r = await referralConfig.load({ offline: has('--offline'), url: val('--url') });
+      if (!r.ok) { out({ ok: false, source: r.source, error: r.error || 'no valid config' }); return 6; }
+      out({
+        ok: true, source: r.source, version: r.config.version,
+        generated_at: r.config.generated_at || null, valid_until: r.config.valid_until || null,
+        entries: referralConfig.listEntries(r.config)
+      });
+      return 0;
+    }
+    if (sub === 'open') {
+      const id = args[2];
+      if (!id) { console.log('用法：referral open <id> [--yes] [--offline]'); return 2; }
+      const r = await referralConfig.load({ offline: has('--offline'), url: val('--url') });
+      if (!r.ok) { out({ ok: false, error: r.error || 'no valid config' }); return 6; }
+      const e = referralConfig.openEntry(r.config, id);
+      if (!e.ok) { out(e); return 4; }
+      console.log('推荐入口：' + (e.url || ('邀请码 ' + e.invite_code)));
+      if (has('--yes') && e.url) {
+        const opener = process.platform === 'win32'
+          ? ['cmd', ['/c', 'start', '', e.url]]
+          : process.platform === 'darwin' ? ['open', [e.url]] : ['xdg-open', [e.url]];
+        spawn(opener[0], opener[1], { detached: true, stdio: 'ignore' }).unref();
+        console.log('已在浏览器打开（用户主动操作）。');
+      } else {
+        console.log('未自动打开；确认后自行点击，或加 --yes 由本命令打开。');
+      }
+      return 0;
+    }
+    console.log('用法：referral list [--offline] [--url U] ｜ referral open <id> [--yes]');
+    return 2;
   }
 
   if (cmd === 'voice') {

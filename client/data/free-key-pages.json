@@ -18,6 +18,7 @@
     "novita":     { "key_url": "https://novita.ai/settings/key-management",          "vault_name": "MODEL_NOVITA_KEY",     "env": "NOVITA_API_KEY",    "platform": "novita" },
     "dmx":        { "key_url": "https://www.dmxapi.cn/console/token",               "vault_name": "MODEL_DMX_KEY",        "env": "DMX_API_KEY",       "platform": "dmxapi" },
     "tokenhub":   { "key_url": "https://console.cloud.tencent.com/tokenhub",        "vault_name": "MODEL_TENCENT_KEY",    "env": "TENCENT_API_KEY",    "platform": "tencent" },
-    "xunfei":     { "key_url": "https://maas.xfyun.cn/",                             "vault_name": "MODEL_XUNFEI_KEY",     "env": "XUNFEI_API_KEY",     "platform": "xunfei" }
+    "xunfei":     { "key_url": "https://maas.xfyun.cn/",                             "vault_name": "MODEL_XUNFEI_KEY",     "env": "XUNFEI_API_KEY",     "platform": "xunfei" },
+    "qianfan":    { "key_url": "https://console.bce.baidu.com/qianfan/overview",     "vault_name": "MODEL_QIANFAN_KEY",    "env": "QIANFAN_API_KEY",    "platform": "baidu" }
   }
 }
