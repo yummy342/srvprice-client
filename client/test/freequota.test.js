@@ -17,6 +17,8 @@ test('freequota：目录可加载且优先批存在', () => {
 test('freequota：状态识别', () => {
   assert.strictEqual(fq.detectStatus('领取成功，已发放到账户', { mode: 'claim' }), 'claimed');
   assert.strictEqual(fq.detectStatus('可领取 0 / 0 累计 Token', { mode: 'claim' }), 'no_rewards');
+  assert.strictEqual(fq.detectStatus('0款模型免费体验 新用户福利 全选（0/0） 暂无数据 立即领取', { mode: 'claim' }), 'no_rewards');
+  assert.strictEqual(fq.detectStatus('暂无数据', { mode: 'claim' }), 'not_found'); // 无免费语境不误判
   assert.strictEqual(fq.detectStatus('仅限个人用户，暂不支持企业用户', { mode: 'claim' }), 'ineligible');
   assert.strictEqual(fq.detectStatus('扫码登录', { mode: 'claim' }), 'needs_login');
   assert.strictEqual(fq.detectStatus('剩余额度 1M', { mode: 'inspect' }), 'inspected');

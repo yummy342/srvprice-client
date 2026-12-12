@@ -63,7 +63,7 @@
       "mode": "claim",
       "claim_url": "https://console.cloud.tencent.com/tokenhub",
       "login_url": "https://cloud.tencent.com/login?s_url=https%3A%2F%2Fconsole.cloud.tencent.com%2Ftokenhub",
-      "notes": "腾讯云 TokenHub 新人包：控制台模型广场右上角「新用户福利免费体验」→勾选模型→立即领取；或开通管理页「领取免费资源」。语言模型通常 100 万 Tokens/1 年，每模型限领一次，活动至 2026-12-31；需实名登录。",
+      "notes": "腾讯云 TokenHub 新人包：控制台模型广场右上角「新用户福利免费体验」→勾选模型→立即领取；或开通管理页「领取免费资源」。语言模型通常 100 万 Tokens/1 年，每模型限领一次，活动至 2026-12-31；需实名登录。今日实测：弹窗初始显示「全选（0/0）暂无数据」是分类未加载，点开分类后为 65 个模型且 65/65 全部已领取（提交返回已领取），当前无可新增额度。",
       "claim_text": [
         "新用户福利免费体验",
         "领取免费资源",

@@ -43,6 +43,11 @@ function detectStatus(text, item) {
   if (/领取成功|已领取|已发放|已到账|恭喜/.test(t)) return 'claimed';
   // 2026-12-03：去掉裸「暂无」（控制台有无 Token 消耗等无关文案会误判）
   if (/可领取\s*0|已领完|没有可领取/.test(t)) return 'no_rewards';
+  // 2026-12-12：领取弹窗「全选（0/0）/暂无数据」= 本项目确实没有可领额度（腾讯 TokenHub 实测），
+  // 不能误报成 models_not_found。只在 claim 模式且文案带免费/体验/领取语境时生效。
+  if (item && item.mode === 'claim' &&
+      /全选\s*[（(]\s*0\s*\/\s*0\s*[)）]|暂无可领取/.test(t) &&
+      /免费|体验|领取/.test(t)) return 'no_rewards';
   if (/扫码登录|请先登录|登录后|账号登录/.test(t) && t.length < 1200) return 'needs_login';
   if (item && item.mode === 'inspect') return 'inspected';
   return 'not_found';
@@ -374,7 +379,9 @@ async function runItem(item, opts = {}) {
       }, { selected: 0, total: 0 });
       out.selection = agg.total ? `${agg.selected}/${agg.total}` : null;
       if (!agg.total) {
-        out.status = 'models_not_found';
+        // 至少读到一个「0/0」品类标签 → 真的没有可领模型；全是 no_label 才按页面异常处理。
+        const sawZero = catResults.some((r) => Number.isFinite(r.total) && r.total === 0);
+        out.status = sawZero ? 'no_rewards' : 'models_not_found';
         out.evidence = sanitize(page.text);
         if (!opts.keepTab) await closeTab(tabId, item.vendor);
         return out;
@@ -393,7 +400,19 @@ async function runItem(item, opts = {}) {
       }
       out.selected_models = 'ALL';
       out.selection = sel ? `${sel.selected}/${sel.total}` : null;
-      if (!sel || sel.selected === 0) {
+      if (!sel) {
+        out.status = 'models_not_found';
+        out.evidence = sanitize(page.text);
+        if (!opts.keepTab) await closeTab(tabId, item.vendor);
+        return out;
+      }
+      if (sel.total === 0) {
+        out.status = 'no_rewards'; // 全选（0/0）：没有可领模型，不是页面故障
+        out.evidence = sanitize(page.text);
+        if (!opts.keepTab) await closeTab(tabId, item.vendor);
+        return out;
+      }
+      if (sel.selected === 0) {
         out.status = 'models_not_found';
         out.evidence = sanitize(page.text);
         if (!opts.keepTab) await closeTab(tabId, item.vendor);
