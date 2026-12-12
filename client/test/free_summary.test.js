@@ -57,6 +57,22 @@ test('免费模型：总数 137，可用 32', () => {
   assert.ok(!s.text.includes('共 137 个')); // 不再把头口径写成总数
 });
 
+test('未知状态不算过期：待确认单列，不标已过期', () => {
+  const s = fsummary.buildSummary({ items: [
+    { vendor_key: 'zhipu', vendor_display: '智谱', mode: 'free_models', status: 'unknown', free_models: new Array(2).fill({}) }
+  ] });
+  assert.match(s.text, /2 个待确认/);
+  assert.ok(!s.text.includes('已过期/下线（不计入）'));
+});
+
+test('已领取的额度显示为「已领取」', () => {
+  const s = fsummary.buildSummary({ items: [
+    { vendor_key: 'tokenhub', vendor_display: '腾讯 TokenHub', mode: 'claim', status: 'available', claim_status: 'claimed' }
+  ] });
+  const row = s.quota.rows.find((r) => r.vendor === 'tokenhub');
+  assert.strictEqual(row.status_label, '已领取');
+});
+
 test('fmtTokens 格式化', () => {
   assert.strictEqual(fsummary.fmtTokens(1000000000), '10 亿');
   assert.strictEqual(fsummary.fmtTokens(65000000), '6500 万');

@@ -117,7 +117,7 @@ test('listEntries/openEntry：active 才可打开，其余给官方回退', () =
 test('模块不包含自动打开/静默访问逻辑（openEntry 只返回数据）', () => {
   const src = require('fs').readFileSync(require.resolve('../lib/referralconfig'), 'utf8');
   assert.ok(!/child_process/.test(src), 'referralconfig 不得 spawn 进程');
-  assert.ok(!/https\.request/.test(src) || /function httpsGetJson/.test(src), '只有 load() 的网络读取');
+  assert.strictEqual((src.match(/https\.request/g) || []).length, 1, '只有 load() 一处网络读取');
   const r = rc.openEntry({ entries: BASE_CFG.entries }, 'silicon-model');
   assert.deepStrictEqual(Object.keys(r).sort(), ['id', 'invite_code', 'ok', 'url']);
 });

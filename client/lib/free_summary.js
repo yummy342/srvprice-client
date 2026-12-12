@@ -29,12 +29,7 @@ const QUOTA_META = {
 
 const STATUS_LABEL = { available: '可用', expired: '已过期', ineligible: '不适用', unknown: '待确认', paused: '暂停' };
 
-function fmtTokens(n) {
-  if (!Number.isFinite(n) || n <= 0) return null;
-  if (n >= 1e8) return (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿';
-  if (n >= 1e4) return (n / 1e4).toFixed(0) + ' 万';
-  return String(n);
-}
+const { fmtTokens } = require('./fmt');
 
 function pickStatus(items) {
   const st = items.map((x) => x.status);
@@ -62,14 +57,17 @@ function buildSummary(args) {
     const meta = QUOTA_META[vendor];
     const rows = byVendor[vendor] || [];
     const status = pickStatus(rows);
+    const claim = rows.map((r) => r.claim_status).find(Boolean) || null;
     const label = meta.label || (rows[0] && rows[0].vendor_display) || vendor;
     if (meta.total_tokens) {
       if (status === 'expired') expiredTokens += meta.total_tokens;
       else totalTokens += meta.total_tokens;
     }
-    if (meta.daily_tokens) dailyTokens += meta.daily_tokens;
+    if (meta.daily_tokens && status !== 'expired') dailyTokens += meta.daily_tokens;
     quota.push({
-      vendor: vendor, label: label, status: status, status_label: STATUS_LABEL[status] || status,
+      vendor: vendor, label: label, status: status,
+      status_label: (status === 'available' && claim === 'claimed') ? '已领取' : (STATUS_LABEL[status] || status),
+      claim_status: claim,
       total_tokens: meta.total_tokens || null, daily_tokens: meta.daily_tokens || null,
       display: meta.display
     });
@@ -104,15 +102,22 @@ function buildSummary(args) {
   if (dailyTokens) totalBits.push(`每日额度 ${fmtTokens(dailyTokens)}/日`);
   lines.push('');
   lines.push(totalBits.length ? totalBits.join('；') + '。' : '部分平台额度以控制台为准。');
+  const dead = freeModels.filter((x) => x.status === 'expired' || x.status === 'paused');
+  const unknown = freeModels.filter((x) => x.status !== 'available' && x.status !== 'expired' && x.status !== 'paused');
+  const deadTotal = dead.reduce((a, m) => a + m.count, 0);
+  const unknownTotal = unknown.reduce((a, m) => a + m.count, 0);
   lines.push('');
   lines.push(`【免费模型】当前可用 ${modelAvailable} 个`
-    + (modelTotal > modelAvailable ? `（另有 ${modelTotal - modelAvailable} 个已过期/下线，不计入）` : ''));
+    + (deadTotal ? `（另有 ${deadTotal} 个已过期/下线，不计入）` : '')
+    + (unknownTotal ? `；${unknownTotal} 个待确认` : ''));
   for (const m of freeModels.filter((x) => x.status === 'available')) {
     lines.push(`- ${m.label}：${m.count} 个`);
   }
-  const dead = freeModels.filter((x) => x.status !== 'available');
   if (dead.length) {
     lines.push(`已过期/下线（不计入）：${dead.map((m) => `${m.label} ${m.count} 个（${m.status_label}）`).join('、')}`);
+  }
+  if (unknown.length) {
+    lines.push(`待确认（未核实，不计入可用）：${unknown.map((m) => `${m.label} ${m.count} 个`).join('、')}`);
   }
   lines.push('');
   lines.push('说明：领取/实名/验证码由用户本人完成；免费额度与免费模型以平台当期规则为准，过期或渠道下线会标注。');
@@ -120,7 +125,7 @@ function buildSummary(args) {
   return {
     generated_from: args && args.source || 'canonical',
     quota: { rows: quota, total_tokens: totalTokens || null, expired_tokens: expiredTokens || null, daily_tokens: dailyTokens || null },
-    free_models: { rows: freeModels, total: modelTotal, available: modelAvailable },
+    free_models: { rows: freeModels, total: modelTotal, available: modelAvailable, expired: deadTotal, unknown: unknownTotal },
     text: lines.join('\n')
   };
 }

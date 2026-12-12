@@ -4081,7 +4081,7 @@ async function main() {
   }
 
   if (cmd === 'features') {
-    // MCP 接入后的 5 个主要功能（用户视角菜单）
+    // MCP 接入后的 7 个主要功能（用户视角菜单）
     const mf = require('../lib/main_features');
     if (has('--json')) out({ features: mf.FEATURES });
     else console.log(mf.text());
@@ -4091,7 +4091,11 @@ async function main() {
   if (cmd === 'plan') {
     // 指定模型找节省方案 / 选 Token Plan（与 MCP 的 srvprice_find_plan / srvprice_token_plans 同源）
     const planslib = require('../lib/plans');
-    const sub = args[1] || 'token';
+    const sub = args[1];
+    if (!sub) {
+      console.log('用法：plan find --model <name> ｜ plan token [--platform X] [--model Y] ｜ plan snapshot [--json]');
+      return 2;
+    }
     if (sub === 'snapshot') {
       const snap = require('../data/savings-snapshot.json');
       if (has('--json')) { out(snap); return 0; }
@@ -4143,8 +4147,9 @@ async function main() {
       if (!e.ok) { out(e); return 4; }
       console.log('推荐入口：' + (e.url || ('邀请码 ' + e.invite_code)));
       if (has('--yes') && e.url) {
+        // explorer 直接接 URL 参数，避免 cmd /c start 把 URL 里的 & 当命令分隔符。
         const opener = process.platform === 'win32'
-          ? ['cmd', ['/c', 'start', '', e.url]]
+          ? ['explorer', [e.url]]
           : process.platform === 'darwin' ? ['open', [e.url]] : ['xdg-open', [e.url]];
         spawn(opener[0], opener[1], { detached: true, stdio: 'ignore' }).unref();
         console.log('已在浏览器打开（用户主动操作）。');

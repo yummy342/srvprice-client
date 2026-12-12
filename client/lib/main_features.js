@@ -1,7 +1,7 @@
 'use strict';
 
-// MCP 接入后用户主要使用的 5 个功能（用户视角的菜单）。
-// 每个功能映射到实际 MCP 工具与 CLI 命令，避免用户/agent 在 14 个工程工具里迷路。
+// MCP 接入后用户主要使用的 7 个功能（用户视角的菜单）。
+// 每个功能映射到实际 MCP 工具与 CLI 命令，避免用户/agent 在工具堆里迷路。
 const FEATURES = [
   {
     no: 1, id: 'marketing.publish', name: '营销发布新建',
@@ -46,6 +46,13 @@ const FEATURES = [
     cli: '（即将上线：选型 + 上线检查清单 + 模板建议）'
   }
 ];
+
+// 名称以能力注册表为准，避免两处文案漂移（desc/cli 保留用户视角的定制）。
+const capabilities = require('./capabilities');
+for (const f of FEATURES) {
+  const c = capabilities.get(f.id);
+  if (c && c.name) f.name = c.name;
+}
 
 function text() {
   const lines = ['srvprice 已接入。你主要可以用这 7 个功能（想看细节调用 srvprice_main_features）：'];

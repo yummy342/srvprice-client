@@ -113,6 +113,18 @@ test('Token Plan：按模型过滤到对应平台', async () => {
   assert.ok(r.rows.some((x) => x.platform === 'ali'));
 });
 
+test('tokenPlans 未知模型：返回空并明确提示', async () => {
+  const r = await plans.tokenPlans({ model: 'zzz-not-a-model' });
+  assert.strictEqual(r.count, 0);
+  assert.match(r.text, /没有匹配到模型/);
+});
+
+test('市场不可达时明确标注（不是“暂无在售”）', async () => {
+  process.env.SRVPRICE_PLANS_OFFLINE = '1';
+  const r = await plans.findForModel('qwen4-max');
+  assert.match(r.text, /市场不可达/);
+});
+
 test('priceHint 提取价格片段', () => {
   assert.strictEqual(plans.priceHint('标准 ¥200/席/月（20,000 Credits）'), '¥200/席/月');
   assert.strictEqual(plans.priceHint('无价格'), null);

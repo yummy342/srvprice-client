@@ -55,19 +55,28 @@ function toolList() {
     },
   }];
   for (const cap of capabilities.list()) {
+    // 大模型节省方案的调用需要 model 参数；与通用能力工具（intent/options）区分开，
+    // 否则 agent 按 schema 发 intent 会被特判 handler 当成缺 model 拒绝。
+    const schema = cap.id === 'model.savings_plan'
+      ? {
+          type: 'object',
+          properties: { model: { type: 'string', description: '模型名，如 qwen4-max / deepseek-v4.1-flash' } },
+          required: ['model'],
+        }
+      : {
+          type: 'object',
+          properties: {
+            intent: { type: 'string', description: '用户原话或这次想达成的目标' },
+            options: { type: 'object', description: '已收集到的槽位，如 platforms/audience/product' },
+          },
+        };
     tools.push({
       name: toolName(cap.id),
       description: `${cap.name}（${capabilities.statusLabel(cap.status)}）：${cap.one_liner}。`
         + `触发：${(cap.triggers || []).join('、')}。`
         + `人工门：${(cap.human_gates || []).join('、') || '无'}。`
         + `对应命令：${cap.command || '无'}。`,
-      inputSchema: {
-        type: 'object',
-        properties: {
-          intent: { type: 'string', description: '用户原话或这次想达成的目标' },
-          options: { type: 'object', description: '已收集到的槽位，如 platforms/audience/product' },
-        },
-      },
+      inputSchema: schema,
     });
   }
   return tools;
@@ -204,35 +213,35 @@ function serve() {
   let buf = '';
   let pending = 0;
   let ended = false;
-  const maybeExit = () => { if (ended && pending === 0) process.exit(0); };
+  const maybeExit = () => {
+    // 等 stdout 写入回调完成后再退出，避免管道异步写入被 process.exit 截断。
+    if (ended && pending === 0) setImmediate(() => process.exit(0));
+  };
+  const writeLine = (obj) => new Promise((resolve) => {
+    process.stdout.write(JSON.stringify(obj) + '\n', resolve);
+  });
   const processLine = (line) => {
     line = line.trim();
     if (!line) return;
     let msg;
     try { msg = JSON.parse(line); } catch (_) { return; }
     const hasId = Object.prototype.hasOwnProperty.call(msg, 'id');
-    const reply = (result) => {
-      if (hasId && result !== null) {
-        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\n');
-      }
-    };
-    const fail = (err) => {
-      if (hasId) {
-        process.stdout.write(JSON.stringify({
+    const reply = (result) => (hasId && result !== null)
+      ? writeLine({ jsonrpc: '2.0', id: msg.id, result })
+      : Promise.resolve();
+    const fail = (err) => hasId
+      ? writeLine({
           jsonrpc: '2.0', id: msg.id,
           error: { code: err && err.code || -32603, message: String(err && err.message || err) },
-        }) + '\n');
-      }
-    };
-    // 工具调用可能是异步的（如查线上 model-snapshot）：stdin 关闭后要等这些 promise 落地再退出。
+        })
+      : Promise.resolve();
+    // 工具调用可能是异步的（如查线上 model-snapshot）：stdin 关闭后要等 promise 与写入都完成再退出。
     pending++;
-    try {
-      Promise.resolve(handle(msg)).then(reply).catch(fail).finally(() => { pending--; maybeExit(); });
-    } catch (err) {
-      fail(err);
-      pending--;
-      maybeExit();
-    }
+    Promise.resolve()
+      .then(() => handle(msg))
+      .then(reply)
+      .catch(fail)
+      .finally(() => { pending--; maybeExit(); });
   };
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (chunk) => {

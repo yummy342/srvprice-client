@@ -1,6 +1,6 @@
 # srvprice-client 现有功能总览（2026-12-13）
 
-> 面向 agent / 用户的稳定功能清单。MCP 工具 14 个；CLI 命令按能力线分组。
+> 面向 agent / 用户的稳定功能清单。MCP 工具 16 个；CLI 命令按能力线分组。
 > 当前版本：仓库 0.2.15（npm latest 0.2.14，0.2.15 未发布）。
 
 ## 一句话启动
@@ -43,7 +43,7 @@ free connect [--vendor x] [--from-vault] [--capture-only] [--dry-run] [--model M
 ```
 
 ### A3. 数据与快照
-- 免费额度 canonical：`https://www.srvprice.com/api/free-quotas`（165）；已推 43。23 条：available 12 / ineligible 1 / expired 5 / unknown 5；免费模型 137 个（可用 32）。
+- 免费额度 canonical：`https://www.srvprice.com/api/free-quotas`（165）；已推 43。23 条：available 13 / ineligible 1 / expired 5 / unknown 4；免费模型 137 个（可用 32）。
 - 价格快照：`client/data/savings-snapshot.json`，**as_of 2026-12-13**；20 平台、资源包 7 档、节省计划 1 档、Token Plan 40 档。
 - 模型快照：`https://www.srvprice.com/api/model-snapshot`（进程内缓存 10 分钟；离线回退 `data/model-vendors.json`）。
 - 市场在售：实时 `https://tokenexchage.com/api/gateway/usage/listings`（按平台/模型过滤、按价排序）。
@@ -63,7 +63,7 @@ free connect [--vendor x] [--from-vault] [--capture-only] [--dry-run] [--model M
 - 额度用完硬停（402）在网关侧在线。
 
 ## C. 推荐 / 邀请配置
-- 签名配置端点：`https://www.srvprice.com/invite-config.json`（Ed25519；私钥 vault `INVITE_CONFIG_SIGN_KEY`；当前 v2026121202，12 条/8 活）。
+- 签名配置端点：`https://www.srvprice.com/invite-config.json`（Ed25519；私钥 vault `INVITE_CONFIG_SIGN_KEY`；当前 v2026121304，13 条/9 活）。
 - `referral list|open <id> [--yes]`：验签、版本不降级、失败回退官方入口；**只有 `open --yes` 会打开浏览器**，领取/API/后台同步不静默带链。
 - 运行时 `invite-links.json` 仅本机开发缓存；客户机应由服务端下发签名版本。
 

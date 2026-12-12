@@ -14,10 +14,8 @@ const SNAPSHOT_URL = process.env.SRVPRICE_MODEL_SNAPSHOT || 'https://www.srvpric
 const MARKET_URL = (process.env.SRVPRICE_MARKET_URL || 'https://tokenexchage.com') + '/api/gateway/usage/listings';
 const VENDORS = require('../data/model-vendors.json');
 const CAPS = require('../data/platform-capabilities.json');
-// 价格快照优先（具体数字）；没有快照时回退到只有入口的 savings-options。
-let SAVINGS;
-try { SAVINGS = require('../data/savings-snapshot.json'); }
-catch (_) { SAVINGS = require('../data/savings-options.json'); }
+// 价格快照（随包发布；缺文件视为安装损坏，不静默降级到旧 schema）。
+const SAVINGS = require('../data/savings-snapshot.json');
 
 // snapshot vendor_key → tokenexchage 市场 platform slug
 const MARKET_PLATFORM = {
@@ -34,6 +32,7 @@ function httpsGetJson(url, timeoutMs) {
   return new Promise((resolve) => {
     let u;
     try { u = new URL(url); } catch (_) { return resolve(null); }
+    if (u.protocol !== 'https:') return resolve(null);
     const req = https.request({ hostname: u.hostname, path: u.pathname + u.search, method: 'GET',
       headers: { accept: 'application/json', 'user-agent': 'srvprice-client/plans' }, timeout: timeoutMs || 10000 },
       (res) => {
@@ -91,9 +90,10 @@ function vendorAlias(vendorKey) {
 async function marketListings() {
   if (process.env.SRVPRICE_PLANS_OFFLINE === '1') return { ok: false, error: 'offline', rows: [] };
   const j = await httpsGetJson(MARKET_URL, 8000);
-  const data = j && (j.data !== undefined ? j.data : j);
-  const rows = Array.isArray(data) ? data : [];
-  return { ok: true, rows: rows };
+  if (!j) return { ok: false, error: 'market unreachable', rows: [] };
+  const data = j.data !== undefined ? j.data : j;
+  if (!Array.isArray(data)) return { ok: false, error: 'bad market payload', rows: [] };
+  return { ok: true, rows: data };
 }
 
 function normModel(s) {
@@ -180,12 +180,7 @@ function fmtTokenPlan(p) {
   return p.name + (bits.length ? '：' + bits.join('；') : '');
 }
 
-function fmtTokens(n) {
-  if (!Number.isFinite(n) || n <= 0) return '';
-  if (n >= 1e8) return (n / 1e8).toFixed(1).replace(/\.?0+$/, '') + ' 亿';
-  if (n >= 1e4) return (n / 1e4).toFixed(0) + ' 万';
-  return String(n);
-}
+const { fmtTokens } = require('./fmt');
 
 // 模型 → 平台补充表（快照漏挂的平台）：用于在 model-snapshot 缺项时仍能列出资源。
 function hostsFor(q) {
@@ -292,7 +287,10 @@ async function findForModel(model, opts) {
       for (const r of m.market.slice(0, 3)) {
         const q = r.listing_quota_type === 'free' ? '，免费额度' : '';
         const exp = r.expires_at ? '，至 ' + String(r.expires_at).slice(0, 10) : '';
-        lines.push(`   - ${r.model || '平台级'}：价 ${r.price_per_1m != null ? r.price_per_1m : '?'}/1M${q}${exp}`);
+        const modelTxt = String(r.model || '平台级').replace(/[\r\n\t]/g, ' ').slice(0, 80);
+        const priceNum = Number(r.price_per_1m);
+        const priceTxt = Number.isFinite(priceNum) ? String(priceNum) : '?';
+        lines.push(`   - ${modelTxt}：价 ${priceTxt}/1M${q}${exp}`);
       }
     } else {
       lines.push('4) tokenexchage 其他卖家：暂无该平台在售' + (mk.ok ? '' : '（市场不可达）'));
@@ -349,7 +347,10 @@ async function tokenPlans(opts) {
         modelVendors.add(item.vendor_key);
       }
     }
-    if (modelVendors.size) rows = rows.filter((r) => modelVendors.has(r.platform) || modelVendors.has(vendorAlias(r.platform)));
+    if (!modelVendors.size) {
+      return { ok: true, count: 0, rows: [], text: `没有匹配到模型「${opts.model}」的套餐；可用 plan token 查看全部平台套餐。` };
+    }
+    rows = rows.filter((r) => modelVendors.has(r.platform) || modelVendors.has(vendorAlias(r.platform)));
   }
   if (platform) {
     const pl = platform.toLowerCase();

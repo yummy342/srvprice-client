@@ -162,7 +162,7 @@
     {
       "id": "site.guide",
       "section": "site",
-      "name": "建站流程",
+      "name": "建站方案",
       "one_liner": "从选型到上线前的检查清单与模板建议",
       "triggers": [
         "怎么建站",

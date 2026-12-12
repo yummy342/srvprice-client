@@ -24,9 +24,12 @@ test('每个功能引用的 MCP 工具都真实存在', () => {
   }
 });
 
-test('每个功能在能力注册表里有对应条目', () => {
-  const ids = new Set(caps.list().map((c) => c.id));
-  for (const f of mf.FEATURES) assert.ok(ids.has(f.id), `${f.name} -> ${f.id} missing in capabilities`);
+test('每个功能在能力注册表里有对应条目，且名称与注册表一致', () => {
+  for (const f of mf.FEATURES) {
+    const c = caps.get(f.id);
+    assert.ok(c, `${f.name} -> ${f.id} missing in capabilities`);
+    assert.strictEqual(f.name, c.name, `${f.id} 名称与 capabilities 漂移`);
+  }
 });
 
 test('接入说明包含 7 个功能名', () => {
