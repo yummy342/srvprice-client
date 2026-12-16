@@ -399,6 +399,10 @@ async function main() {
       '  referral list|open <id>    推荐配置：服务端签名校验后列出；open 需用户显式执行（不静默打开）',
       '  free inventory [--fuel-only] [--category 1,2,3] [--channel api|cli|mcp|bridge|notice] [--onboarding auto|extension|none] [--json]',
       '                            免费资源目录（data/free-resources.json）：--json 机器可读；过期条目带 stale 标记',
+      '  web setup | web status   配置/查看本机 Tavily key（DPAPI 存储）与本月 credits 账本；key 不回显不打印',
+      '  web search "<query>" [--max-results N] [--depth basic|advanced] [--topic news] [--days N] [--domains a,b]',
+      '  web read <url> [<url>...] [--depth basic|advanced] [--max-chars N]',
+      '  web research "<input>" --confirm  深研（Tavily Research，mini，4–110 credits）；必须显式 --confirm',
       '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run] [--model M]',
       '                            领取后把免费 key 入 vault+tokenexchage 并上架；--dry-run 仅打印计划；--from-vault 用 vault 已有 key；--capture-only 用已显示 key 的当前页(仍会上架)；--model 指定上架的免费模型',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
@@ -2216,6 +2220,58 @@ async function main() {
     const s = fr.summary(all);
     console.log(`合计 ${s.total} 条（可计入粮仓 ${s.fuel}，待复核 ${s.stale}）｜ auto ${s.byOnboard.auto} / extension ${s.byOnboard.extension} / none ${s.byOnboard.none}`);
     return 0;
+  }
+
+  if (cmd === 'web' && args[1] === 'setup') {
+    const ws = require('../lib/websearch');
+    const key = await askPassword('Tavily API key（tvly-…，不回显）: ');
+    if (!key) { out({ ok: false, error: '未输入 key' }); return 2; }
+    try { ws.setKey(key); } catch (e) { out({ ok: false, error: e.message }); return 2; }
+    out(ws.status());
+    return 0;
+  }
+
+  if (cmd === 'web' && args[1] === 'status') {
+    out(require('../lib/websearch').status());
+    return 0;
+  }
+
+  if (cmd === 'web' && args[1] === 'search') {
+    const ws = require('../lib/websearch');
+    const q = args[2];
+    if (!q || String(q).startsWith('--')) {
+      out({ ok: false, error: '用法：srvprice-client web search "<query>" [--max-results N] [--depth basic|advanced] [--topic news] [--days N] [--domains a,b]' });
+      return 2;
+    }
+    const csv = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const r = await ws.search({
+      query: q,
+      max_results: val('--max-results', 5),
+      search_depth: val('--depth', 'basic'),
+      topic: val('--topic', 'general'),
+      days: val('--days', undefined),
+      include_domains: csv(val('--domains', '')),
+      exclude_domains: csv(val('--exclude-domains', '')),
+    });
+    out(r);
+    return r.ok ? 0 : 2;
+  }
+
+  if (cmd === 'web' && args[1] === 'read') {
+    const ws = require('../lib/websearch');
+    const urls = args.slice(2).filter((a) => /^https?:\/\//i.test(a));
+    if (!urls.length) { out({ ok: false, error: '用法：srvprice-client web read <url> [<url>...] [--depth basic|advanced] [--max-chars N]' }); return 2; }
+    const r = await ws.read({ urls, extract_depth: val('--depth', 'basic'), max_chars: val('--max-chars', undefined) });
+    out(r);
+    return r.ok ? 0 : 2;
+  }
+
+  if (cmd === 'web' && args[1] === 'research') {
+    const ws = require('../lib/websearch');
+    const input = args[2] && !String(args[2]).startsWith('--') ? args[2] : '';
+    const r = await ws.research({ input, confirm: has('--confirm'), model: val('--model', 'mini'), request_id: val('--request-id', undefined) });
+    out(r);
+    return r.ok ? 0 : 2;
   }
 
   if (cmd === 'free' && args[1] === 'connect') {

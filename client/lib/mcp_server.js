@@ -13,6 +13,15 @@ function freeSummaryText() {
   try { return freeSummary.loadSummary().text; } catch (_) { return ''; }
 }
 
+function webToolsNote() {
+  try {
+    const ws = require('./websearch');
+    return ws.status().configured
+      ? '联网取证（Tavily，用户本机自己的 key）：srvprice_web_search / srvprice_web_read 可直用（默认 basic）；深研 srvprice_web_research 较贵，必须显式 confirm:true。'
+      : '联网取证（Tavily）：srvprice_web_search / srvprice_web_read / srvprice_web_research 需要用户自己的 Tavily key——请用户先在命令行运行 srvprice-client web setup。';
+  } catch (_) { return ''; }
+}
+
 let pkgVersion = '0.0.0';
 try { pkgVersion = require('../package.json').version; } catch (_) { /* ignore */ }
 
@@ -79,6 +88,49 @@ function toolList() {
     inputSchema: {
       type: 'object',
       properties: { run_id: { type: 'string', description: '不传返回最近一次 run' } },
+    },
+  });
+  tools.push({
+    name: 'srvprice_web_search',
+    description: '联网搜索（Tavily，用用户本机自己的 key，本地 credits 账本）：返回标题/URL/摘要（附来源）。默认 basic=1 credit；advanced=2 credits 需显式传 search_depth。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '检索词/问题（<=400 字符）' },
+        max_results: { type: 'integer', description: '1-20，默认 5' },
+        search_depth: { type: 'string', enum: ['basic', 'advanced'], description: '默认 basic（1 credit）；advanced 2 credits' },
+        topic: { type: 'string', enum: ['general', 'news'], description: '默认 general；news 可配 days' },
+        days: { type: 'integer', description: 'topic=news 时最近 N 天' },
+        include_domains: { type: 'array', items: { type: 'string' }, description: '只在这些域名里搜' },
+        exclude_domains: { type: 'array', items: { type: 'string' }, description: '排除这些域名' },
+      },
+      required: ['query'],
+    },
+  });
+  tools.push({
+    name: 'srvprice_web_read',
+    description: '读网页正文（Tavily Extract，用户本机自己的 key）：给 1-20 个 URL，返回每页正文（过长会截断并标 truncated）。basic 每 5 个成功 URL 1 credit，advanced 2x。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        urls: { type: 'array', items: { type: 'string' }, description: '1-20 个 http(s) URL' },
+        extract_depth: { type: 'string', enum: ['basic', 'advanced'], description: '默认 basic' },
+        max_chars: { type: 'integer', description: '每页正文最多返回多少字符（默认 12000）' },
+      },
+      required: ['urls'],
+    },
+  });
+  tools.push({
+    name: 'srvprice_web_research',
+    description: '异步深研（Tavily Research；较贵：mini 4–110 credits/次，按上限 110 预留）：必须显式 confirm:true 才执行，且只允许 model=mini。返回带引用正文；未完成时拿 request_id 再调本工具查询。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        input: { type: 'string', description: '研究问题（首次调用必填）' },
+        confirm: { type: 'boolean', description: '必须显式 true 才执行（费用 4–110 credits）' },
+        model: { type: 'string', enum: ['mini'], description: '只允许 mini' },
+        request_id: { type: 'string', description: '查已发起的研究任务' },
+      },
     },
   });
   for (const cap of capabilities.list()) {
@@ -166,7 +218,8 @@ async function handle(msg) {
       serverInfo: { name: 'srvprice', version: pkgVersion },
       // 每次 MCP 接入都下发「全功能提示」+ 免费资源说明（可领额度/免费模型，用户一眼能看懂）。
       instructions: mainFeatures.text() + '\n\n' + capabilities.mapText()
-        + (freeSummaryText() ? '\n\n' + freeSummaryText() : ''),
+        + (freeSummaryText() ? '\n\n' + freeSummaryText() : '')
+        + (webToolsNote() ? '\n\n' + webToolsNote() : ''),
     };
   }
   if (method === 'ping') return {};
@@ -232,6 +285,20 @@ async function handle(msg) {
       if (!st) return { content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'run 不存在：' + id }, null, 2) }] };
       const sum = ledger.summarize(st);
       return { content: [{ type: 'text', text: JSON.stringify({ ok: true, run_id: id, status: st.status, summary: sum, warnings: st.warnings || [], steps: ledger.readSteps(id).slice(-20) }, null, 2) }] };
+    }
+    if (name === 'srvprice_web_search' || name === 'srvprice_web_read' || name === 'srvprice_web_research') {
+      try {
+        const ws = require('./websearch');
+        const r = name === 'srvprice_web_search' ? await ws.search(args)
+          : name === 'srvprice_web_read' ? await ws.read(args)
+            : await ws.research(args);
+        return {
+          ...(r && r.ok === false ? { isError: true } : {}),
+          content: [{ type: 'text', text: JSON.stringify(r, null, 2) }],
+        };
+      } catch (e) {
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: e.message }, null, 2) }] };
+      }
     }
     const cap = capabilities.list().find((c) => toolName(c.id) === name);
     if (!cap) {
