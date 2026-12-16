@@ -1,7 +1,7 @@
 {
   "version": 1,
   "updated_at": "2026-12-16",
-  "note": "免费聚合 client 最小资源目录（按 report(3) §六『值得补进免费模型清单（先这批）』顺序录入）。category: 1=API/2=CLI/3=MCP·SDK/4=网页·App·订阅/5=异步入口；只有 1/2/3 且条款允许才 counts_as_fuel=true。onboarding.mode: auto=可程序化/免注册，extension=浏览器扩展弹页由用户本人完成，none=只观察。字段口径见 docs/free-aggregator-plan-v2-20261216.md。 phone_required=true→extension；false→auto（去 GitHub 找注册机/免注册）；null=未核（观察项）。",
+  "note": "免费聚合 client 最小资源目录（按 report(3) §六『值得补进免费模型清单（先这批）』顺序录入）。category: 1=API/2=CLI/3=MCP·SDK/4=网页·App·订阅/5=异步入口；只有 1/2/3 且条款允许才 counts_as_fuel=true。onboarding.mode: auto=可程序化/免注册，extension=浏览器扩展弹页由用户本人完成，none=只观察。字段口径见仓库 internal-docs/free-aggregator-plan-v2-20261216.md（不随 npm 包）。 phone_required=true→extension；false→auto（去 GitHub 找注册机/免注册）；null=未核（观察项）。",
   "items": [
     {
       "id": "nvidia-nim",

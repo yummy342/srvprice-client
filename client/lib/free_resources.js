@@ -1,7 +1,7 @@
 'use strict';
 
 // 免费聚合 client · 最小资源目录（data/free-resources.json）
-// 口径来自 docs/free-aggregator-plan-v2-20261216.md + report(3) §六。
+// 口径来自 internal-docs/free-aggregator-plan-v2-20261216.md + report(3) §六。
 // category: 1=API / 2=CLI / 3=MCP·SDK / 4=网页·App·订阅 / 5=异步入口
 // 只有 1/2/3 且条款允许的才 counts_as_fuel=true。
 

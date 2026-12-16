@@ -3,7 +3,7 @@
 - 日期：2026-12-16
 - 依据：`report (4).md`（一个大 client 聚合用户自己的免费资源；该文件及 review 稿在 zhao 本机 Downloads，不在本仓库）
 - 基线：`C:\project\_gh\srvprice-client\client`（srvprice-client 0.2.16，工作区干净，git HEAD d6ab0c7）
-- 状态：已部分实施（最小目录 + CLI + lib，见 docs/free-aggregator-plan-v2-20261216.md）
+- 状态：已部分实施（最小目录 + CLI + lib，见 internal-docs/free-aggregator-plan-v2-20261216.md）
 
 ---
 

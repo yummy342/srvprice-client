@@ -1,6 +1,6 @@
 # 免费聚合 client · 方案 v2（采纳 review + zhao 12-16 决定）
 
-> 取代 `docs/free-aggregator-plan-20261216.md` 的 §4–§6 实施部分。依据：`cc-plan-review-20261216.md` + zhao 对 A–E 的批复。
+> 取代 `internal-docs/free-aggregator-plan-20261216.md` 的 §4–§6 实施部分。依据：`cc-plan-review-20261216.md` + zhao 对 A–E 的批复。
 > 状态：**进行中**（2026-12-16 起实施：最小目录 `data/free-resources.json` + `lib/free_resources.js` + CLI `free inventory` 已合入；gateway/适配器/bridge 未开工）。引用的 `cc-plan-review-20261216.md`、`report (4).md`、`fm-v1-reorg-20261216.md` 等在 zhao 本机 Downloads，不在本仓库。
 
 ## 0. zhao 已定（A–E）
