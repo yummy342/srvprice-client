@@ -397,6 +397,8 @@ async function main() {
       '  plan snapshot [--json]    价格快照元信息（as_of/平台数/资源包/节省计划/Token Plan 档位）',
       '  plan token [--platform X] [--model Y]  选 Token Plan：列出可订阅套餐、参考价和入口',
       '  referral list|open <id>    推荐配置：服务端签名校验后列出；open 需用户显式执行（不静默打开）',
+      '  free inventory [--fuel-only] [--category 1,2,3] [--channel api|cli|mcp|bridge|notice] [--onboarding auto|extension|none] [--json]',
+      '                            免费资源目录（data/free-resources.json）：--json 机器可读；过期条目带 stale 标记',
       '  free connect [--vendor x] [--all] [--from-vault] [--capture-only] [--dry-run] [--model M]',
       '                            领取后把免费 key 入 vault+tokenexchage 并上架；--dry-run 仅打印计划；--from-vault 用 vault 已有 key；--capture-only 用已显示 key 的当前页(仍会上架)；--model 指定上架的免费模型',
       '  article push csdn --file <md> [--publish] [--keep-tabs]',
@@ -2171,6 +2173,48 @@ async function main() {
       results.push(entry);
     }
     out({ ok: true, port, threshold_days: threshold, dry_run: dry, results });
+    return 0;
+  }
+
+  if (cmd === 'free' && args[1] === 'inventory') {
+    // 最小资源目录（data/free-resources.json）：按 report(3) §六 顺序录入的免费平台清单。
+    const fr = require('../lib/free_resources');
+    let doc;
+    try { doc = fr.load(); }
+    catch (e) { out({ ok: false, error: '无法读取 free-resources.json：' + e.message }); return 2; }
+    const errs = fr.validate(doc);
+    if (errs.length) { out({ ok: false, error: errs.join('; '), errors: errs }); return 2; }
+    const all = doc.items || [];
+    const noVal = (flag) => {
+      const raw = val(flag);
+      return raw === undefined || String(raw).startsWith('--');
+    };
+    let category;
+    if (args.includes('--category')) {
+      if (noVal('--category')) { out({ ok: false, error: '--category 需要取值，如 --category 1,2,3' }); return 2; }
+      category = String(val('--category')).split(',').map((s) => s.trim()).filter(Boolean).map(Number);
+      if (!category.length || category.some((n) => !fr.CATEGORIES.includes(n))) {
+        out({ ok: false, error: '--category 只支持 ' + fr.CATEGORIES.join(',') + '（可逗号分隔）' }); return 2;
+      }
+    }
+    let channel;
+    if (args.includes('--channel')) {
+      if (noVal('--channel')) { out({ ok: false, error: '--channel 需要取值（' + fr.CHANNELS.join('|') + '）' }); return 2; }
+      channel = String(val('--channel'));
+      if (!fr.CHANNELS.includes(channel)) { out({ ok: false, error: '--channel 只支持：' + fr.CHANNELS.join('|') }); return 2; }
+    }
+    let onboarding;
+    if (args.includes('--onboarding')) {
+      if (noVal('--onboarding')) { out({ ok: false, error: '--onboarding 需要取值（' + fr.ONBOARD_MODES.join('|') + '）' }); return 2; }
+      onboarding = String(val('--onboarding'));
+      if (!fr.ONBOARD_MODES.includes(onboarding)) { out({ ok: false, error: '--onboarding 只支持：' + fr.ONBOARD_MODES.join('|') }); return 2; }
+    }
+    const list = fr.query({ fuelOnly: has('--fuel-only'), category, channel, onboarding }, all);
+    const withStale = list.map((it) => Object.assign({}, it, { stale: fr.isStale(it) }));
+    if (has('--json')) { out({ ok: true, count: withStale.length, items: withStale, summary: fr.summary(all) }); return 0; }
+    for (const it of withStale) console.log(fr.line(it) + (it.stale ? '  [STALE: 需复核]' : ''));
+    const s = fr.summary(all);
+    console.log(`合计 ${s.total} 条（可计入粮仓 ${s.fuel}，待复核 ${s.stale}）｜ auto ${s.byOnboard.auto} / extension ${s.byOnboard.extension} / none ${s.byOnboard.none}`);
     return 0;
   }
 

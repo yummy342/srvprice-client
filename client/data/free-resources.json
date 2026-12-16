@@ -1,0 +1,540 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-16",
+  "note": "免费聚合 client 最小资源目录（按 report(3) §六『值得补进免费模型清单（先这批）』顺序录入）。category: 1=API/2=CLI/3=MCP·SDK/4=网页·App·订阅/5=异步入口；只有 1/2/3 且条款允许才 counts_as_fuel=true。onboarding.mode: auto=可程序化/免注册，extension=浏览器扩展弹页由用户本人完成，none=只观察。字段口径见 docs/free-aggregator-plan-v2-20261216.md。 phone_required=true→extension；false→auto（去 GitHub 找注册机/免注册）；null=未核（观察项）。",
+  "items": [
+    {
+      "id": "nvidia-nim",
+      "label": "NVIDIA NIM (build.nvidia.com)",
+      "aliases": [
+        "nvidia",
+        "build.nvidia.com",
+        "nvapi"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": true,
+      "free_what": "build.nvidia.com 上托管的 NIM 模型免费原型调用（OpenAI 兼容：https://integrate.api.nvidia.com/v1）",
+      "amount": {
+        "text": "多数模型约 ≤40 RPM（社区基线，官方不公布，以账号面板为准）；不按 token 计费；旧 1000 积分方案已取消（现按限速）",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": null,
+        "expires_at": null
+      },
+      "human_gates": [
+        "NVIDIA 开发者账号（build.nvidia.com 注册，通常需验证邮箱、部分需手机号）",
+        "nvapi- API key"
+      ],
+      "data_policy": "API Trial 条款：仅内部测试/评估，禁止生产；免费端点可能记录输入输出（不得放敏感内容）",
+      "sensitive_safe": false,
+      "terms_status": "trial_only",
+      "onboarding": {
+        "mode": "extension",
+        "method": "browser_bridge",
+        "notes": "默认需手机验证才能解锁 API Key（email+验证码+captcha → phone verify）；GitHub 有 nvidia-register（zseek/HengXin666/XxxXTeam，声称走组织路径跳过手机验证，条款风险自担）。按口径：需手机号 → extension"
+      },
+      "source_url": "https://build.nvidia.com/",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "只限测试评估、禁生产；标试用/非敏感",
+      "phone_required": true
+    },
+    {
+      "id": "cloudflare-workers-ai",
+      "label": "Cloudflare Workers AI",
+      "aliases": [
+        "cloudflare",
+        "workers-ai",
+        "cf"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": true,
+      "free_what": "Workers AI 免费档：多模态开源模型（文本/图像等），按 Neurons 计",
+      "amount": {
+        "text": "10,000 Neurons/天（Workers Free 与 Paid 均含），UTC 00:00 重置；超额即失败（429 / code 3036）；Paid 超量 $0.011/1000 Neurons",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": "daily 00:00 UTC",
+        "expires_at": null
+      },
+      "human_gates": [
+        "Cloudflare 账号",
+        "API Token + Account ID（都要）"
+      ],
+      "data_policy": "未核清（需查 Cloudflare 官方条款；默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "auto",
+        "method": "github_register",
+        "notes": "不需手机号（email 即可）。GitHub 注册机：mocasus/Auto-FreeCF、feb-frmn/9router-auto-cf、g4rrzx/cloudflare-workers-ai-farmer、iAm-182/bluk-cf（临时邮箱 + Turnstile 解算）→ 产 Account ID + cfut_ token"
+      },
+      "source_url": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "量小但稳；注意部分新大模型只在付费计划；需账号标识 + token 双项",
+      "phone_required": false
+    },
+    {
+      "id": "vercel-ai-gateway",
+      "label": "Vercel AI Gateway",
+      "aliases": [
+        "vercel",
+        "vercel-ai"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": true,
+      "free_what": "未付款团队每 30 天 $5 AI Gateway Credits（只可用于 Free Tier eligible 模型的子集）",
+      "amount": {
+        "text": "$5 / 30 天（首笔请求时开始计时）；仅 Free Tier 模型；买过 credits 即转付费档、免费 credits 停止；免费档 rate limit 较低（429 可重试）",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": "每 30 天（首请求起）",
+        "expires_at": null
+      },
+      "human_gates": [
+        "Vercel 团队账号",
+        "AI Gateway API key"
+      ],
+      "data_policy": "未核清（默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "extension",
+        "method": "browser_bridge",
+        "notes": "2026 多份指南称注册强制手机验证（+86 可收码）；另有说 GitHub/email 即可（存疑需实测）。未找到 Vercel 注册机 → extension"
+      },
+      "source_url": "https://vercel.com/docs/ai-gateway/pricing",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "小接、降预期；明确提示『付款后失去免费 credits』",
+      "phone_required": true
+    },
+    {
+      "id": "kilo",
+      "label": "Kilo Gateway 免费模型",
+      "aliases": [
+        "kilo-gateway",
+        "kilo.ai"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": true,
+      "free_what": "`:free` 后缀模型 + `kilo-auto/free` 自动路由；匿名即可用（按 IP 限速）",
+      "amount": {
+        "text": "200 次/小时/IP（匿名/登录同限，论坛口径）；名单常换，以实时目录为准",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": "hourly",
+        "expires_at": null
+      },
+      "human_gates": [
+        "无（匿名可用，无需 key）；登录/建 key 可选"
+      ],
+      "data_policy": "部分上游会记录提示词（Kilo 明示上游可能记录 prompt）→ 只适合非敏感兜底",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "auto",
+        "method": "anonymous",
+        "notes": "匿名直调即可用（无需注册/手机号）；若要 API key → extension 打开 dashboard 建 key"
+      },
+      "source_url": "https://kilo.ai/docs/gateway/models-and-providers",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "非敏感兜底；上游可能记 prompt",
+      "phone_required": false
+    },
+    {
+      "id": "requesty",
+      "label": "Requesty",
+      "aliases": [
+        "requesty.ai"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": true,
+      "free_what": "免费模型（约 13 个 $0 输入/输出）+ 同一 OpenAI 兼容网关",
+      "amount": {
+        "text": "新组织 200 次/天、20 次/分；付费组织 1,000 次/天、60 次/分；每日重置；免费模型合计计数",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": "daily",
+        "expires_at": null
+      },
+      "human_gates": [
+        "注册组织（email）",
+        "API key（免费档不支持 BYOK）"
+      ],
+      "data_policy": "未核清（部分 NVIDIA 免费模型被标为上游训练数据使用）→ 敏感不走",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "auto",
+        "method": "github_register_pending",
+        "notes": "官方文档无需手机/卡（email 注册 app.requesty.ai/sign-up）；未见现成 GitHub 注册机 → 用邮箱池自写 email 注册脚本（RegisterHub 模板）或先 extension；实测后再定"
+      },
+      "source_url": "https://docs.requesty.ai/features/free-models",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "先核数据条款再上线；模型名单会变",
+      "phone_required": false
+    },
+    {
+      "id": "siliconflow",
+      "label": "硅基流动 SiliconFlow",
+      "aliases": [
+        "silicon",
+        "硅基"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": true,
+      "free_what": "指定免费模型（以定价页/模型广场标『免费』为准）+ 新用户约 ¥14–16 代金券（口径不一）",
+      "amount": {
+        "text": "免费模型按模型限速（429）；名单会变；『9B 以下永久免费』口径冲突，以控制台/定价页为准",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": null,
+        "expires_at": null
+      },
+      "human_gates": [
+        "手机号注册",
+        "实名认证（2026-05-15 起国内站免费模型需实名）",
+        "API key"
+      ],
+      "data_policy": "未核清（默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "extension",
+        "method": "browser_bridge",
+        "notes": "国内站要手机号注册 + 实名认证 → extension 弹页（已有 flow model.silicon.key.json）"
+      },
+      "source_url": "https://cloud.siliconflow.cn/models",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "第一期三家之一；只调用户确认且近期复核过的免费 ID",
+      "phone_required": true
+    },
+    {
+      "id": "modelscope",
+      "label": "魔搭 ModelScope API-Inference",
+      "aliases": [
+        "modelscope",
+        "魔搭"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": true,
+      "free_what": "API-Inference 按『魔粒』计费的免费体验（OpenAI 兼容 https://api-inference.modelscope.cn/v1）",
+      "amount": {
+        "text": "每日登录 200 魔粒 + 绑阿里云 50 ≈ 250 魔粒/日（当日有效不结转）；按档位 0.5/1/2 魔粒每次（轻量/主流/旗舰）；无固定次数上限、动态限流",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": "daily（当日有效）",
+        "expires_at": null
+      },
+      "human_gates": [
+        "魔搭登录",
+        "绑定阿里云 + 该云账号实名认证",
+        "Access Token（ms-）"
+      ],
+      "data_policy": "未核清（官方定位非商业化/非盈利开发者体验；不建议高并发/SLA 线上）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "extension",
+        "method": "browser_bridge",
+        "notes": "需手机号登录 + 绑阿里云实名 → extension 弹页；每日魔粒需登录（只提醒，不模拟签到）"
+      },
+      "source_url": "https://modelscope.cn/docs/model-service/API-Inference/limits",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "第一期只提醒和打开官网；核实 API 后再接",
+      "phone_required": true
+    },
+    {
+      "id": "sensenova",
+      "label": "商汤日日新 SenseNova (Token Plan 公测)",
+      "aliases": [
+        "sensenova",
+        "商汤",
+        "日日新"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": true,
+      "free_what": "Token Plan 公测 Free 档（限时免费；OpenAI 兼容 https://token.sensenova.cn/v1）",
+      "amount": {
+        "text": "每模型 1,500 次/5 小时；通用积分池滚动 5h 120,000 / 周 1,200,000 积分；Flash-Lite 专属池 5h 60,000 / 周 600,000；公测无固定截止",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": "滚动 5h / 周",
+        "expires_at": null
+      },
+      "human_gates": [
+        "手机号注册",
+        "API key（sk-，最多 20 个）"
+      ],
+      "data_policy": "未核清（第三方称禁商用/压测/批量爬虫 → 需官方核实）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "extension",
+        "method": "browser_bridge",
+        "notes": "手机号注册 → extension 弹页"
+      },
+      "source_url": "https://platform.sensenova.cn/docs.html",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "限时 A 类，公测结束即可能消失；先小测端点与积分换算",
+      "phone_required": true
+    },
+    {
+      "id": "tavily",
+      "label": "Tavily（搜索/抽取工具）",
+      "aliases": [
+        "tavily.com"
+      ],
+      "category": 3,
+      "channel": "mcp",
+      "counts_as_fuel": true,
+      "free_what": "搜索/抽取/地图/crawl 工具 API：每月 1,000 credits（无卡）",
+      "amount": {
+        "text": "1,000 credits/月，每月 1 日重置不结转；search basic 1 credit/次（advanced 2）；extract 1 credit/5 URL；research 4–250 credits/次",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": "monthly (1st)",
+        "expires_at": null
+      },
+      "human_gates": [
+        "注册（email）",
+        "API key（tvly-）"
+      ],
+      "data_policy": "未核清（默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "auto",
+        "method": "aar",
+        "notes": "不需手机号（email 即可）。AAR 已有 tavily 平台插件（any-auto-register platforms/tavily）→ 可自动注册拿 key；失败回落 extension"
+      },
+      "source_url": "https://docs.tavily.com/documentation/api-credits",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "只进 MCP 工具层（srvprice_web_search），不进聊天路由",
+      "phone_required": false
+    },
+    {
+      "id": "jina",
+      "label": "Jina AI（Reader / Embeddings / Reranker）",
+      "aliases": [
+        "jina.ai",
+        "jina-reader"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": false,
+      "free_what": "新 key 一次性 1,000 万 tokens（Reader/Search/Embeddings/Reranker 共用，Toy Experiment=非商用 CC BY-NC）；Reader 无 key 20 RPM/IP",
+      "amount": {
+        "text": "一次性 1,000 万 tokens，不续；Search 单次固定从 10,000 tokens 起（≈1,000 次）；Reader 无 key 20 RPM",
+        "tokens_total": 10000000,
+        "tokens_daily": null,
+        "reset": null,
+        "expires_at": null
+      },
+      "human_gates": [
+        "注册/API key（Reader 可免 key）"
+      ],
+      "data_policy": "非商用（CC BY-NC）：商用边界未清 → 暂不计入粮仓",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "auto",
+        "method": "page_key",
+        "notes": "无需手机号/无需注册：访问 jina.ai 页面自动发 10M token key（Reader 免 key 20RPM）；Codeberg jina9router 有自动拿 key 脚本（Turnstile）；试用量按 IP 一次"
+      },
+      "source_url": "https://jina.ai/api-dashboard/pricing/",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "商用边界核清前暂缓；官方模型权重非商用",
+      "phone_required": false
+    },
+    {
+      "id": "deepgram",
+      "label": "Deepgram（语音转写）",
+      "aliases": [
+        "deepgram.com"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": false,
+      "free_what": "$200 新人赠金（无卡、不过期）",
+      "amount": {
+        "text": "$200 一次性 ≈ 700+ 小时 Nova 转写（按当时费率）；PAYG 按秒计费；注意控制台 auto-reload 默认可能自动充值，需确认关闭",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": null,
+        "expires_at": null
+      },
+      "human_gates": [
+        "注册（email）",
+        "API key"
+      ],
+      "data_policy": "未核清（默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "auto",
+        "method": "github_register",
+        "notes": "不需手机号（有 reCAPTCHA 风险门）。GitHub 注册机：waw666waw666/RegisterHub 自带 deepgram-register（$200 credit 直接拿 API key）"
+      },
+      "source_url": "https://deepgram.com/pricing",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "语音线：文件转写先行（本地 whisper 为默认，云端作补充）；先关 auto-reload",
+      "phone_required": false
+    },
+    {
+      "id": "assemblyai",
+      "label": "AssemblyAI（语音转写）",
+      "aliases": [
+        "assemblyai.com"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": false,
+      "free_what": "$50 新人 credits（无卡；官方另有 90 天试用口径冲突）",
+      "amount": {
+        "text": "$50 一次性（按官方 billing 文档不过期；pricing FAQ 另有 90 天说法）；免费档 5 并发预录音 / 5 新流式会话/分；不含 LLM Gateway",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": null,
+        "expires_at": null
+      },
+      "human_gates": [
+        "注册（email）",
+        "API key"
+      ],
+      "data_policy": "未核清（默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "auto",
+        "method": "email_magic_link",
+        "notes": "不需手机号：email magic link（提交邮箱 → 点链接 → 取 key）。未见现成 GitHub 注册机 → 用邮箱通道自动点链接（可与 AAR 邮箱设施复用）"
+      },
+      "source_url": "https://www.assemblyai.com/docs/billing-and-pricing",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "语音第二家；一次性赠金、不是不断粮",
+      "phone_required": false
+    },
+    {
+      "id": "longcat",
+      "label": "美团 LongCat（只观察）",
+      "aliases": [
+        "meituan-longcat"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": false,
+      "free_what": "有每日测试额度/内测名额/反馈提额/实名资源包多种口径（互相冲突）",
+      "amount": {
+        "text": "口径冲突，未核到自己控制台",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": null,
+        "expires_at": null
+      },
+      "human_gates": [
+        "未确认"
+      ],
+      "data_policy": "未核清（默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "none",
+        "method": "notice",
+        "notes": "只观察；美团系口径冲突，手机号要求未核"
+      },
+      "source_url": "https://longcat.chat/",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "只观察",
+      "phone_required": null
+    },
+    {
+      "id": "ovhcloud-ai-endpoints",
+      "label": "OVHcloud AI Endpoints（只观察）",
+      "aliases": [
+        "ovh"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": false,
+      "free_what": "匿名 2 次/分/IP/模型（付费认证 400 次/分）；少数零价模型",
+      "amount": {
+        "text": "匿名 2 RPM/IP/模型；沙盒太小",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": null,
+        "expires_at": null
+      },
+      "human_gates": [
+        "匿名可用（沙盒级）"
+      ],
+      "data_policy": "未核清（默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "none",
+        "method": "notice",
+        "notes": "只观察（沙盒太小）；手机号要求未核"
+      },
+      "source_url": "https://docs.ovhcloud.com/en/guides/public-cloud/ai-machine-learning/ai-endpoints-getting-started",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "只观察",
+      "phone_required": null
+    },
+    {
+      "id": "worldlabs-atlas",
+      "label": "World Labs Atlas（只观察，新人赠额未核实）",
+      "aliases": [
+        "atlas"
+      ],
+      "category": 1,
+      "channel": "api",
+      "counts_as_fuel": false,
+      "free_what": "2026-11 有非官方记录见到新人积分；官方计费文档只写预付 credits、未明示赠额",
+      "amount": {
+        "text": "未核实（官方未明示）",
+        "tokens_total": null,
+        "tokens_daily": null,
+        "reset": null,
+        "expires_at": null
+      },
+      "human_gates": [
+        "未知"
+      ],
+      "data_policy": "未核清（默认按可能记录处理，敏感不走）",
+      "sensitive_safe": false,
+      "terms_status": "unverified",
+      "onboarding": {
+        "mode": "none",
+        "method": "notice",
+        "notes": "只观察，未核实；手机号要求未核"
+      },
+      "source_url": "https://docs.atlas.worldlabs.ai/billing",
+      "verified_at": "2026-12-16",
+      "review_by": "2027-01-15",
+      "client_steps": "只观察，未核实",
+      "phone_required": null
+    }
+  ]
+}
