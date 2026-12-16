@@ -15,6 +15,7 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const cfg = require('./config');
 const userconfig = require('./userconfig');
+const platformstate = require('./platformstate');
 const secrets = require('./secrets');
 const ports = require('./ports');
 const chrome = require('./chrome');
@@ -367,20 +368,57 @@ async function runForever(opts = {}) {
     log('MCP 不可用，worker 未启动（修复 MCP 后重启 up）');
   }
 
-  // Chrome 看门狗：掉线且没有扩展连接时，最多每 3 分钟重启一次
-  let lastChromeRelaunch = 0;
+  // 平台登录态轻量探测：启动后与每 10 分钟一次，结果写 platform-state.json（只读 checkAuth）。
+  const probeAccount = accountIds[0] || 'default';
+  const probePlatforms = async () => {
+    if (stopping || !mcpClient) return;
+    try {
+      const lp = await mcpClient.listPlatforms(false);
+      const arr = Array.isArray(lp) ? lp : ((lp && lp.platforms) || []);
+      const map = {};
+      for (const it of arr) {
+        if (!it) continue;
+        const id = it.id || it.platform || it.name;
+        if (id) map[id] = { authenticated: !!it.authenticated };
+      }
+      if (Object.keys(map).length) platformstate.recordFromSnapshot(map, probeAccount, { source: 'mcp.listPlatforms' });
+    } catch (_) {}
+  };
+  probePlatforms();
+  const platformProbeTimer = setInterval(probePlatforms, 10 * 60 * 1000);
+  if (platformProbeTimer.unref) platformProbeTimer.unref();
+
+  // Chrome 看门狗：扩展掉线时先确认浏览器是否还活着。
+  // 启动时复用已有 Chrome 的话 chromeInfo.launched=false，但那个浏览器之后仍可能
+  // 被用户关掉。只按 launched 判断会让这种实例永久失联（2026-12-11 19:54 现场：
+  // 扩展断开后 11 小时没恢复，MCP worker 把整批任务误标成「未登录」）。
+  let lastChromeRepair = 0;
+  const extDirWatch = path.join(userconfig.home(), 'extension');
+  const watchdogExtDir = fs.existsSync(path.join(extDirWatch, 'manifest.json'))
+    ? extDirWatch : path.join(setup.packageRoot(), 'extension');
   const watchdog = setInterval(async () => {
-    if (stopping || !chromeInfo.launched) return;
+    if (stopping) return;
     if (bridge.connected()) return;
-    if (Date.now() - lastChromeRelaunch < 180000) return;
-    const v = await chrome.verify(chromeInfo.debugPort, { waitMs: 1000 });
+    if (Date.now() - lastChromeRepair < 180000) return;
+    lastChromeRepair = Date.now();
+    let v = { running: false };
+    try { v = await chrome.verify(chromeInfo.debugPort, { waitMs: 1500, extensionDir: watchdogExtDir }); }
+    catch (_) { v = { running: false }; }
     if (!v.running) {
-      lastChromeRelaunch = Date.now();
       log('Chrome 已退出，尝试重启');
       try {
         chromeInfo = await ensureChrome({ conf, log, logFile, bridgePort, bridgeToken });
         userconfig.setRuntime({ debug_port: chromeInfo.debugPort || 0, chrome_pids: chromeInfo.pids || [] });
       } catch (e) { log('Chrome 重启失败：' + e.message); }
+      return;
+    }
+    // 浏览器还在但扩展没连上：重下发配对信息，叫醒 service worker。
+    if (chromeInfo.extensionId) {
+      try {
+        const pv = await chrome.provisionExtension(chromeInfo.debugPort, chromeInfo.extensionId,
+          { token: bridgeToken, port: bridgePort });
+        log('扩展未连接，重新配对：' + (pv.ok ? 'ok' : JSON.stringify(pv.detail)));
+      } catch (e) { log('扩展重新配对失败：' + e.message); }
     }
   }, 15000);
   if (watchdog.unref) watchdog.unref();
@@ -390,6 +428,7 @@ async function runForever(opts = {}) {
     stopping = true;
     log('supervisor 停止');
     clearInterval(watchdog);
+    clearInterval(platformProbeTimer);
     try { await bridge.close(); } catch (_) {}
     try { if (mcp.server) mcp.server.stop(); } catch (_) {}
     if (opts.all) {
@@ -495,6 +534,10 @@ async function snapshot() {
       const lp = await createMcpBridge({ baseUrl: mcp.url, token: mcpToken }).listPlatforms(false);
       const arr = Array.isArray(lp) ? lp : (lp.platforms || []);
       for (const p of arr) plats[p.id || p.platform || p.name] = { authenticated: !!p.authenticated };
+    } catch (_) {}
+    try {
+      const acct = ((rt.worker && rt.worker.account_ids) || (conf.publisher && conf.publisher.account_ids) || ['default'])[0] || 'default';
+      platformstate.recordFromSnapshot(plats, acct, { source: 'mcp.listPlatforms' });
     } catch (_) {}
   }
   const counts = {};

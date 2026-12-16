@@ -57,6 +57,10 @@ const humana = require('../lib/humanactions');
 const formats = require('../lib/formats');
 const humangate = require('../lib/humangate');
 const flowdoctor = require('../lib/flowdoctor');
+const publishflow = require('../lib/publishflow');
+const publishledger = require('../lib/publishledger');
+const platformstate = require('../lib/platformstate');
+const workflowconfig = require('../lib/workflowconfig');
 const stats = require('../lib/stats');
 const { createMcpBridge } = require('../lib/mcpbridge');
 const mcpworker = require('../lib/mcpworker');
@@ -356,10 +360,16 @@ async function main() {
       '  quota publish [--check] [--out <file>]  生成三站共享 canonical 免费额度 JSON',
       '  quota push [--out <file>] [--target 165|43|all]  推送 canonical 到 165/43',
       '  platforms list [--group official|relay] | platforms show --id <id> | platforms gaps',
+      '  platforms probe [--platforms a,b]  探测各平台登录态并写入 platform-state.json',
       '                            五项 bridge 沉淀字段（key 位置/免费入口/套餐/邀请/价格）',
       '  platforms clis [install] [--dry-run] [--only id] [--scripts] 平台 CLI 清单/一键安装',
       '  flows                     校验流程库',
       '  flow run <id> [--dry-run] 生成执行计划（骨架默认 dry-run）',
+      '  flow doctor --platform <p> [--draft-url URL] [--live] [--promote]  |  flow doctor --all [--live] 检查/提升 publish flow',
+      '  flow promote <p>          把已有 validated_url 的 flow 提升为 active（未验证拒绝）',
+      '  workflow run --file <md> --platforms a,b [--publish] [--dry-run]  固定发布状态机',
+      '  workflow status [run_id] [--summary]  |  workflow resume <run_id>  |  workflow tick',
+      '  workflow config [--set k=v]  |  workflow run --today  |  workflow daily（cron 入口：读 workflow.json、写报告、执行 notify_cmd）',
       '  step run <flow-id> <step-id> [--force]',
       '                            让扩展执行单个步骤（需要桥 + 扩展已连接）',
       '  overlay "<text>" [--title T] [--status running|waiting|done|fail] [--ack "按钮"]',
@@ -855,6 +865,9 @@ async function main() {
       .split(',').map((s) => s.trim()).filter(Boolean);
     const accountId = String(val('--account-id', art.account_id || 'default'));
     const meta = Object.assign({}, art.meta);
+    if (val('--tags', '')) meta.tags = String(val('--tags')).split(',').map((x) => x.trim()).filter(Boolean);
+    if (val('--category', '')) meta.category = String(val('--category'));
+    if (val('--cover', '')) art.cover_url = String(val('--cover'));
     if (has('--draft-only')) meta.draft_only = true;
     let created;
     try {
@@ -1989,6 +2002,9 @@ async function main() {
           }
           if (report && report.skipped) console.error('cookie 元数据未上报：' + (report.hint || report.reason));
         }
+        try {
+          platformstate.recordCookieSave({ account: accountId, platforms: Object.keys(state.platforms || {}), file: wrote.file || '' });
+        } catch (_) {}
         out({
           ok: true, account_id: accountId, account_auto_set: derived, account_config_mismatch: accountConfigMismatch,
           node_id: state.node_id, file: wrote.file, backup: wrote.backup,
@@ -3498,7 +3514,33 @@ async function main() {
       out({ total: doc.platforms.length, gaps: res });
       return 0;
     }
-    console.log('用法：platforms list [--group official|relay] | platforms show --id <id> | platforms gaps | platforms clis [install]');
+    if (sub === 'probe') {
+      const want = String(val('--platforms', '')).split(',').map((x) => x.trim()).filter(Boolean);
+      const snap = await supervisor.snapshot();
+      const plats = snap.platforms || {};
+      for (const [platform, info] of Object.entries(plats)) {
+        if (want.length && !want.includes(platform)) continue;
+        if (info && info.authenticated !== undefined && info.authenticated !== null) {
+          try { platformstate.recordProbeResult(platform, 'default', { authenticated: !!info.authenticated }, { source: 'mcp.listPlatforms' }); } catch (_) {}
+        }
+      }
+      const all = platformstate.summary();
+      const accounts = all.accounts || {};
+      const acct = accounts.default || Object.values(accounts)[0] || {};
+      const filtered = want.length
+        ? Object.fromEntries(Object.entries(acct).filter(([k]) => want.includes(k)))
+        : acct;
+      out({
+        ok: true,
+        bridge: snap.services && snap.services.bridge && snap.services.bridge.connected,
+        mcp: snap.services && snap.services.mcp && snap.services.mcp.connected,
+        platforms: filtered,
+        state_file: platformstate.statePath(),
+        updated_at: all.updated_at,
+      });
+      return 0;
+    }
+    console.log('用法：platforms list [--group official|relay] | platforms show --id <id> | platforms gaps | platforms probe [--platforms a,b] | platforms clis [install]');
     return 2;
   }
 
@@ -3630,12 +3672,24 @@ async function main() {
   }
 
   if (cmd === 'flow' && args[1] === 'doctor') {
+    const all = has('--all');
     const platform = String(val('--platform', args[2] || ''));
-    if (!platform) {
-      console.log('用法：flow doctor --platform <平台> [--draft-url URL] [--live] [--promote]');
+    if (!platform && !all) {
+      console.log('用法：flow doctor --platform <平台> [--draft-url URL] [--live] [--promote]  |  flow doctor --all [--live] [--platforms a,b]');
       return 2;
     }
     try {
+      if (all) {
+        const plats = String(val('--platforms', '')).split(',').map((x) => x.trim()).filter(Boolean);
+        const r = await flowdoctor.doctorAll({
+          platforms: plats,
+          live: has('--live'),
+          promote: has('--promote'),
+          publishWaitMs: Math.max(10, Number(val('--wait-timeout', '60'))) * 1000,
+        });
+        out(r);
+        return r.ok ? 0 : 6;
+      }
       const r = await flowdoctor.doctor({
         platform,
         draftUrl: val('--draft-url', ''),
@@ -3650,6 +3704,220 @@ async function main() {
       out({ ok: false, error: e.message });
       return 2;
     }
+  }
+
+  if (cmd === 'flow' && args[1] === 'promote') {
+    const platform = String(val('--platform', args[2] || ''));
+    if (!platform) { console.log('用法：flow promote <platform>'); return 2; }
+    try {
+      const r = flowdoctor.promote(platform);
+      out(r);
+      return r.ok ? 0 : 6;
+    } catch (e) {
+      out({ ok: false, error: e.message });
+      return 2;
+    }
+  }
+
+  if (cmd === 'workflow') {
+    const sub = args[1] || '';
+    const wcfg = workflowconfig.load();
+    const accountId = String(val('--account-id', '') || wcfg.account_id || 'default');
+    const pubBase = ((userconfig.load() || {}).publisher || {}).base_url || 'https://pub.xgeo.asia';
+    const parseOut = (txt) => {
+      const t = String(txt || '').trim();
+      try { return JSON.parse(t); } catch (_) {}
+      const i = t.indexOf('{');
+      const j = t.lastIndexOf('}');
+      if (i >= 0 && j > i) { try { return JSON.parse(t.slice(i, j + 1)); } catch (_) {} }
+      return null;
+    };
+    const flowFor = (platform) => {
+      const uDir = flowdoctor.userFlowsDir();
+      const pDir = flowdoctor.packageFlowsDir();
+      const f = fs.existsSync(path.join(uDir, platform + '.publish.json'))
+        ? flowdoctor.readFlow(uDir, platform) : flowdoctor.readFlow(pDir, platform);
+      return f;
+    };
+    const verifyUrl = (url, title) => new Promise((resolve) => {
+      try {
+        const u = new URL(url);
+        const mod = u.protocol === 'https:' ? require('https') : http;
+        const req = mod.get({
+          protocol: u.protocol, hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80),
+          path: u.pathname + u.search, timeout: 12000, headers: { 'user-agent': 'Mozilla/5.0 srvprice-client' },
+        }, (res) => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (c) => { if (body.length < 300000) body += c; });
+          res.on('end', () => {
+            const statusOk = res.statusCode >= 200 && res.statusCode < 400;
+            const needle = String(title || '').slice(0, 12);
+            const titleOk = !needle || body.includes(needle);
+            resolve({ ok: statusOk && titleOk, http_status: res.statusCode, final_url: res.responseUrl || url, title_matched: titleOk });
+          });
+        });
+        req.on('error', () => resolve({ ok: false, http_status: null }));
+        req.on('timeout', () => { req.destroy(); resolve({ ok: false, http_status: null }); });
+      } catch (_) { resolve({ ok: false, http_status: null }); }
+    });
+    const fetchJobs = async (ids) => {
+      const session = secrets.getPublisherSession();
+      if (!session) return [];
+      let rows;
+      try { rows = await publisherlib.listJobs(session.base_url || pubBase, session.token, { limit: 300 }); }
+      catch (_) { return []; }
+      const arr = Array.isArray(rows) ? rows : (rows.jobs || []);
+      const want = new Set(ids || []);
+      return want.size ? arr.filter((j) => want.has(j.id)) : arr;
+    };
+    const deps = {
+      getAuth: async (platform) => {
+        const rec = platformstate.get(platform, accountId, { maxAgeMs: Number(val('--auth-ttl', '300')) * 1000 });
+        if (!rec) return { logged_in: null, reason: 'not_probed', detail: '登录态未探测：先运行 srvprice-client platforms probe' };
+        return { logged_in: rec.logged_in, reason: rec.reason, detail: rec.reason === 'login_wall' ? '未登录：请在专用 Chrome 登录 ' + platform : null };
+      },
+      getFlow: async (platform) => flowFor(platform),
+      submit: async (req) => {
+        const file = req.file || val('--file', '');
+        if (!file) return { ok: false, error: '缺 --file' };
+        const argv = [__filename, 'publish', '--file', file, '--account-id', req.account_id || accountId,
+          '--wait', '--wait-timeout', String(val('--wait-timeout', '240')), '--json'];
+        if (req.platforms && req.platforms.length) argv.push('--platforms', req.platforms.join(','));
+        if (req.draft_only) argv.push('--draft-only');
+        if (req.tags && req.tags.length) argv.push('--tags', req.tags.join(','));
+        if (req.category) argv.push('--category', req.category);
+        if (req.cover_url) argv.push('--cover', req.cover_url);
+        const r = spawnSync(process.execPath, argv, { encoding: 'utf8', timeout: 600000, env: process.env, windowsHide: true });
+        const j = parseOut((r.stdout || '') + '\n' + (r.stderr || ''));
+        if (!j) return { ok: false, error: 'publish 输出无法解析：' + String(r.stderr || r.stdout || '').slice(0, 200) };
+        // publish JSON 的 summary 丢了 last_error/result_raw；用 publisher 原始 job 补全账本字段。
+        try {
+          const sess = secrets.getPublisherSession();
+          if (sess && j.article_id) {
+            const rows = await publisherlib.listJobs(sess.base_url || pubBase, sess.token, { limit: 300 });
+            const arr = Array.isArray(rows) ? rows : (rows.jobs || []);
+            const ids = new Set((j.jobs || []).map((x) => x.id));
+            const mine = arr.filter((x) => ids.has(x.id) || x.article_id === j.article_id);
+            if (mine.length) j.jobs = mine;
+          }
+        } catch (_) {}
+        return j;
+      },
+      verifyUrl: (url, title) => verifyUrl(url, title || ''),
+      pollJobs: fetchJobs,
+    };
+
+    if (sub === 'config') {
+      if (process.argv.includes('--set')) {
+        const patch = workflowconfig.parseSetArgs(process.argv);
+        const next = workflowconfig.save(patch);
+        out({ ok: true, file: workflowconfig.file(), config: next });
+        return 0;
+      }
+      out({ ok: true, file: workflowconfig.file(), config: wcfg });
+      return 0;
+    }
+    const runOptsFromArgs = (dateStr) => {
+      const useCfg = has('--today') || has('--date') || dateStr;
+      const file = String(val('--file', '') || (useCfg ? workflowconfig.resolveArticleFile(wcfg, dateStr || val('--date', '') || workflowconfig.todayStr()) : ''));
+      let platforms = String(val('--platforms', '')).split(',').map((x) => x.trim()).filter(Boolean);
+      if (!platforms.length && useCfg && wcfg.platforms.length) platforms = wcfg.platforms.slice();
+      if (!platforms.length) {
+        const m = formats.matrix().platforms || {};
+        for (const [id, v] of Object.entries(m)) if (v && v.mcp_route) platforms.push(id);
+      }
+      const tags = String(val('--tags', '')).split(',').map((x) => x.trim()).filter(Boolean);
+      return {
+        file,
+        platforms,
+        title: val('--title', ''),
+        account_id: accountId,
+        publish: has('--draft') ? false : (has('--publish') ? true : (useCfg ? wcfg.publish !== false : false)),
+        cover_url: val('--cover', '') || (useCfg ? wcfg.cover_url : ''),
+        tags: tags.length ? tags : (useCfg ? wcfg.tags.slice() : []),
+        category: val('--category', '') || (useCfg ? wcfg.category : ''),
+        dryRun: has('--dry-run'),
+      };
+    };
+    if (sub === 'run' || sub === 'daily') {
+      try {
+        const opts = runOptsFromArgs(sub === 'daily' ? (val('--date', '') || workflowconfig.todayStr()) : null);
+        opts.today = has('--today');
+        const dateStr = val('--date', '') || workflowconfig.todayStr();
+        // cron 每日运行时平台登录态缓存可能已过期：先用现成 supervisor.snapshot() 刷一遍 platform-state（只读探测）。
+        if (sub === 'daily' || has('--today') || has('--date')) {
+          try { await supervisor.snapshot(); } catch (_) {}
+        }
+        const r = await publishflow.run(opts, deps);
+        if (sub === 'daily') {
+          const reportFile = path.join(cfg.appDir(), 'workflow-report.json');
+          fs.writeFileSync(reportFile, JSON.stringify(Object.assign({ date: dateStr }, r), null, 2) + '\n');
+          try {
+            fs.appendFileSync(path.join(cfg.appDir(), 'daily-runs.jsonl'), JSON.stringify({
+              at: new Date().toISOString(), date: dateStr, run_id: r.run_id, status: r.status,
+              counts: r.summary && r.summary.counts,
+            }) + '\n');
+          } catch (_) {}
+          let notify = null;
+          if (wcfg.notify_cmd) {
+            const nr = spawnSync(wcfg.notify_cmd, {
+              shell: true, encoding: 'utf8', timeout: 60000,
+              env: Object.assign({}, process.env, {
+                SRVPRICE_WORKFLOW_RESULT: JSON.stringify(r),
+                SRVPRICE_WORKFLOW_STATUS: r.status,
+                SRVPRICE_WORKFLOW_DATE: dateStr,
+              }),
+            });
+            notify = { ok: nr.status === 0, status: nr.status, error: nr.status === 0 ? undefined : String(nr.stderr || '').slice(0, 200) };
+          }
+          r.report_file = reportFile;
+          r.notify = notify;
+        }
+        out(r);
+        return r.status === 'done' ? 0 : (r.status === 'needs_human' ? 7 : (r.status === 'waiting' ? 0 : 6));
+      } catch (e) {
+        out({ ok: false, error: e.message });
+        return 2;
+      }
+    }
+    if (sub === 'resume') {
+      const id = args[2] || val('--run', '') || publishledger.latestRunId();
+      if (!id) { out({ ok: false, error: '没有可 resume 的 run' }); return 2; }
+      try {
+        const r = await publishflow.resume(id, { publish: has('--publish') ? true : undefined, force: has('--force') }, deps);
+        out(r);
+        return r.status === 'done' ? 0 : (r.status === 'needs_human' ? 7 : (r.status === 'waiting' ? 0 : 6));
+      } catch (e) {
+        out({ ok: false, error: e.message });
+        return 2;
+      }
+    }
+    if (sub === 'tick') {
+      try {
+        const r = await publishflow.tick({ pollOnly: has('--poll-only'), limit: Number(val('--limit', '50')) || 50 }, deps);
+        out(r);
+        return 0;
+      } catch (e) {
+        out({ ok: false, error: e.message });
+        return 2;
+      }
+    }
+    if (sub === 'status') {
+      const id = args[2] || val('--run', '') || publishledger.latestRunId();
+      if (!id) { out({ ok: false, error: '还没有 workflow run' }); return 4; }
+      const st = publishledger.loadState(id);
+      if (!st) { out({ ok: false, error: 'run 不存在：' + id }); return 4; }
+      const sum = publishledger.summarize(st);
+      if (has('--summary')) { out(Object.assign({ ok: true }, sum)); return 0; }
+      out({ ok: true, run_id: st.run_id, status: st.status, article_id: st.article_id || null, updated_at: st.updated_at, inputs: Object.assign({}, st.inputs, { body_md: undefined }),
+        summary: sum, steps: publishledger.readSteps(id).slice(-30) });
+      return 0;
+    }
+    console.log('用法：workflow run --file <md> --platforms a,b [--publish] [--dry-run] [--account-id X] [--tags a,b] [--cover URL] [--category C]');
+    console.log('      workflow run --today [--date YYYY-MM-DD]  |  workflow daily [--date YYYY-MM-DD]  |  workflow config [--set k=v|JSON]...');
+    console.log('      workflow status [run_id] [--summary] | workflow resume <run_id> [--publish] [--force] | workflow tick [--poll-only]');
+    return 2;
   }
 
   if (cmd === 'flow' && args[1] === 'sync') {

@@ -54,6 +54,33 @@ function toolList() {
       },
     },
   }];
+  tools.push({
+    name: 'srvprice_workflow_run',
+    description: '执行固定发布 workflow（一句话调用）：读 workflow.json / 指定文件，自动发布有 active flow 的平台、其余平台建草稿并在专用 Chrome 打开；返回每个平台状态/原因码/草稿或公网 URL，以及待人工处理列表。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', description: '文章 markdown 路径；不传时按 workflow.json 配置和 date 查找' },
+        date: { type: 'string', description: '日期 YYYY-MM-DD（默认今天），用于按配置找当天文章' },
+        platforms: { type: 'array', items: { type: 'string' }, description: '平台列表；不传用 workflow.json 的 platforms' },
+        publish: { type: 'boolean', description: 'true=自动发布/草稿并行，false=全部只建草稿；默认取 workflow.json' },
+        tags: { type: 'array', items: { type: 'string' } },
+        category: { type: 'string' },
+        cover_url: { type: 'string' },
+        dry_run: { type: 'boolean', description: '只做 preflight 计划，不提交不发布' },
+        resume: { type: 'string', description: '人工门处理后继续指定 run_id' },
+        account_id: { type: 'string' },
+      },
+    },
+  });
+  tools.push({
+    name: 'srvprice_workflow_status',
+    description: '查看固定发布 workflow 的最近一次或指定 run 的状态、各平台原因码与步骤记录。',
+    inputSchema: {
+      type: 'object',
+      properties: { run_id: { type: 'string', description: '不传返回最近一次 run' } },
+    },
+  });
   for (const cap of capabilities.list()) {
     // 大模型节省方案的调用需要 model 参数；与通用能力工具（intent/options）区分开，
     // 否则 agent 按 schema 发 intent 会被特判 handler 当成缺 model 拒绝。
@@ -88,7 +115,18 @@ function planFor(cap, args) {
   const status = needs.includes('platform_login') || needs.includes('vendor_login')
     ? 'needs_human' : 'needs_input';
   let nextAction;
-  if (cap.id === 'marketing.publish') {
+  if (cap.id === 'marketing.workflow') {
+    nextAction = {
+      type: 'workflow',
+      command: 'srvprice-client workflow run --today',
+      variants: [
+        'srvprice-client workflow run --file <article.md> --platforms <a,b> --publish',
+        'srvprice-client workflow daily',
+        'srvprice-client workflow status --summary',
+      ],
+      note: '一句话只调一次 workflow 工具；按返回的 human_actions 转述草稿/登录链接。',
+    };
+  } else if (cap.id === 'marketing.publish') {
     const pipe = pipeline.loadMarketing();
     const intake = (pipe.steps || []).find((s) => s.id === 'intake') || {};
     nextAction = {
@@ -176,6 +214,24 @@ async function handle(msg) {
         { type: 'text', text: r.text },
         { type: 'text', text: JSON.stringify({ count: r.count, rows: r.rows }, null, 2) }
       ] };
+    }
+    if (name === 'srvprice_workflow_run') {
+      try {
+        const runner = require('./workflowrunner');
+        const r = await runner.runWorkflow(args || {});
+        return { content: [{ type: 'text', text: JSON.stringify(r, null, 2) }] };
+      } catch (e) {
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: e.message }, null, 2) }] };
+      }
+    }
+    if (name === 'srvprice_workflow_status') {
+      const ledger = require('./publishledger');
+      const id = (args && args.run_id) || ledger.latestRunId();
+      if (!id) return { content: [{ type: 'text', text: JSON.stringify({ ok: false, error: '还没有 workflow run' }, null, 2) }] };
+      const st = ledger.loadState(id);
+      if (!st) return { content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'run 不存在：' + id }, null, 2) }] };
+      const sum = ledger.summarize(st);
+      return { content: [{ type: 'text', text: JSON.stringify({ ok: true, run_id: id, status: st.status, summary: sum, warnings: st.warnings || [], steps: ledger.readSteps(id).slice(-20) }, null, 2) }] };
     }
     const cap = capabilities.list().find((c) => toolName(c.id) === name);
     if (!cap) {

@@ -50,6 +50,8 @@ srvprice-client marketing run --file article.md --platforms zhihu,csdn --confirm
 - 没有封面/图片会显式记录“纯文本”，不会静默降级。
 - `preview` 未确认会停下并给出 resume 命令；平台没登录/扩展没连会停在 login 人工门。
 
+> 固定发布 workflow（状态机/账本/登录态探测）：见 [docs/workflow.md](docs/workflow.md)。
+
 ## 发布快速开始（0.2.11）
 
 ```bash

@@ -107,3 +107,11 @@ node bin\srvprice-client.js article mcp-doctor
 | 扩展里 CSDN 显示未连接 | token 没下发/不一致 | 跑 `portable\scripts\push-csdn-config.ps1` |
 | `预处理需要可用的 HTTP/HTTPS 标签页` | 当前激活标签是设置页/扩展页 | 切到普通 http(s) 页面再重试 |
 | worker 不领任务 | `account_ids` 与排期不一致 / node 冲突 | 查 `config/node.json` 与 publisher `nodes` 表 |
+
+
+## 固定发布 workflow
+
+- `srvprice-client platforms probe`：探测并记录各平台登录态（platform-state.json）
+- `srvprice-client workflow run --file <md> --platforms a,b [--publish] [--dry-run]`：确定性发布状态机，账本在 `workflows/<run_id>/`
+- cron 只调 `workflow run` / `workflow tick`；人工门处理后 `workflow resume <run_id>`
+- 详见 `docs/workflow.md`

@@ -217,6 +217,32 @@
       "demo": "srvprice-client marketing demo"
     },
     {
+      "id": "marketing.workflow",
+      "section": "marketing",
+      "name": "固定发布 workflow",
+      "one_liner": "按固定状态机把文章发到多个平台：能自动的平台发布并校验 URL，其余建草稿打开 Chrome 等人工点发布；账本落盘。",
+      "triggers": [
+        "每天发布",
+        "自动发布",
+        "把这篇文章发出去",
+        "按流程发",
+        "定时发布"
+      ],
+      "status": "available",
+      "needs": [
+        "extension",
+        "platform_login"
+      ],
+      "human_gates": [
+        "platform_login",
+        "sms",
+        "captcha",
+        "manual_publish"
+      ],
+      "command": "srvprice-client workflow run --today",
+      "demo": "srvprice-client workflow config"
+    },
+    {
       "id": "model.savings_plan",
       "name": "大模型节省方案",
       "section": "model",

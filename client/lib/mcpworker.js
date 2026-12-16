@@ -7,6 +7,9 @@ const fs = require('fs');
 const path = require('path');
 const formats = require('./formats');
 const flowhealth = require('./flowhealth');
+const platformstate = require('./platformstate');
+const publishpolicy = require('./publishpolicy');
+const jobmarkers = require('./jobmarkers');
 
 function sha1(s) {
   return crypto.createHash('sha1').update(String(s)).digest('hex');
@@ -161,8 +164,36 @@ function trackTabs(bridge) {
 
 async function ensureAuth(platform, cfg, opts) {
   if (Array.isArray(opts.trustAuth) && opts.trustAuth.includes(platform)) return true;
-  const r = await opts.mcp.checkAuth(platform);
-  if (isAuthed(r)) {
+  const account = (Array.isArray(opts.accountIds) && opts.accountIds[0]) || 'default';
+  const persist = !(process.env.NODE_TEST_CONTEXT && !process.env.SRVPRICE_CLIENT_HOME);
+  const ttlMs = opts.authCacheMs != null ? opts.authCacheMs : 5 * 60 * 1000;
+  let authedNow = false;
+  let probed = false;
+  if (persist) {
+    try {
+      const cached = platformstate.get(platform, account, { maxAgeMs: ttlMs });
+      if (cached && cached.reason !== 'infra_error' && cached.logged_in !== undefined) {
+        authedNow = cached.logged_in === true;
+        probed = true;
+      }
+    } catch (_) {}
+  }
+  if (!probed) {
+    let r;
+    try {
+      r = await opts.mcp.checkAuth(platform);
+    } catch (e) {
+      if (persist) {
+        try { platformstate.recordProbeResult(platform, account, { error: 'infra_error', message: e.message }, { source: 'mcp.checkAuth' }); } catch (_) {}
+      }
+      throw e;
+    }
+    authedNow = isAuthed(r);
+    if (persist) {
+      try { platformstate.recordProbeResult(platform, account, r, { source: 'mcp.checkAuth' }); } catch (_) {}
+    }
+  }
+  if (authedNow) {
     if (typeof opts.onHumanAction === 'function') {
       try { opts.onHumanAction({ kind: 'login', platform, resolved: true }); } catch (_) {}
     }
@@ -201,11 +232,20 @@ async function ensureAuth(platform, cfg, opts) {
   // 登录门自动续跑：轮询 MCP checkAuth，而不是等人点按钮。
   const w = await opts.bridge.waitHuman(step, {
     reason: 'login_wall',
-    autoCheck: async () => isAuthed(await opts.mcp.checkAuth(platform)),
+    autoCheck: async () => {
+      try {
+        const rr = await opts.mcp.checkAuth(platform);
+        const okNow = isAuthed(rr);
+        if (persist) { try { platformstate.recordProbeResult(platform, account, rr, { source: 'mcp.checkAuth' }); } catch (_) {} }
+        return okNow;
+      } catch (_) { return false; }
+    },
   });
   if (!w || !w.ok) return false;
-  const again = await opts.mcp.checkAuth(platform);
+  let again = null;
+  try { again = await opts.mcp.checkAuth(platform); } catch (_) { again = null; }
   const ok = isAuthed(again);
+  if (persist && again) { try { platformstate.recordProbeResult(platform, account, again, { source: 'mcp.checkAuth' }); } catch (_) {} }
   if (ok && !opts.keepTabs) await closeTabs(opts.bridge, loginTabs);
   if (ok && typeof opts.onHumanAction === 'function') {
     try { opts.onHumanAction({ kind: 'login', platform, resolved: true }); } catch (_) {}
@@ -433,9 +473,13 @@ async function report(opts, job, outcome, extra = {}) {
       });
     }
   }
+  if (extra.note && !(extra.raw && extra.raw.reason_code)) {
+    extra.raw = Object.assign({}, extra.raw || {}, { reason_code: publishpolicy.classifyReason(extra.note) });
+  }
   const payload = Object.assign({ worker_id: opts.workerId, outcome }, extra);
   try {
     await opts.pub.result(job.id, payload);
+    try { jobmarkers.set(job.id, outcome, { platform: job.platform, note: extra.note || '' }); } catch (_) {}
     opts.log(`[mcp] ${job.platform} → ${outcome}`);
     return true;
   } catch (e) {
@@ -447,11 +491,10 @@ async function report(opts, job, outcome, extra = {}) {
 // 已验证可自动发布的平台（简书：直接点「发布文章」即发，不需要 debugger）。
 // 其他平台默认仍只建草稿；--auto-publish 可全开，--draft-only 可强制草稿。
 // MANUAL_ONLY：缺封面确认/平台流程不适合无人值守的平台，即使 --auto-publish 也不点发布。
-const DEFAULT_AUTO_PUBLISH = new Set(['jianshu', 'segmentfault']);
+const DEFAULT_AUTO_PUBLISH = publishpolicy.DEFAULT_AUTO_PUBLISH;
 // oschina：2026-11-30 用户要求「只建草稿、永不自动发布」——点发布会被平台
 // 内容安全判「内容异常」，反复自动重试反而触发风控。留草稿给人工处理。
-const MANUAL_ONLY = new Set(['baijiahao', 'toutiao', 'wechat', 'wechat_draft',
-                             'oschina']);
+const MANUAL_ONLY = publishpolicy.MANUAL_ONLY;
 
 // 连续失败的 flow 降级成 draft（只改用户副本；包内 flows/ 不动）。
 function downgradeFlow(opts, platform, flow, reason) {
@@ -475,21 +518,25 @@ function downgradeFlow(opts, platform, flow, reason) {
 async function publishFromDraft(platform, cfg, articleUrl, title, job, opts, coverUrl, meta = {}) {
   // 按篇 opt-out：产品线首篇等场景显式传 false，未被设置的旧稿保持原行为。
   if (opts.articleAutoPublish === false) return { ok: false, reason: 'draft_only' };
-  const allowed = !MANUAL_ONLY.has(platform) && (opts.autoPublish === true
-    || (opts.autoPublishPlatforms
-      ? new Set(opts.autoPublishPlatforms).has(platform)
-      : DEFAULT_AUTO_PUBLISH.has(platform)));
-  if (!allowed || opts.draftOnly) return { ok: false, reason: 'draft_only' };
+  const deny = publishpolicy.autoPublishReason(platform, opts);
+  if (deny) return { ok: false, reason: deny };
   // 没有 publish flow 的平台本来就只建草稿，重试时不该判成 needs_human。
   const flow = (opts.loadFlow || ((p) => loadFlowFile(opts.flowsDir, p)))(platform);
   if (!flow) return { ok: false, reason: 'no_flow' };
   // status=draft 的 flow 只允许用 `flow run` 手工测，不能被 worker 自动跑。
   if (flow.status !== 'active') return { ok: false, reason: 'flow_not_active' };
   if (Number(job.attempts) > 1 && !opts.forceRepublish) {
-    return { ok: false, reason: 'retry_needs_human', detail: '重试任务不自动点发布，避免重复' };
+    const prev = jobmarkers.get(job.id);
+    const prevOutcome = prev && prev.outcome;
+    // 上一次只是 requeue（同步瞬态失败，没点过发布）时允许重试自动发布；
+    // 其余（已点过发布或没有标记无法判断）仍转人工，避免重复帖。
+    if (prevOutcome !== 'requeue') {
+      return { ok: false, reason: 'retry_needs_human', detail: '重试任务不自动点发布，避免重复' };
+    }
   }
   const runFlow = opts.runFlow;
   if (!runFlow) return { ok: false, reason: 'no_runner' };
+  try { jobmarkers.set(job.id, 'publish_clicked', { platform, at: new Date().toISOString() }); } catch (_) {}
   const tags = Array.isArray(meta.tags) ? meta.tags : [];
   const replaced = subst(flow, {
     url: articleUrl, title: title || '',
@@ -598,12 +645,20 @@ async function processBatch(payload, opts) {
       const cfg = cfgs[j.platform] || {};
       const xp = extPlatform(j, cfgs);
       let ok = false;
+      let authError = null;
       try { ok = await ensureAuth(xp, cfg, opts); }
-      catch (e) { opts.log(`[mcp] ${j.platform} 登录检查失败：${e.message}`); }
-      if (ok) authed.push(j);
-      else await report(opts, j, 'needs_human', {
+      catch (e) { authError = e; opts.log(`[mcp] ${j.platform} 登录检查失败：${e.message}`); }
+      if (ok) { authed.push(j); continue; }
+      if (authError) {
+        await report(opts, j, 'requeue', {
+          note: `执行端不可用：${String(authError.message || authError).slice(0, 160)}`,
+          raw: { infra_error: String(authError.message || authError).slice(0, 300) },
+        });
+        continue;
+      }
+      await report(opts, j, 'needs_human', {
         note: `${cfg.name || j.platform} 未登录（本机 Chrome）`,
-        raw: { actionRequired: 'login' },
+        raw: { actionRequired: 'login', reason_code: 'login_required', editor_url: (formats.platformConf(j.platform) || {}).editor_url || '' },
       });
     }
     if (!authed.length) return { processed: jobs.length };
@@ -691,6 +746,27 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, fo
     } catch (_) {}
   }
 
+  // 瞬态失败先在同一个 job attempt 内退避重试，避免一次网络抖动被 publisher 记成 attempts=2，
+  // 第二次再被 retry_needs_human 保护挡住自动发布。
+  const transientTask = (t) => {
+    if (!t) return false;
+    if (t.status === 'failed' && (t.retryable === true || taskFailedRetryable(t))) return true;
+    return authed.some((j) => {
+      const rr = resultOf(t, extPlatform(j, cfgs)) || {};
+      return rr.retryable === true;
+    });
+  };
+  let internalTry = 0;
+  while (task && transientTask(task) && internalTry < 2) {
+    internalTry++;
+    await (opts.sleep || sleep)(internalTry * 3000);
+    opts.log('[mcp] 瞬态失败，同 attempt 内重试 #' + internalTry);
+    try {
+      await opts.mcp.syncArticle({ idempotencyKey: key, platforms, retry: true, article: art });
+      task = await waitTask(opts, key, platforms);
+    } catch (_) {}
+  }
+
   if (!task) {
     for (const j of authed) {
       await report(opts, j, 'requeue', { note: 'MCP 任务状态未知，稍后重试' });
@@ -698,14 +774,29 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, fo
     return;
   }
 
+  const openEditorIfAny = async (platform) => {
+    const conf = formats.platformConf(platform) || {};
+    const editorUrl = conf.editor_url || conf.draft_url || '';
+    if (!editorUrl || opts.openDrafts === false || !opts.bridge || typeof opts.bridge.exec !== 'function') return { editorUrl, opened: null };
+    try {
+      const res = await opts.bridge.exec({
+        step_id: 'open_editor_' + platform,
+        do: { action: 'open', url: editorUrl, new_tab: true },
+        verify: { text: '' }, fail_when: {},
+      }, 30000);
+      return { editorUrl, opened: !!(res && res.ok), detail: (res && res.detail) || '' };
+    } catch (e) { return { editorUrl, opened: false, detail: e.message }; }
+  };
+
   for (const j of authed) {
     const xp = extPlatform(j, cfgs);
     const r = resultOf(task, xp) || {};
     const cfg = cfgs[j.platform] || {};
     if (r.actionRequired) {
+      const ed = await openEditorIfAny(j.platform);
       await report(opts, j, 'needs_human', {
         note: String(r.actionRequired).slice(0, 500),
-        raw: { actionRequired: r.actionRequired, task: r },
+        raw: { actionRequired: r.actionRequired, task: r, reason_code: publishpolicy.classifyReason(r.actionRequired), editor_url: ed.editorUrl || '', editor_opened: ed.opened },
       });
       continue;
     }
@@ -715,7 +806,11 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, fo
       if ((r.retryable || taskFailedRetryable(task)) && attempts < max) {
         await report(opts, j, 'requeue', { note: String(r.error || 'MCP 失败，可重试'), raw: { error: r.error } });
       } else {
-        await report(opts, j, 'failed', { note: String(r.error || 'MCP 同步失败'), raw: { error: r.error } });
+        const ed = await openEditorIfAny(j.platform);
+        await report(opts, j, 'failed', {
+          note: String(r.error || 'MCP 同步失败'),
+          raw: { error: r.error, reason_code: publishpolicy.classifyReason(r.error || 'MCP 同步失败'), editor_url: ed.editorUrl || '', editor_opened: ed.opened },
+        });
       }
       continue;
     }
@@ -770,7 +865,30 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, fo
   }
 }
 
+let bridgeWasDown = false;
+
 async function runOnce(opts) {
+  const down = !!(opts.bridge && typeof opts.bridge.connected === 'function'
+    && !opts.bridge.connected());
+  if (down) {
+    if (!bridgeWasDown && typeof opts.onHumanAction === 'function') {
+      try {
+        opts.onHumanAction({
+          kind: 'authorization', platform: 'chrome',
+          message: '浏览器扩展未连接，发布已暂停；恢复连接后自动继续',
+          url: 'chrome://extensions',
+        });
+      } catch (_) {}
+    }
+    bridgeWasDown = true;
+    return { ok: true, processed: 0, skipped: 'bridge_disconnected' };
+  }
+  if (bridgeWasDown) {
+    bridgeWasDown = false;
+    if (typeof opts.onHumanAction === 'function') {
+      try { opts.onHumanAction({ kind: 'authorization', platform: 'chrome', resolved: true }); } catch (_) {}
+    }
+  }
   const payload = await opts.pub.claim({
     worker_id: opts.workerId,
     node_id: opts.nodeId || opts.workerId,

@@ -149,4 +149,54 @@ async function doctor({ platform, draftUrl, live = false, promote = false, keepT
   };
 }
 
-module.exports = { doctor, latestDraftUrl, readFlow, userFlowsDir, packageFlowsDir };
+// 对所有有 publish flow 的平台做 dry 检查（加 --live 才会真实跑草稿）。
+async function doctorAll({ platforms = [], live = false, promote = false, publishWaitMs = 60000 } = {}) {
+  const matrix = formats.matrix().platforms || {};
+  let ids = Object.keys(matrix).filter((p) => (matrix[p] && matrix[p].flow));
+  if (platforms && platforms.length) ids = platforms.filter((p) => ids.includes(p));
+  const results = [];
+  for (const platform of ids) {
+    let r;
+    try { r = await doctor({ platform, live, promote, publishWaitMs }); }
+    catch (e) { r = { ok: false, platform, error: e.message }; }
+    results.push(r);
+  }
+  return {
+    ok: results.every((r) => r.ok),
+    live: !!live,
+    total: results.length,
+    passed: results.filter((r) => r.ok).length,
+    failed: results.filter((r) => !r.ok).length,
+    results,
+  };
+}
+
+// 手工把已验证（有 validated_url）的 flow 提升为 active；未验证拒绝。
+function promote(platform) {
+  const conf = formats.platformConf(platform);
+  if (!conf) return { ok: false, platform, error: 'unknown_platform' };
+  const uDir = userFlowsDir();
+  const pDir = packageFlowsDir();
+  const dir = fs.existsSync(flowFile(uDir, platform)) ? uDir : pDir;
+  const flow = readFlow(dir, platform);
+  if (!flow) return { ok: false, platform, error: 'no_flow' };
+  if (flow.status === 'active') {
+    return { ok: true, platform, status: 'active', already: true, file: flowFile(dir, platform), validated_url: flow.validated_url || null };
+  }
+  if (!flow.validated_url) {
+    return {
+      ok: false, platform, error: 'not_validated',
+      hint: '先在真实草稿上跑 srvprice-client flow doctor --platform ' + platform + ' --live --promote',
+    };
+  }
+  fs.mkdirSync(uDir, { recursive: true });
+  const out = Object.assign({}, flow, {
+    status: 'active',
+    promoted_at: new Date().toISOString(),
+    validated_url: flow.validated_url,
+  });
+  fs.writeFileSync(flowFile(uDir, platform), JSON.stringify(out, null, 2) + '\n');
+  return { ok: true, platform, status: 'active', already: false, file: flowFile(uDir, platform), validated_url: flow.validated_url };
+}
+
+module.exports = { doctor, doctorAll, promote, latestDraftUrl, readFlow, userFlowsDir, packageFlowsDir };

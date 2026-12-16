@@ -193,3 +193,20 @@ SPC up                    # 重新连桥/下发配置
 - `references/platforms.md` — 17 平台格式/必填项/默认策略
 - `references/failure-playbook.md` — 失败码 → 处理动作
 - `references/schemas.md` — status / human_actions / flow 结构
+
+
+## 固定发布 workflow（优先入口）
+
+用户说“把这篇文章发出去 / 每天发布 / 自动发布 / 按流程发”时，**只调用固定 workflow，不逐步挑工具**：
+
+```bash
+srvprice-client workflow run --today
+# 或指定文章/平台
+srvprice-client workflow run --file article.md --platforms zhihu,juejin --publish
+# cron 每日入口（读 workflow.json，写报告，可选 notify_cmd）
+srvprice-client workflow daily
+```
+
+MCP 环境下直接调工具 `srvprice_workflow_run`（参数 file/date/platforms/publish/tags/category/cover_url/dry_run/resume）或 `srvprice_workflow_status`。
+
+返回 JSON 信封后照实转述：`platforms` 里 `verified` 是已发布（带公网 URL），`needs_click_publish` 是草稿已在专用 Chrome 打开（带 draft_url），`needs_login/needs_sms/needs_human/failed` 按 `human_actions` 给出平台、原因码、URL。人工门处理完再 `workflow resume <run_id>`。不要自己拆步骤调 publish/article 命令。
