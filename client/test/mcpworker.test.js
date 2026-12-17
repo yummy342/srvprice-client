@@ -348,3 +348,99 @@ test('无 data URI 时原样返回且不调用上传', async () => {
   assert.equal(await worker.uploadInlineImages(md, 'bilibili', opts), md);
   assert.equal(called, 0);
 });
+
+// ---- 2026-12-17 清单修复回归 ----
+
+test('失败结果只在 r.failure.retryable 里标可重试 → requeue（不直接 failed）', async () => {
+  const task = {
+    status: 'completed',
+    results: [{
+      platform: 'juejin', success: false, error: 'Tab load timeout',
+      failure: { kind: 'network', retryable: true, action: 'requeue' },
+    }],
+  };
+  const { opts, outcomes } = baseOpts({ mcp: mcpStub({ task }) });
+  await worker.processBatch(BATCH, opts);
+  assert.equal(outcomes[0].outcome, 'requeue');
+
+  // attempts 已到上限 → 才落到 failed
+  const batchMax = {
+    batch: { article_id: 'a1', jobs: [{ id: 'j2', platform: 'juejin', attempts: 3 }] },
+    article: ARTICLE, platform_configs: CONFIG,
+  };
+  const second = baseOpts({ mcp: mcpStub({ task }) });
+  await worker.processBatch(batchMax, second.opts);
+  assert.equal(second.outcomes[0].outcome, 'failed');
+});
+
+test('登录成功后自动保存 cookie 包（cookies/accounts/<id>/state.json）', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'srvpc-login-cookie-'));
+  const old = process.env.SRVPRICE_CLIENT_HOME;
+  process.env.SRVPRICE_CLIENT_HOME = tmp;
+  try {
+    const actions = [];
+    let n = 0;
+    const bridge = {
+      connected: () => true,
+      exec: async (step) => {
+        const a = step && step.do && step.do.action;
+        actions.push(a);
+        if (a === 'cookies_export') {
+          return { ok: true, detail: { cookies: [{ domain: '.juejin.cn', name: 'sessionid', value: 'abcdef123456' }] } };
+        }
+        return { ok: true };
+      },
+      waitHuman: async () => ({ ok: true }),
+    };
+    const mcp = {
+      checkAuth: async () => ({ authenticated: (++n) >= 2 }),
+      syncArticle: async () => ({ status: 'preparing' }),
+      getSyncTask: async () => TASK_DRAFT,
+    };
+    const { opts } = baseOpts({ mcp, bridge });
+    await worker.processBatch(BATCH, opts);
+    assert.ok(actions.includes('cookies_export'), '登录成功后应调用 cookies_export');
+    const accDir = path.join(tmp, 'cookies', 'accounts');
+    const packs = fs.readdirSync(accDir);
+    assert.equal(packs.length, 1);
+    const st = JSON.parse(fs.readFileSync(path.join(accDir, packs[0], 'state.json'), 'utf8'));
+    assert.equal(st.cookies.length, 1);
+    assert.ok(st.platforms['.juejin.cn']);
+  } finally {
+    if (old === undefined) delete process.env.SRVPRICE_CLIENT_HOME;
+    else process.env.SRVPRICE_CLIENT_HOME = old;
+  }
+});
+
+test('waitHuman: prompt 注入失败但有 autoCheck → 继续轮询直到登录成功（不提前 prompt_failed）', async () => {
+  const { makeWaitHuman } = require('../lib/humangate');
+  const exec = async (step) => {
+    const a = step && step.do && step.do.action;
+    if (a === 'prompt') return { ok: false, error: 'inject failed' };
+    if (a === 'ack_status') return { ok: true, detail: { acked: false } };
+    return { ok: true };
+  };
+  const wait = makeWaitHuman(exec);
+  let n = 0;
+  const r = await wait(
+    { step_id: 'login-t', login_wall: { message: 'm', timeout_ms: 5000 } },
+    { reason: 'login_wall', autoCheck: async () => (++n >= 2) },
+  );
+  assert.equal(r.ok, true);
+  assert.equal(r.via, 'auto_check');
+});
+
+test('waitHuman: prompt 注入失败且无 autoCheck → 立即 prompt_failed', async () => {
+  const { makeWaitHuman } = require('../lib/humangate');
+  const exec = async (step) => {
+    if (step && step.do && step.do.action === 'prompt') return { ok: false, error: 'inject failed' };
+    return { ok: true };
+  };
+  const wait = makeWaitHuman(exec);
+  const r = await wait({ step_id: 'g1' }, { reason: 'human_gate' });
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'prompt_failed');
+});

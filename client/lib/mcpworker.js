@@ -72,6 +72,16 @@ function taskFailedRetryable(task) {
   return !!(task && (task.retryable === true || task.retryable === 'true'));
 }
 
+// 单平台结果是否可重试：扩展侧把 retryable 放在 r.failure.retryable（如小红书的 Tab load timeout），
+// 之前只看 r.retryable 顶层 → attempts=1 就直接 failed。
+function resultRetryable(r, task) {
+  if (taskFailedRetryable(task)) return true;
+  if (!r) return false;
+  if (r.retryable === true || r.retryable === 'true') return true;
+  const f = r.failure;
+  return !!(f && (f.retryable === true || f.retryable === 'true'));
+}
+
 function subst(value, vars) {
   if (typeof value === 'string') {
     return value.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, k) =>
@@ -241,16 +251,63 @@ async function ensureAuth(platform, cfg, opts) {
       } catch (_) { return false; }
     },
   });
-  if (!w || !w.ok) return false;
+  if (!w || !w.ok) return false;   // 超时不关登录窗口（保留给人工继续登）
   let again = null;
   try { again = await opts.mcp.checkAuth(platform); } catch (_) { again = null; }
   const ok = isAuthed(again);
   if (persist && again) { try { platformstate.recordProbeResult(platform, account, again, { source: 'mcp.checkAuth' }); } catch (_) {} }
+  if (ok) {
+    // 登录成功 → 先把该平台 cookie 存进 cookie 包（cookies/accounts/<平台主账号>/state.json），
+    // 下次掉登录可 cookies restore 回填。失败不影响本次继续。
+    try {
+      const saved = await saveCookiesAfterLogin(platform, cfg, opts);
+      if (saved && saved.ok) {
+        opts.log(`[mcp] ${platform} 登录成功，已保存 cookie 包（${saved.cookies} 条 → ${saved.account_id}）`);
+      } else if (saved && saved.error) {
+        opts.log(`[mcp] ${platform} 登录成功但 cookie 保存失败：${saved.error}`);
+      }
+    } catch (e) { opts.log(`[mcp] ${platform} cookie 保存异常：${e.message}`); }
+  }
   if (ok && !opts.keepTabs) await closeTabs(opts.bridge, loginTabs);
   if (ok && typeof opts.onHumanAction === 'function') {
     try { opts.onHumanAction({ kind: 'login', platform, resolved: true }); } catch (_) {}
   }
   return ok;
+}
+
+// 登录成功后保存该平台的 cookie 包（与 `srvprice-client cookies save` 同一套逻辑）。
+async function saveCookiesAfterLogin(platform, cfg, opts) {
+  if (!opts || !opts.bridge || typeof opts.bridge.exec !== 'function') return { ok: false, error: 'no_bridge' };
+  const cookiestore = require('./cookiestore');
+  const conf = formats.platformConf(platform) || {};
+  const loginUrl = String((cfg && cfg.login_url) || conf.login_url || '');
+  const urls = loginUrl ? [loginUrl] : [];
+  const domains = [];
+  if (Array.isArray(conf.domains)) for (const d of conf.domains) if (d) domains.push(String(d));
+  if (!domains.length && loginUrl) {
+    try { domains.push(new URL(loginUrl).hostname.replace(/^www\./, '')); } catch (_) {}
+  }
+  if (!urls.length && !domains.length) return { ok: false, error: 'no_target' };
+  let r;
+  try {
+    r = await opts.bridge.exec({
+      step_id: 'cookies-save-' + platform,
+      do: { action: 'cookies_export', urls, domains },
+      verify: { text: '' }, fail_when: {},
+    }, 120000);
+  } catch (e) { return { ok: false, error: 'export_failed: ' + e.message }; }
+  if (!r || !r.ok || !r.detail) return { ok: false, error: (r && r.error) || 'cookies_export_failed' };
+  const cookies = r.detail.cookies || [];
+  if (!cookies.length) return { ok: false, error: 'no_cookies' };
+  const detected = cookiestore.detectPlatforms(cookies);
+  const accountId = cookiestore.resolveAccountId(null, detected);
+  if (!accountId) return { ok: false, error: 'no_account_id' };
+  const prev = cookiestore.readState(accountId);
+  const state = cookiestore.buildState({
+    accountId, nodeId: cookiestore.resolveNodeId(), cookies, previous: prev.state,
+  });
+  const wrote = cookiestore.writeState(accountId, state);
+  return { ok: true, account_id: accountId, cookies: cookies.length, file: wrote.file };
 }
 
 // 标题裁剪统一走 formats.clipTitle（码点安全），保留导出供旧调用方使用。
@@ -803,7 +860,7 @@ async function syncGroup(article, authed, cfgs, titleMax, includeCover, opts, fo
     if (r.success === false || r.error) {
       const attempts = Number(j.attempts) || 1;
       const max = opts.maxAttempts || 3;
-      if ((r.retryable || taskFailedRetryable(task)) && attempts < max) {
+      if (resultRetryable(r, task) && attempts < max) {
         await report(opts, j, 'requeue', { note: String(r.error || 'MCP 失败，可重试'), raw: { error: r.error } });
       } else {
         const ed = await openEditorIfAny(j.platform);

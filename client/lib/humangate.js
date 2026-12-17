@@ -27,7 +27,13 @@ function makeWaitHuman(exec, options = {}) {
       step_id: 'gate', do: { action: 'prompt', id, title, message },
       verify: { text: '' }, fail_when: {},
     }, 15000).catch((e) => ({ ok: false, error: e.message }));
-    if (!shown || !shown.ok) return { ok: false, reason: 'prompt_failed', error: shown && shown.error };
+    // 提示卡注入失败（如登录页禁止脚本注入）时：若有 autoCheck 就退化纯轮询等待，不提前放弃
+    // （阿里云登录页实测 prompt 失败 → 4 秒就被判 needs_human；登录页本身仍开着等人登）。
+    if (!shown || !shown.ok) {
+      if (typeof ctx.autoCheck !== 'function') {
+        return { ok: false, reason: 'prompt_failed', error: shown && shown.error };
+      }
+    }
     const timeoutMs = Math.max(5000, Number(
       (step.login_wall && step.login_wall.timeout_ms) ||
       (step.auto && step.auto.timeout_ms) || ctx.timeout_ms || 600000));
