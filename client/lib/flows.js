@@ -15,7 +15,10 @@ const ACTIONS = new Set([
   'extract_invite', 'list_links', 'page_diag', 'page_fetch', 'frames_text', 'frames_perf',
   'share_modal', 'local_storage',
   // 文件上传（封面/正文图）：扩展在页面内取 file_url → File/FormData，不落本地
-  'set_file_input', 'drop_file', 'multipart_upload', 'multipart_upload_async', 'read_local'
+  'set_file_input', 'drop_file', 'multipart_upload', 'multipart_upload_async', 'read_local',
+  'upload_local', 'wait_selector', 'wait_selector_gone', 'wait_text', 'fill_title', 'fill_body', 'click_in', 'has_text', 'buttons', 'scroll', 'click_selector_at',
+  'engage_like', 'engage_comment', 'fill_tags', 'fill_editor', 'wait_text_gone',
+  'cookies_clear', 'open_urls'
 ]);
 
 // 步骤文件里出现这些形状 = 大概率把真实密钥写进去了

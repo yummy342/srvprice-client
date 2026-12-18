@@ -1,0 +1,232 @@
+{
+  "id": "xiaohongshu.video.publish",
+  "version": 2,
+  "status": "draft",
+  "vendor": "xiaohongshu",
+  "title": "小红书：上传本地视频并发布",
+  "entry": "https://creator.xiaohongshu.com/publish/publish",
+  "variables": {
+    "video": "本地视频绝对路径",
+    "title": "作品标题",
+    "content": "作品简介/正文",
+    "tags": "话题（逗号或空格分隔）",
+    "tags_line": "话题行（#标签 #标签）",
+    "cover": "封面路径（可选）"
+  },
+  "steps": [
+    {
+      "step_id": "open_publish",
+      "do": {
+        "action": "open",
+        "url": "https://creator.xiaohongshu.com/publish/publish",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "上传视频|上传图文|发布笔记|创作服务",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|短信登录|手机号登录|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成小红书登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 600000
+        }
+      }
+    },
+    {
+      "step_id": "click_video_tab",
+      "do": {
+        "action": "click_in",
+        "container": "div.creator-tab",
+        "text": "上传视频"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1500
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false,
+      "optional": true
+    },
+    {
+      "step_id": "wait_upload_input",
+      "do": {
+        "action": "wait_selector",
+        "selector": "input[type=file]|.upload-input",
+        "timeout_ms": 15000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 2000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false,
+      "optional": true
+    },
+    {
+      "step_id": "upload_video",
+      "do": {
+        "action": "upload_local",
+        "selector": ".upload-input|input[type=file]",
+        "file_path": "{{video}}"
+      },
+      "verify": {
+        "text": "上传|发布笔记|标题|正文",
+        "timeout_ms": 60000
+      },
+      "fail_when": {
+        "text": "上传失败|格式不支持|文件过大"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_form",
+      "do": {
+        "action": "wait_selector",
+        "selector": "input[placeholder*='标题']|div.d-input input|div.ql-editor",
+        "timeout_ms": 180000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 2000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_title",
+      "do": {
+        "action": "fill_title",
+        "selector": "div.d-input input|input[placeholder*='标题']",
+        "value": "{{title}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 3000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_body",
+      "do": {
+        "action": "fill_editor",
+        "selector": "div.ql-editor",
+        "value": "{{content}}\n{{tags_line}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 5000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "close_topic_popup",
+      "do": {
+        "action": "press_key",
+        "key": "Escape"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "click_selector_at",
+        "selector": "xhs-publish-btn",
+        "pct_x": 0.62,
+        "pct_y": 0.5
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": false,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_0",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "确认发布"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_1",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "确定发布"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_2",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "继续发布"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "verify_published",
+      "do": {
+        "action": "wait_text"
+      },
+      "verify": {
+        "text": "发布成功|笔记已发布|审核中",
+        "timeout_ms": 60000
+      },
+      "fail_when": {
+        "text": "发布失败|上传失败|验证码|扫码验证|请先登录"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

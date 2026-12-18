@@ -61,6 +61,10 @@ const publishflow = require('../lib/publishflow');
 const publishledger = require('../lib/publishledger');
 const platformstate = require('../lib/platformstate');
 const workflowconfig = require('../lib/workflowconfig');
+const videopublish = require('../lib/videopublish');
+const videoaccounts = require('../lib/videoaccounts');
+const accountpicker = require('../lib/accountpicker');
+const videoengage = require('../lib/videoengage');
 const stats = require('../lib/stats');
 const { createMcpBridge } = require('../lib/mcpbridge');
 const mcpworker = require('../lib/mcpworker');
@@ -73,7 +77,6 @@ const state = require('../lib/state');
 
 const args = process.argv.slice(2);
 const cmd = args[0];
-
 function has(flag) { return args.includes(flag); }
 function val(flag, fallback) {
   const i = args.indexOf(flag);
@@ -370,6 +373,15 @@ async function main() {
       '  workflow run --file <md> --platforms a,b [--publish] [--dry-run]  固定发布状态机',
       '  workflow status [run_id] [--summary]  |  workflow resume <run_id>  |  workflow tick',
       '  workflow config [--set k=v]  |  workflow run --today  |  workflow daily（cron 入口：读 workflow.json、写报告、执行 notify_cmd）',
+      '  video add --spec jobs.json | --dir <taskdir> [--platforms a,b] [--accounts x,y | --slots 1,2 | --pick] [--publish-at T] [--dry-run]',
+      '  video list [--status] | video tick [--live] [--limit N] | video retry <id> | video cancel <id>',
+      '                            产品视频自动发布（抖音/小红书/视频号/B站，经扩展浏览器执行；--pick 弹多选框选账号×平台）',
+      '  video accounts list | matrix | order a,b,c | save <name> [--platform p | --platforms a,b] | use [<name|序号>] [--platform p]',
+      '  video accounts login [<name>] [--platforms a,b]   清目标平台 cookie 并打开登录页窗口；登录后 save <name>',
+      '                            视频平台多账号 cookie 快照（按平台存；同一账号名跨平台对齐；use 不带参数弹出单选窗口）',
+      '  video engage add --spec spec.json | --platform p --url URL --accounts a,b [--like] [--comment "文案"|--comments "a||b"] [--publish-at T] [--stagger-seconds N] [--dry-run]',
+      '  video engage list [--status] | tick [--live] [--limit N] | retry <id> | cancel <id>',
+      '                            多账号互赞/互评队列（小红书/抖音/B站/快手；经扩展浏览器执行）',
       '  step run <flow-id> <step-id> [--force]',
       '                            让扩展执行单个步骤（需要桥 + 扩展已连接）',
       '  overlay "<text>" [--title T] [--status running|waiting|done|fail] [--ack "按钮"]',
@@ -3815,6 +3827,215 @@ async function main() {
       return r.ok ? 0 : 6;
     } catch (e) {
       out({ ok: false, error: e.message });
+      return 2;
+    }
+  }
+
+  if (cmd === 'video') {
+    const sub = args[1] || '';
+    const resolveAccountsArg = (v) => {
+      if (!v) return v;
+      const mx = videoaccounts.matrix();
+      const bySlot = new Map(mx.slots.map((s) => [String(s.slot), s.account]));
+      const list = Array.isArray(v) ? v : String(v).split(',').map((s) => s.trim()).filter(Boolean);
+      return list.map((x) => {
+        if (/^\d+$/.test(String(x))) {
+          if (!bySlot.has(String(x))) throw new Error('没有这个账号序号：' + x);
+          return bySlot.get(String(x));
+        }
+        if (x !== 'default' && !videoaccounts.has(x)) throw new Error('账号没有可用的 cookie 快照：' + x);
+        return x;
+      }).join(',');
+    };
+    try {
+      if (sub === 'add') {
+        const dryRun = has('--dry-run');
+        const wantPick = has('--pick');
+        let jobs;
+        if (val('--spec')) {
+          const sp = path.resolve(String(val('--spec')));
+          let data = JSON.parse(fs.readFileSync(sp, 'utf8'));
+          if (wantPick) {
+            if (Array.isArray(data) || Array.isArray(data.jobs)) throw new Error('--pick 只能配合单个 spec 对象使用');
+            const pk = await accountpicker.pickTargets({ platforms: data.platforms || val('--platforms'), title: '选择发布账号（可多选）' });
+            if (!pk.ok) { out({ ok: false, cancelled: !!pk.cancelled, error: pk.error || '已取消' }); return 2; }
+            data = Object.assign({}, data, { targets: pk.targets });
+            delete data.accounts; delete data.platforms;
+          }
+          jobs = videopublish.expandSpec(data, {
+            specDir: path.dirname(sp),
+            platforms: wantPick ? null : val('--platforms'),
+            accounts: resolveAccountsArg(val('--accounts') || val('--slots')),
+            publishAt: val('--publish-at'),
+            tags: val('--tags'),
+            staggerMinutes: val('--stagger-minutes'),
+          });
+        } else if (val('--dir')) {
+          const dir = path.resolve(String(val('--dir')));
+          const sb = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'storyboard.json'), 'utf8')); } catch (_) { return {}; } })();
+          const video = path.join(dir, 'out', 'video.mp4');
+          if (!fs.existsSync(video)) { out({ ok: false, error: '目录里没有 out/video.mp4：' + dir }); return 2; }
+          const cover = path.join(dir, 'cover.png');
+          const platforms = val('--platforms') || 'douyin';
+          const explicitAccounts = val('--accounts') || val('--slots');
+          const autoPick = wantPick || (!explicitAccounts && process.stdout.isTTY && process.env.SRVPRICE_NO_PICK !== '1');
+          if (!wantPick && !explicitAccounts && !autoPick) {
+            out({ ok: false, error: '非交互环境发布必须加 --pick（弹出多选框选账号）或显式 --accounts/--slots' });
+            return 2;
+          }
+          let spec = {
+            video,
+            title: val('--title') || sb.title || path.basename(dir),
+            content: val('--content') || '',
+            tags: val('--tags') || [],
+            cover: fs.existsSync(cover) ? cover : '',
+            partition: val('--partition') || sb.partition || '',
+            publish_at: val('--publish-at') || 'now',
+          };
+          if (autoPick) {
+            const pk = await accountpicker.pickTargets({ platforms: String(platforms).split(',').map((s) => s.trim()).filter(Boolean), title: '选择发布账号（可多选）' });
+            if (!pk.ok) { out({ ok: false, cancelled: !!pk.cancelled, error: pk.error || '已取消' }); return 2; }
+            spec.targets = pk.targets;
+          } else {
+            spec.platforms = platforms;
+            spec.accounts = resolveAccountsArg(explicitAccounts || 'default');
+          }
+          jobs = videopublish.expandSpec(spec, { specDir: dir });
+        } else {
+          out({ ok: false, error: '用法：video add --spec jobs.json | --dir <taskdir> [--platforms ...] [--accounts ...|--slots ...|--pick] [--publish-at ...] [--dry-run]' });
+          return 2;
+        }
+        const r = videopublish.addJobs(jobs, { dryRun });
+        out({ ok: true, dry_run: dryRun, added: r.added.length, skipped: r.skipped.length,
+          jobs: r.added.map((x) => ({ id: x.id, account: x.account, platform: x.platform, publish_at: x.publish_at, title: x.title })),
+          skipped: r.skipped });
+        return 0;
+      }
+      if (sub === 'list') {
+        const q = videopublish.listQueue({ status: val('--status') });
+        out({ ok: true, jobs: q, file: videopublish.queueFile() });
+        return 0;
+      }
+      if (sub === 'tick') {
+        const r = await videopublish.tick({ live: has('--live'), limit: Number(val('--limit', '0')) || 0 });
+        out(r);
+        return r.ok ? 0 : 6;
+      }
+      if (sub === 'retry') {
+        if (!args[2]) { out({ ok: false, error: '用法：video retry <id>' }); return 2; }
+        const it = videopublish.retryJob(args[2]);
+        out({ ok: true, id: it.id, status: it.status });
+        return 0;
+      }
+      if (sub === 'cancel') {
+        if (!args[2]) { out({ ok: false, error: '用法：video cancel <id>' }); return 2; }
+        const it = videopublish.cancelJob(args[2]);
+        out({ ok: true, id: it.id, status: it.status });
+        return 0;
+      }
+      if (sub === 'accounts') {
+        const act = args[2] || 'list';
+        if (act === 'list') { out({ ok: true, accounts: videoaccounts.list(), matrix: videoaccounts.matrix(), dir: videoaccounts.dir() }); return 0; }
+        if (act === 'matrix') { out(Object.assign({ ok: true, dir: videoaccounts.dir() }, videoaccounts.matrix())); return 0; }
+        if (act === 'order') {
+          if (args.length <= 3) { out({ ok: true, order: videoaccounts.getOrder(), matrix: videoaccounts.matrix() }); return 0; }
+          const order = videoaccounts.setOrder(args.slice(3).join(','));
+          out({ ok: true, order, matrix: videoaccounts.matrix() });
+          return 0;
+        }
+        if (act === 'save') {
+          if (!args[3]) { out({ ok: false, error: '用法：video accounts save <name> [--platform p | --platforms a,b]' }); return 2; }
+          const r = await videoaccounts.save(args[3], { platform: val('--platform') || undefined, platforms: val('--platforms') || undefined });
+          out(r);
+          return r.ok ? 0 : 6;
+        }
+        if (act === 'login') {
+          const plats = String(val('--platforms') || Object.keys(videoaccounts.PLATFORMS).join(',')).split(',').map((s) => s.trim()).filter(Boolean);
+          const cleared = await videoaccounts.clearPlatforms(plats);
+          const opened = await videoaccounts.openLoginPages(plats);
+          out({ ok: true, platforms: plats, cleared, opened: opened.urls,
+            next: args[3] ? '登录完成后运行：srvprice-client video accounts save ' + args[3] + ' --platforms ' + plats.join(',') : '登录完成后运行：srvprice-client video accounts save <账号名> --platforms ' + plats.join(',') });
+          return 0;
+        }
+        if (act === 'use') {
+          let name = args[3];
+          if (!name || name === '--pick' || String(name).startsWith('--')) {
+            const pk = await accountpicker.pickAccount();
+            if (!pk.ok) { out({ ok: false, cancelled: !!pk.cancelled, error: pk.error || '已取消' }); return 2; }
+            name = pk.account;
+          } else if (/^\d+$/.test(String(name))) {
+            const slot = videoaccounts.matrix().slots.find((s) => String(s.slot) === String(name));
+            if (!slot) { out({ ok: false, error: '没有这个账号序号：' + name }); return 2; }
+            name = slot.account;
+          }
+          const r = await videoaccounts.use(name, { platform: val('--platform') || undefined });
+          out(r);
+          return r.ok ? 0 : 6;
+        }
+        if (act === 'pick') {
+          const pk = await accountpicker.pickAccount();
+          out(Object.assign({}, pk));
+          return pk.ok ? 0 : 2;
+        }
+        out({ ok: false, error: '用法：video accounts list|matrix|order a,b,c|save <name> [--platform p]|use [<name|序号>] [--platform p]' });
+        return 2;
+      }
+      if (sub === 'engage') {
+        const act = args[2] || '';
+        if (act === 'add') {
+          const dryRun = has('--dry-run');
+          let jobs;
+          if (val('--spec')) {
+            const sp = path.resolve(String(val('--spec')));
+            const data = JSON.parse(fs.readFileSync(sp, 'utf8'));
+            jobs = videoengage.expandSpec(data, {
+              platform: val('--platform'), url: val('--url'), accounts: resolveAccountsArg(val('--accounts') || val('--slots')),
+              publishAt: val('--publish-at'), staggerSeconds: val('--stagger-seconds'),
+            });
+          } else {
+            const platform = val('--platform');
+            const url = val('--url');
+            const commentVal = val('--comment');
+            const commentsVal = val('--comments');
+            const commentSpec = commentsVal != null ? (String(commentsVal).includes('||') ? String(commentsVal).split('||').map((s) => s.trim()).filter(Boolean) : String(commentsVal))
+              : (commentVal != null ? String(commentVal) : undefined);
+            jobs = videoengage.expandSpec({
+              platform, url,
+              accounts: resolveAccountsArg(val('--accounts') || val('--slots') || 'default'),
+              like: has('--like') ? true : (commentSpec !== undefined ? false : true),
+              comment: has('--no-comment') ? false : commentSpec,
+              publish_at: val('--publish-at') || 'now',
+              stagger_seconds: val('--stagger-seconds'),
+            });
+          }
+          const r = videoengage.addJobs(jobs, { dryRun });
+          out({ ok: true, dry_run: dryRun, added: r.added.length, skipped: r.skipped.length,
+            jobs: r.added.map((x) => ({ id: x.id, platform: x.platform, url: x.url, account: x.account, action: x.action, text: x.text || undefined, publish_at: x.publish_at })),
+            skipped: r.skipped });
+          return 0;
+        }
+        if (act === 'list') {
+          out({ ok: true, jobs: videoengage.listQueue({ status: val('--status') }), file: videoengage.queueFile() });
+          return 0;
+        }
+        if (act === 'tick') {
+          const r = await videoengage.tick({ live: has('--live'), limit: Number(val('--limit', '0')) || 0 });
+          out(r);
+          return r.ok ? 0 : 6;
+        }
+        if (act === 'retry' || act === 'cancel') {
+          if (!args[3]) { out({ ok: false, error: '用法：video engage ' + act + ' <id>' }); return 2; }
+          const it = act === 'retry' ? videoengage.retryJob(args[3]) : videoengage.cancelJob(args[3]);
+          out({ ok: true, id: it.id, status: it.status });
+          return 0;
+        }
+        out({ ok: false, error: '用法：video engage add|list|tick|retry|cancel ...' });
+        return 2;
+      }
+      out({ ok: false, error: '用法：video add|list|tick|retry|cancel|accounts|engage ...' });
+      return 2;
+    } catch (e) {
+      out({ ok: false, error: String((e && e.message) || e) });
       return 2;
     }
   }

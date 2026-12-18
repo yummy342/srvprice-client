@@ -1,0 +1,229 @@
+{
+  "id": "kuaishou.video.publish",
+  "version": 3,
+  "status": "draft",
+  "vendor": "kuaishou",
+  "title": "快手：上传本地视频并发布",
+  "entry": "https://cp.kuaishou.com/article/publish/video",
+  "variables": {
+    "video": "本地视频绝对路径",
+    "title": "作品标题/开头",
+    "content": "作品描述",
+    "tags_line": "#话题 #话题"
+  },
+  "steps": [
+    {
+      "step_id": "open_publish",
+      "do": {
+        "action": "open",
+        "url": "https://cp.kuaishou.com/article/publish/video",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "上传视频|拖拽视频到此|发布作品",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|验证码登录|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成快手登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 600000
+        }
+      }
+    },
+    {
+      "step_id": "wait_page",
+      "do": {
+        "action": "wait_text"
+      },
+      "verify": {
+        "text": "上传视频|拖拽视频到此",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|验证码登录|请先登录"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "guide_next_0",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "下一步"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "guide_next_1",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "下一步"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "guide_next_2",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "下一步"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "guide_finish",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "立刻体验"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "upload_video",
+      "do": {
+        "action": "upload_local",
+        "selector": "input[type=file]",
+        "file_path": "{{video}}"
+      },
+      "verify": {
+        "text": "上传中|作品描述|预览效果|上传完成",
+        "timeout_ms": 60000
+      },
+      "fail_when": {
+        "text": "手机号码验证|获取验证码|格式的视频|上传失败|账号异常"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_upload_done",
+      "do": {
+        "action": "wait_text_gone"
+      },
+      "verify": {
+        "text": "上传中",
+        "timeout_ms": 300000
+      },
+      "fail_when": {
+        "text": "手机号码验证|获取验证码|上传失败|格式的视频"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_form",
+      "do": {
+        "action": "wait_selector",
+        "selector": "#work-description-edit|div[contenteditable=\"true\"]",
+        "timeout_ms": 60000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 2000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_desc",
+      "do": {
+        "action": "fill_editor",
+        "selector": "#work-description-edit|div[contenteditable=\"true\"]",
+        "value": "{{title}}\n{{content}}\n{{tags_line}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 3000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "click_selector_at",
+        "selector": "[class*=\"_edit-section-btns_\"] [class*=\"button-primary\"]",
+        "pct_x": 0.5,
+        "pct_y": 0.5
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_dialog",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "确认发布"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "verify_published",
+      "do": {
+        "action": "wait_text"
+      },
+      "verify": {
+        "text": "发布成功|发布完成|作品已发布|发布中",
+        "timeout_ms": 60000
+      },
+      "fail_when": {
+        "text": "手机号码验证|获取验证码|请先登录|发布失败|上传中"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

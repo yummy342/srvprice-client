@@ -1,0 +1,56 @@
+{
+  "id": "douyin.engage.like",
+  "version": 1,
+  "status": "draft",
+  "vendor": "douyin",
+  "title": "抖音：给视频点赞",
+  "entry": "https://www.douyin.com/",
+  "variables": {
+    "url": "目标视频链接"
+  },
+  "steps": [
+    {
+      "step_id": "open_url",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "点赞|评论|分享|关注",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|验证码登录|登录后查看|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成该账号登录；登录后会自动继续",
+        "timeout_ms": 300000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 300000
+        }
+      }
+    },
+    {
+      "step_id": "like",
+      "do": {
+        "action": "engage_like",
+        "selector": "[data-e2e=\"video-player-digg\"]|[data-e2e=\"feed-like\"]|div[class*=\"like-icon\"]",
+        "liked_selector": "[data-e2e=\"video-player-digg\"][class*=\"active\"]|[data-e2e=\"video-player-digg\"][class*=\"liked\"]|[data-e2e=\"feed-like\"][class*=\"active\"]",
+        "timeout_ms": 12000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {
+        "text": "操作频繁|请先登录|验证码|账号异常"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

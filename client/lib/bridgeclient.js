@@ -38,7 +38,7 @@ function request(pathname, payload, timeoutMs, msg = {}, port) {
 }
 
 function execStep(step, timeoutMs = 45000, opts = {}) {
-  return request('/exec', { step }, timeoutMs, { errorPrefix: '连不上本地桥：' }, opts.port);
+  return request('/exec', { step, timeoutMs }, timeoutMs, { errorPrefix: '连不上本地桥：' }, opts.port);
 }
 
 function postJson(pathname, payload, timeoutMs = 8000, opts = {}) {

@@ -1,0 +1,185 @@
+{
+  "id": "douyin.video.publish",
+  "version": 2,
+  "status": "draft",
+  "vendor": "douyin",
+  "title": "抖音：上传本地视频并发布",
+  "entry": "https://creator.douyin.com/creator-micro/content/upload",
+  "variables": {
+    "video": "本地视频绝对路径",
+    "title": "作品标题",
+    "content": "作品简介/正文",
+    "tags": "话题（逗号或空格分隔）",
+    "tags_line": "话题行（#标签 #标签）",
+    "cover": "封面路径（可选）"
+  },
+  "steps": [
+    {
+      "step_id": "open_upload",
+      "do": {
+        "action": "open",
+        "url": "https://creator.douyin.com/creator-micro/content/upload",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "高清发布|发布视频|作品标题|上传视频",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|密码登录|请先登录|手机号登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成抖音登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 600000
+        }
+      }
+    },
+    {
+      "step_id": "upload_video",
+      "do": {
+        "action": "upload_local",
+        "selector": "input[type=file]",
+        "file_path": "{{video}}"
+      },
+      "verify": {
+        "text": "作品标题|发布视频|上传中|上传|首页",
+        "timeout_ms": 60000
+      },
+      "fail_when": {
+        "text": "上传失败|格式不支持|文件过大"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_upload_done",
+      "do": {
+        "action": "wait_text_gone"
+      },
+      "verify": {
+        "text": "上传中",
+        "timeout_ms": 300000
+      },
+      "fail_when": {
+        "text": "上传失败|格式不支持|文件过大|发布失败"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_title",
+      "do": {
+        "action": "wait_selector",
+        "selector": "input[placeholder*='作品标题']",
+        "timeout_ms": 120000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 2000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_title",
+      "do": {
+        "action": "fill_title",
+        "selector": "input[placeholder*='作品标题']",
+        "value": "{{title}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 3000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_desc",
+      "do": {
+        "action": "fill_editor",
+        "selector": "div[data-placeholder*='作品简介'][contenteditable='true']|div.editor-kit-container[contenteditable='true']|[contenteditable='true']",
+        "value": "{{content}}\n{{tags_line}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 5000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_publish_btn",
+      "do": {
+        "action": "wait_selector",
+        "selector": "button[class*='primary-']|button[class*='fixed-']",
+        "timeout_ms": 30000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 2000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "发布",
+        "last": true
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 2000
+      },
+      "fail_when": {
+        "text": "请先登录|无权限"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_0",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "确认发布"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "verify_published",
+      "do": {
+        "action": "wait_text"
+      },
+      "verify": {
+        "text": "发布成功|作品发布成功|发布完成|审核中",
+        "timeout_ms": 60000
+      },
+      "fail_when": {
+        "text": "验证码|人机验证|短信验证|身份验证|接收短信|发布失败"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

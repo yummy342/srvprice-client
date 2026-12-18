@@ -19,7 +19,8 @@ const ACTIVE = new Set([
   'model.silicon.invite',
   'model.silicon.key',
   'model.dmx.key',
-  'model.novita.key'
+  'model.novita.key',
+  'model.modelscope.key'
 ]);
 
 const DRAFT = new Set([
@@ -35,9 +36,9 @@ function modelFlows() {
   return loadFlows(FLOWS_DIR).filter((x) => x.flow && String(x.flow.id || '').startsWith('model.'));
 }
 
-test('extension 第一期：13 条 model flow 全部加载且校验通过', () => {
+test('extension 第一期：14 条 model flow 全部加载且校验通过', () => {
   const flows = modelFlows();
-  assert.strictEqual(flows.length, 13);
+  assert.strictEqual(flows.length, 14);
   for (const x of flows) {
     assert.deepStrictEqual(x.errors, [], `${x.file} 校验失败：${x.errors.join('; ')}`);
     assert.ok(x.flow.entry, `${x.flow.id} 缺 entry`);

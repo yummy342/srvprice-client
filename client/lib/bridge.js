@@ -779,12 +779,20 @@ function createBridge(opts = {}) {
       }
       readBody(req, 65536).then((body) => {
         let step = null;
-        try { step = JSON.parse(body).step; } catch (_) {
+        let bodyTimeout = 0;
+        try {
+          const parsed = JSON.parse(body);
+          step = parsed.step;
+          bodyTimeout = Number(parsed.timeoutMs) || 0;
+        } catch (_) {
           res.writeHead(400, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ ok: false, error: 'bad json' }));
           return;
         }
-        exec(step).then((r) => {
+        const stepVerifyTo = Number(step && step.verify && step.verify.timeout_ms) || 0;
+        const stepDoTo = Number(step && step.do && step.do.timeout_ms) || 0;
+        const timeoutMs = Math.max(40000, Math.max(stepVerifyTo, stepDoTo, bodyTimeout) + 15000);
+        exec(step, { timeoutMs }).then((r) => {
           res.writeHead(200, { 'content-type': 'application/json' });
           res.end(JSON.stringify(r));
         });

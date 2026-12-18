@@ -1,0 +1,181 @@
+{
+  "id": "weixin-channels.video.publish",
+  "version": 3,
+  "status": "draft",
+  "vendor": "weixin-channels",
+  "title": "视频号：上传本地视频并发表",
+  "entry": "https://channels.weixin.qq.com/platform/post/create",
+  "variables": {
+    "video": "本地视频绝对路径",
+    "title": "视频标题",
+    "content": "视频描述",
+    "tags_line": "#话题 #话题"
+  },
+  "steps": [
+    {
+      "step_id": "open_create",
+      "do": {
+        "action": "open",
+        "url": "https://channels.weixin.qq.com/platform/post/create",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "视频描述|添加描述|短标题|发表",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|请使用微信扫码|登录视频号助手|微信扫码登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里微信扫码登录视频号助手；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 600000
+        }
+      }
+    },
+    {
+      "step_id": "wait_form",
+      "do": {
+        "action": "wait_selector",
+        "selector": "div.input-editor|input[placeholder*=\"短标题\"]",
+        "timeout_ms": 30000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 2000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "upload_video",
+      "do": {
+        "action": "upload_local",
+        "selector": "input[type=file][accept*=\"video\"]",
+        "file_path": "{{video}}"
+      },
+      "verify": {
+        "text": "上传中|更换|删除",
+        "timeout_ms": 120000
+      },
+      "fail_when": {
+        "text": "上传失败|格式不支持|文件过大|无法上传"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_upload_done",
+      "do": {
+        "action": "wait_text_gone"
+      },
+      "verify": {
+        "text": "上传中",
+        "timeout_ms": 300000
+      },
+      "fail_when": {
+        "text": "上传失败|格式不支持|文件过大|无法上传"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_desc",
+      "do": {
+        "action": "fill_editor",
+        "selector": "div.input-editor",
+        "value": "{{title}}\n{{content}}\n{{tags_line}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 5000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_short_title",
+      "do": {
+        "action": "fill_title",
+        "selector": "input[placeholder*=\"短标题\"]",
+        "value": "{{title}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 3000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "click_in",
+        "container": ".form-btns",
+        "text": "发表"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_0",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "确认发表"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_1",
+      "do": {
+        "action": "click_in",
+        "container": ".weui-desktop-dialog__wrp",
+        "text": "发表"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "verify_published",
+      "do": {
+        "action": "wait_text"
+      },
+      "verify": {
+        "text": "发表成功|发布成功|已发表|审核中",
+        "timeout_ms": 60000
+      },
+      "fail_when": {
+        "text": "验证码|扫码验证|请先登录|发表失败|上传中"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

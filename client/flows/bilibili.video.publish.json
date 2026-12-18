@@ -1,0 +1,230 @@
+{
+  "id": "bilibili.video.publish",
+  "version": 1,
+  "status": "draft",
+  "vendor": "bilibili",
+  "title": "B站：上传本地视频并投稿",
+  "entry": "https://member.bilibili.com/platform/upload/video/frame",
+  "variables": {
+    "video": "本地视频绝对路径",
+    "title": "稿件标题",
+    "content": "简介",
+    "tags": "标签（逗号或空格分隔）",
+    "partition": "分区（默认 知识）"
+  },
+  "steps": [
+    {
+      "step_id": "open_upload",
+      "do": {
+        "action": "open",
+        "url": "https://member.bilibili.com/platform/upload/video/frame",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "点击上传|上传视频|视频投稿",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|登录后查看|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成 B 站登录；登录后会自动继续",
+        "timeout_ms": 600000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 600000
+        }
+      }
+    },
+    {
+      "step_id": "upload_video",
+      "do": {
+        "action": "upload_local",
+        "selector": "input[type=file][multiple][accept*=\".mp4\"]|input[type=file][accept*=\".mp4\"]",
+        "file_path": "{{video}}"
+      },
+      "verify": {
+        "text": "上传完成|立即投稿|更换视频|添加视频",
+        "timeout_ms": 180000
+      },
+      "fail_when": {
+        "text": "上传失败|格式不支持|文件过大|投稿失败"
+      },
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_form",
+      "do": {
+        "action": "wait_selector",
+        "selector": "input[placeholder*='稿件标题']|div.ql-editor",
+        "timeout_ms": 180000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 2000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_title",
+      "do": {
+        "action": "fill_title",
+        "selector": "input[placeholder*='稿件标题']|input.input-val",
+        "value": "{{title}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 3000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "open_partition",
+      "do": {
+        "action": "click_selector",
+        "selector": ".video-human-type .select-controller"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_partition_list",
+      "do": {
+        "action": "wait_selector",
+        "selector": ".video-human-type .drop-list-v2-container",
+        "timeout_ms": 3000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "choose_partition",
+      "do": {
+        "action": "click_in",
+        "container": ".video-human-type .drop-list-v2-container",
+        "text": "{{partition}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_tags",
+      "do": {
+        "action": "fill_tags",
+        "selector": "input[placeholder*='回车键']|input[placeholder*='标签']",
+        "tags": "{{tags}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "fill_body",
+      "do": {
+        "action": "fill_editor",
+        "selector": "div.ql-editor",
+        "value": "{{content}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 3000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "click_publish",
+      "do": {
+        "action": "click_selector_at",
+        "selector": ".submit-add",
+        "pct_x": 0.5,
+        "pct_y": 0.5
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_0",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "确认投稿"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_1",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "确定"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "verify_published",
+      "do": {
+        "action": "wait_text"
+      },
+      "verify": {
+        "text": "投稿成功|稿件投递成功|稿件已提交|投稿完成|稿件已进入审核",
+        "timeout_ms": 60000
+      },
+      "fail_when": {
+        "text": "验证码|手机验证|短信验证|请先登录|投稿失败"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}
