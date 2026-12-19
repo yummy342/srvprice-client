@@ -11,8 +11,9 @@ const https = require('https');
 const freemodel = require('./freemodel');
 const marketingConfig = require('./marketing_config');
 
-const DEFAULT_BASE = 'https://alli.website/v1';
-const DEFAULT_MODEL = process.env.MARKETING_LLM_MODEL || 'fm-v1-pro';
+// 默认写作模型/基址统一来自 marketing_config（内部读 model-support 的 publish/write，缺失回退常量）。
+const DEFAULT_BASE = marketingConfig.LLM_DEFAULTS.base_url;
+const DEFAULT_MODEL = process.env.MARKETING_LLM_MODEL || marketingConfig.LLM_DEFAULTS.model;
 const TIMEOUT_MS = 180000;
 
 const FORBIDDEN = [

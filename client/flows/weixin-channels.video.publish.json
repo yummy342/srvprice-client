@@ -120,7 +120,8 @@
       "do": {
         "action": "click_in",
         "container": ".form-btns",
-        "text": "发表"
+        "text": "发表",
+        "last": true
       },
       "verify": {
         "text": "",

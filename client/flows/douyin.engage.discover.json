@@ -1,0 +1,65 @@
+{
+  "id": "douyin.engage.discover",
+  "version": 1,
+  "status": "draft",
+  "vendor": "douyin",
+  "title": "douyin：搜索同类视频（只读）",
+  "entry": "https://www.douyin.com/",
+  "variables": {
+    "search_url": "平台搜索页链接",
+    "query": "关键词",
+    "hashtag": "话题",
+    "limit": "最多抓取条数"
+  },
+  "steps": [
+    {
+      "step_id": "open_url",
+      "do": {
+        "action": "open",
+        "url": "{{search_url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "视频|搜索|综合",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|验证码登录|登录后查看|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成该账号登录；登录后会自动继续",
+        "timeout_ms": 300000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 300000
+        }
+      }
+    },
+    {
+      "step_id": "discover",
+      "do": {
+        "action": "engage_discover",
+        "card_selector": "li[data-e2e=\"scroll-list-item\"]|div[class*=\"search-result-card\"]|div[class*=\"video-card\"]",
+        "link_selector": "a[href*=\"/video/\"]",
+        "title_selector": "[data-e2e=\"video-title\"]|span[class*=\"title\"]|h3",
+        "author_selector": "[data-e2e=\"user-name\"]|span[class*=\"author\"]|p[class*=\"user\"]",
+        "limit": "{{limit}}",
+        "scroll_times": 2,
+        "scroll_delay_ms": 1200,
+        "timeout_ms": 12000,
+        "url_pattern": "douyin\\.com/video/"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {
+        "text": "扫码登录|验证码登录|登录后查看|请先登录"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

@@ -122,7 +122,7 @@
       "step_id": "fill_body",
       "do": {
         "action": "fill_editor",
-        "selector": "div.ql-editor",
+        "selector": "div.ProseMirror[contenteditable=\"true\"]|div.ql-editor|[contenteditable=\"true\"]",
         "value": "{{content}}\n{{tags_line}}"
       },
       "verify": {
@@ -153,7 +153,7 @@
       "do": {
         "action": "click_selector_at",
         "selector": "xhs-publish-btn",
-        "pct_x": 0.62,
+        "pct_x": 0.603,
         "pct_y": 0.5
       },
       "verify": {

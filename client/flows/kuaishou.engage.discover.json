@@ -1,0 +1,65 @@
+{
+  "id": "kuaishou.engage.discover",
+  "version": 1,
+  "status": "draft",
+  "vendor": "kuaishou",
+  "title": "kuaishou：搜索同类视频（只读）",
+  "entry": "https://www.kuaishou.com/",
+  "variables": {
+    "search_url": "平台搜索页链接",
+    "query": "关键词",
+    "hashtag": "话题",
+    "limit": "最多抓取条数"
+  },
+  "steps": [
+    {
+      "step_id": "open_url",
+      "do": {
+        "action": "open",
+        "url": "{{search_url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "视频|搜索|综合",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|验证码登录|登录后查看|请先登录|立即登录|登录即可享受"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成该账号登录；登录后会自动继续",
+        "timeout_ms": 300000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 300000
+        }
+      }
+    },
+    {
+      "step_id": "discover",
+      "do": {
+        "action": "engage_discover",
+        "card_selector": ".search-result-item|.video-card|div[class*=\"search-item\"]",
+        "link_selector": "a[href*=\"/short-video/\"]|a[href*=\"/photo/\"]",
+        "title_selector": ".title|span[class*=\"title\"]",
+        "author_selector": ".user-name|span[class*=\"name\"]",
+        "limit": "{{limit}}",
+        "scroll_times": 2,
+        "scroll_delay_ms": 1200,
+        "timeout_ms": 12000,
+        "url_pattern": "kuaishou\\.com/(short-video|photo)/"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {
+        "text": "扫码登录|验证码登录|登录后查看|请先登录"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

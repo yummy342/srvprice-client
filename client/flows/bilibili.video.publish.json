@@ -164,6 +164,130 @@
       "sensitive": false
     },
     {
+      "step_id": "open_ai_declaration",
+      "do": {
+        "action": "click_in",
+        "container": "body",
+        "text": "请选择符合您视频内容的创作声明"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "select_ai_declaration",
+      "do": {
+        "action": "click_in",
+        "container": ".drop-list-v2-container",
+        "text": "含AI生成内容"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "open_cover_editor",
+      "do": {
+        "action": "click_selector_at",
+        "selector": ".cover-empty-pill",
+        "pct_x": 0.5,
+        "pct_y": 0.5
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_cover_input",
+      "do": {
+        "action": "wait_selector",
+        "selector": ".cover-editor .cover-upload",
+        "timeout_ms": 20000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "upload_cover",
+      "do": {
+        "action": "upload_local",
+        "selector": "input[type=file][accept*='image']",
+        "file_path": "{{cover}}"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "wait_cover_confirm",
+      "do": {
+        "action": "wait_selector",
+        "selector": ".cover-editor .button.submit",
+        "timeout_ms": 15000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "sync_cover_ratio",
+      "do": {
+        "action": "click_in",
+        "container": ".cover-editor",
+        "text": "双比例同步改动"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "optional": true,
+      "human": false,
+      "sensitive": false
+    },
+    {
+      "step_id": "confirm_cover",
+      "do": {
+        "action": "click_in",
+        "container": ".cover-editor",
+        "text": "完成"
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {},
+      "human": false,
+      "sensitive": false
+    },
+    {
       "step_id": "click_publish",
       "do": {
         "action": "click_selector_at",
@@ -217,7 +341,7 @@
         "action": "wait_text"
       },
       "verify": {
-        "text": "投稿成功|稿件投递成功|稿件已提交|投稿完成|稿件已进入审核",
+        "text": "上传成功|投稿成功|稿件投递成功|稿件已提交|投稿完成|稿件已进入审核",
         "timeout_ms": 60000
       },
       "fail_when": {

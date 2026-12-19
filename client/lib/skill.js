@@ -3,13 +3,13 @@
 // 把包内 skills/ 安装到 Claude Code 的 skills 目录。
 //   --project：<cwd>/.claude/skills/<name>
 //   默认：~/.claude/skills/<name>
-// 技能：srv-publish（完整能力路由）+ srvc（一句话入口）+ srvprice-video（视频多账号发布）。
+// 技能：srv-publish（完整能力路由）+ srvc（一句话入口）。
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const SKILLS = ['srv-publish', 'srvc', 'srvprice-video'];
+const SKILLS = ['srv-publish', 'srvc'];
 
 function packageVersion() {
   try { return require('../package.json').version; } catch (_) { return '0.0.0'; }

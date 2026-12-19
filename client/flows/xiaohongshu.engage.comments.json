@@ -1,0 +1,64 @@
+{
+  "id": "xiaohongshu.engage.comments",
+  "version": 1,
+  "status": "draft",
+  "vendor": "xiaohongshu",
+  "title": "xiaohongshu：抓取评论（只读）",
+  "entry": "https://www.xiaohongshu.com/",
+  "variables": {
+    "url": "目标视频/笔记链接",
+    "limit": "最多抓取条数"
+  },
+  "steps": [
+    {
+      "step_id": "open_url",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "点赞|收藏|说点什么|评论",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|短信登录|手机号登录|请先登录|登录后查看|当前笔记暂时无法浏览"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成该账号登录；登录后会自动继续",
+        "timeout_ms": 300000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 300000
+        }
+      }
+    },
+    {
+      "step_id": "scrape_comments",
+      "do": {
+        "action": "engage_scrape_comments",
+        "open_selector": ".chat-wrapper|.comment-wrapper|.input-box .content-input|.content-input|.engage-bar .input-box",
+        "item_selector": ".comment-item|.parent-comment|div[class*=\"comment-item\"]",
+        "text_selector": ".content|.note-text|span[class*=\"content\"]",
+        "author_selector": ".author-wrapper .name|.name|span[class*=\"name\"]",
+        "like_selector": ".like-wrapper .count|.like-count|span[class*=\"like\"]",
+        "time_selector": ".date|.time|span[class*=\"date\"]",
+        "limit": "{{limit}}",
+        "scroll_times": 2,
+        "scroll_delay_ms": 1200,
+        "timeout_ms": 12000
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {
+        "text": "扫码登录|短信登录|手机号登录|请先登录|登录后查看|当前笔记暂时无法浏览"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

@@ -8,3 +8,11 @@ test/
 cookies/
 **/cookies-state.json
 **/state.cookies.json
+
+# 视频账号 cookie 快照与互动队列/候选（永远不进 npm 包；账号包单独分发）
+video-accounts/
+**/video-accounts/**
+**/engage-queue.json
+**/engage-candidates.json
+**/engage-policy-state.json
+**/engage-logs/**

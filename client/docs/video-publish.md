@@ -102,7 +102,7 @@ srvprice-client video add --dir <taskdir> --platforms douyin,xiaohongshu --pick
 - Agent 里：先 `video accounts matrix` 展示列给用户，或直接跑 `video add ... --pick` 让用户勾选；agent 只处理账号名，不接触 cookie。
 - 旧的 `cookies/accounts/<id>/state.json` 仍兼容作为回退。
 
-## 互赞/互评
+## 互赞/互评/回复/发现
 
 队列命令（执行前按 `account` 自动切换 cookie 快照）：
 
@@ -110,22 +110,57 @@ srvprice-client video add --dir <taskdir> --platforms douyin,xiaohongshu --pick
 # 同一条链接，用多个账号各点赞+评论；账号间错峰 60 秒；评论按账号轮换
 srvprice-client video engage add --platform xiaohongshu --url "https://www.xiaohongshu.com/explore/<id>?xsec_token=..." \
   --accounts phone1,phone2 --like --comments "内容很实用||讲得清楚，收藏了" --stagger-seconds 60
-srvprice-client video engage add --spec engage.json
+# 回复评论：最新一条 / 关键词匹配 / 指定评论 id（与 --comments 组合）
+srvprice-client video engage add --platform douyin --url "https://www.douyin.com/video/<id>" \
+  --accounts phone1 --comments "回复文案||备用文案" --reply-latest
+srvprice-client video engage add --platform douyin --url "https://www.douyin.com/video/<id>" \
+  --accounts phone1 --comment "回复文案" --reply-keyword "多少钱"
+srvprice-client video engage add --platform douyin --url "https://www.douyin.com/video/<id>" \
+  --accounts phone1 --comment "回复文案" --reply-comment-id "<评论id>"
+# 外部引流：默认 approval=draft（不执行），--approval approved 才放行
+srvprice-client video engage add --spec engage.json [--approval draft|approved] [--dry-run]
+srvprice-client video engage add --from-candidates engage-candidates.json --candidate-ids a,b [--accounts ...] [--comments "a||b"] [--dry-run]
+
 srvprice-client video engage list [--status pending,done,failed,needs_login,needs_sms]
 srvprice-client video engage tick            # 预览到期任务
 srvprice-client video engage tick --live --limit 1   # 单次只执行 1 条，建议配合调度错峰
 srvprice-client video engage retry <id>
 srvprice-client video engage cancel <id>
+
+# 只读抓评论 / 找同类视频（不互动、不入队）
+srvprice-client video engage comments --platform douyin --url "https://www.douyin.com/video/<id>" [--limit 50] [--out comments.json]
+srvprice-client video engage discover --platform douyin --query "AI 工具" [--limit 20] [--out discover.json] [--dry-run]
+
+# 候选审批：approve 才转成 comment/reply 任务入队；reject 只改状态
+srvprice-client video engage candidates list [--status pending|approved|rejected]
+srvprice-client video engage candidates approve <ids> [--accounts phone1,phone2] [--comments "a||b"] [--dry-run]
+srvprice-client video engage candidates reject <ids>
+
+# 查看限速策略与今日用量
+srvprice-client video engage policy
 ```
 
-- 支持平台：小红书 / 抖音 / B站 / 快手；流程文件 `flows/<platform>.engage.like.json` 与 `.comment.json`。
-- 幂等：同平台+链接+账号+动作+文案的 key 已存在即跳过（不会重复点导致取消赞）；失败需显式 `retry`。
+- 支持平台：小红书 / 抖音 / B站 / 快手；流程文件 `flows/<platform>.engage.{like,comment,reply,comments,discover}.json`。
+- 视频号：`weixin-channels` 在 `lib/videoengage.js` 标为 `manual`（网页端评论入口待实测），`engage add/tick` 明确拒绝自动互动；只做人工处理，不硬造选择器。
+- 幂等：同平台+链接+账号+动作+文案+回复目标的 key 已存在即跳过（不会重复点导致取消赞）；失败需显式 `retry`。
 - 状态：`done` / `failed` / `needs_login` / `needs_sms` / `needs_human` / `pending` / `running` / `cancelled`。
 - 队列文件 `%LOCALAPPDATA%\srvprice-client\engage-queue.json`，日志 `engage-logs/`。
-- 选择器是按各平台 web 版写的 draft，首次对新平台使用前先用 `engage tick --live --limit 1` 实测并校准；
+- 候选表 `%LOCALAPPDATA%\srvprice-client\engage-candidates.json` 与队列分离；discover 只写候选，approve 前队列不新增任务。
+- 限速与审批（`lib/engagepolicy.js`）：读取 `engage-policy.json`，缺省每账号每日 comment 10 / reply 15 / like 30、最小动作间隔 90s、同视频同账号最多 1 条评论、外部引流默认需审批、文案禁带链接/手机号/微信号/二维码；超限或未审批时任务保持 pending 并记入 `engage-logs/policy-decisions.jsonl`。
+- 冷却：`needs_login` / `needs_sms` 会写入 `engage-policy-state.json`，只停该账号的互动任务（默认 3600s），不影响其他账号和发布队列。
+- 选择器是按各平台 web 版写的 draft，首次对某平台使用前先用 `engage tick --live --limit 1` 实测并校准；
   小红书笔记链接需要带 `xsec_token`。
 - 平台风控很严（频繁互动/导流/异常评论会触发限制、封禁），不要高频率批量刷；如账号被平台冻结/限制，该账号互动自动化停用。
 - 未注册自动定时任务，避免误跑；需要时手动 `tick --live` 或自行加计划任务。
+
+### 实测校准（2026-12-20）
+
+- B站：`engage discover --query` 已验证（卡片走自定义元素 + shadow DOM，按 `bilibili.com/video/BV` 过滤广告/直播）；`engage comments` 已在公开视频实测抓到作者/正文/时间/点赞（`bili-comment-thread-renderer` 在 shadow DOM 内）。B站评论 id 未暴露在 DOM 中，按 id 回复不可用，用 latest/keyword。
+- 小红书：`engage discover --query` 已验证（搜索结果是 `/search_result/<id>?xsec_token=...` 链接，已纳入 url_pattern）；`engage comments` 已在公开笔记实测抓到作者/正文/时间/评论 id。
+- 抖音：`engage discover --query` 已验证（按 `douyin.com/video/` 过滤）；`engage comments` 已在公开视频实测抓到作者/正文/评论 id（取自 `tooltip_<id>`）。正文/时间/点赞在同一文本块内，未拆字段；回复/评论提交选择器仍待实测。
+- 快手：公开搜索页当前浏览器登录态不足（提示「登录即可享受」「立即登录」），`engage discover` / `engage comments` 实测未通过，需要登录态后再校准。
+- 视频号：标记 manual，未做自动互动。
+- reply/comment 的提交动作（点回复/填框/发送）尚未在自家视频上实测发帖，选择器保持 draft，首次使用按 `engage tick --live --limit 1` 校准。
 
 ## 定时
 

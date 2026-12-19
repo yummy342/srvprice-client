@@ -8,6 +8,7 @@ const pipeline = require('./pipeline');
 const freeSummary = require('./free_summary');
 const plans = require('./plans');
 const mainFeatures = require('./main_features');
+const modelSupport = require('./model_support');
 
 function freeSummaryText() {
   try { return freeSummary.loadSummary().text; } catch (_) { return ''; }
@@ -42,6 +43,16 @@ function toolList() {
     name: 'srvprice_free_summary',
     description: '免费资源总览：可领取/可用的免费额度（平台 + 总量）与免费模型（平台 + 数量）。接入 MCP 后先给用户这份说明。',
     inputSchema: { type: 'object', properties: {} },
+  }, {
+    name: 'srvprice_model_support',
+    description: '模型支持包（publish / video 两条线）：每个角色（写作/配图/脚本/TTS/视频/ASR…）的默认模型或网关别名、兜底顺序、基址与当前可用性（as_of 核对日）。问“发布写作用哪个模型 / 视频配音用哪个模型”时先调它。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        profile: { type: 'string', enum: ['publish', 'video'], description: 'publish=图文发布线；video=视频线；不传返回全部' },
+        role: { type: 'string', description: '角色名（write/image/script/tts/video/asr…）；与 profile 一起传给单角色详情' },
+      },
+    },
   }, {
     name: 'srvprice_find_plan',
     description: '指定模型找节省方案：①免费额度 ②资源包 ③节省计划 ④tokenexchage 其他卖家在售 ⑤Token Plan，附返利与按量价目和先后建议。',
@@ -219,6 +230,7 @@ async function handle(msg) {
       // 每次 MCP 接入都下发「全功能提示」+ 免费资源说明（可领额度/免费模型，用户一眼能看懂）。
       instructions: mainFeatures.text() + '\n\n' + capabilities.mapText()
         + (freeSummaryText() ? '\n\n' + freeSummaryText() : '')
+        + '\n\n模型支持包（publish / video）：默认模型、兜底顺序与可用性见 srvprice_model_support 工具或 `srvprice-client model support`。'
         + (webToolsNote() ? '\n\n' + webToolsNote() : ''),
     };
   }
@@ -252,6 +264,21 @@ async function handle(msg) {
       return { content: [
         { type: 'text', text: s.text },
         { type: 'text', text: JSON.stringify({ quota: s.quota, free_models: s.free_models }, null, 2) }
+      ] };
+    }
+    if (name === 'srvprice_model_support') {
+      const prof = args.profile || '';
+      const role = args.role || '';
+      if (prof && role) {
+        return { content: [{ type: 'text', text: JSON.stringify(modelSupport.resolveRole(prof, role), null, 2) }] };
+      }
+      const data = modelSupport.load();
+      const payload = prof
+        ? modelSupport.payload(prof, data)
+        : Object.assign({ source: data.source }, data.data);
+      return { content: [
+        { type: 'text', text: modelSupport.text(prof || undefined) },
+        { type: 'text', text: JSON.stringify(payload, null, 2) }
       ] };
     }
     if (name === 'srvprice_find_plan') {

@@ -359,7 +359,7 @@ async function activeTab() {
 // 选一个厂商控制台标签页（优先 volcengine/aliyun/...，否则当前标签）
 let targetTabId = null;
 // ★ 2026-11-20：国外五家控制台也纳入（AWS / DigitalOcean / Hetzner / Vultr / Linode-Akamai）
-const VENDOR_RE = /volcengine\.com|aliyun\.com|tencent\.com|tencentmaas\.com|baijiahao\.baidu\.com|baidu\.com|ucloud|jdcloud|ctyun|west\.cn|aws\.amazon\.com|digitalocean\.com|hetzner\.(com|cloud)|vultr\.com|linode\.com|akamai\.com|bigmodel\.cn|(^https?:\/\/|\.)z\.ai|deepseek\.com|minimax\.(cn|io)|moonshot\.(cn|ai)|kimi\.(ai|com)|stepfun\.com|aistudio\.google\.com|ai\.google\.dev|groq\.com|openrouter\.ai|mistral\.ai|baichuan-ai\.com|qiniu\.com|qnaigc\.com|poixe\.com|novita\.ai|siliconflow\.(cn|com)|modelscope\.cn|aihubmix\.com|dmxapi\.cn|npmjs.com|github.com|csdn.net|zhihu.com|toutiao.com|weixin\.qq\.com|juejin\.cn|xiaohongshu\.com|douyin\.com|bilibili\.com|jianshu\.com|segmentfault\.com|oschina\.net|51cto\.com|cnblogs\.com|weibo\.com|netease\.com|sohu\.com/i;
+const VENDOR_RE = /volcengine\.com|aliyun\.com|tencent\.com|tencentmaas\.com|baijiahao\.baidu\.com|baidu\.com|ucloud|jdcloud|ctyun|west\.cn|aws\.amazon\.com|digitalocean\.com|hetzner\.(com|cloud)|vultr\.com|linode\.com|akamai\.com|bigmodel\.cn|(^https?:\/\/|\.)z\.ai|deepseek\.com|minimax\.(cn|io)|moonshot\.(cn|ai)|kimi\.(ai|com)|stepfun\.com|aistudio\.google\.com|ai\.google\.dev|groq\.com|openrouter\.ai|mistral\.ai|baichuan-ai\.com|qiniu\.com|qnaigc\.com|poixe\.com|novita\.ai|siliconflow\.(cn|com)|aihubmix\.com|dmxapi\.cn|npmjs.com|github.com|csdn.net|zhihu.com|toutiao.com|weixin\.qq\.com|juejin\.cn|xiaohongshu\.com|douyin\.com|bilibili\.com|jianshu\.com|segmentfault\.com|oschina\.net|51cto\.com|cnblogs\.com|weibo\.com|netease\.com|sohu\.com/i;
 
 async function pickVendorTab() {
   try {
@@ -1794,6 +1794,470 @@ async function engageComment(step) {
   }
   if (!seen) return { ok: false, error: '评论提交后未在页面看到内容（可能被风控/审核/选择器失效）' };
   return { ok: true, detail: { submitted: true, verified: !!d.verify_text } };
+}
+
+// 在可见输入框里填文本（textarea/input 走原生 setter，contenteditable 走 insertText）。
+async function engageFillVisible(tabId, sels, text, timeout) {
+  const deadline = Date.now() + Math.max(1500, Number(timeout || 12000));
+  while (Date.now() < deadline) {
+    try {
+      const r = await chrome.scripting.executeScript({
+        target: { tabId }, args: [sels, text],
+        func: (sels, text) => {
+          const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+          for (const s of sels) {
+            const list = Array.from(document.querySelectorAll(s)).filter(vis);
+            const el = list[list.length - 1] || null;
+            if (!el) continue;
+            el.focus();
+            if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+              const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+              const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+              setter.call(el, text);
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              el.dispatchEvent(new Event('change', { bubbles: true }));
+            } else if (el.isContentEditable) {
+              try { document.execCommand('selectAll', false, null); } catch (_) {}
+              try { document.execCommand('insertText', false, text); } catch (_) {}
+              if (!String(el.innerText || '').includes(text.slice(0, 4))) el.innerText = text;
+              el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+            } else {
+              el.textContent = text;
+              el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            }
+            const b = el.getBoundingClientRect();
+            return { tag: el.tagName, x: b.left + b.width / 2, y: b.top + b.height / 2 };
+          }
+          return null;
+        },
+      });
+      const filled = r && r[0] && r[0].result;
+      if (filled) return filled;
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return null;
+}
+
+// 互评回复：展开评论区 → 定位目标评论（comment_id / 关键词 / 最新 / 第 N 条）→ 点回复 → 填文案 → 提交 → 校验。
+//   do = { action:'engage_reply', open_selector, item_selector, reply_btn_selector, input_selector, submit_selector,
+//          submit_text, mode:'comment_id|keyword|latest|index', comment_id, keyword, text, timeout_ms, verify_text }
+async function engageReply(step) {
+  const tab = await pickVendorTab();
+  if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
+  const preFail = await hitFailText(tab.id, step);
+  if (preFail) return { ok: false, error: 'fail_when 命中：' + preFail };
+  const d = step.do || {};
+  const text = String(d.text || '');
+  if (!text.trim()) return { ok: false, error: '回复内容为空' };
+  const split = (s) => String(s || '').split('|').map((x) => x.trim()).filter(Boolean);
+  const openSels = split(d.open_selector);
+  const itemSels = split(d.item_selector);
+  const triggerSels = split(d.reply_btn_selector);
+  const inSels = split(d.input_selector);
+  const submitSels = split(d.submit_selector);
+  if (!itemSels.length) return { ok: false, error: 'item_selector required' };
+  if (!inSels.length) return { ok: false, error: 'input_selector required' };
+  const mode = String(d.mode || (d.comment_id ? 'comment_id' : (d.keyword ? 'keyword' : 'latest'))).toLowerCase();
+  const commentId = String(d.comment_id || '');
+  const keyword = String(d.keyword || '');
+  const timeout = Math.max(1500, Number(d.timeout_ms || 12000));
+  if (openSels.length) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [openSels],
+        func: (sels) => {
+          const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+          for (const s of sels) {
+            const el = Array.from(document.querySelectorAll(s)).find(vis);
+            if (el) { try { el.click(); } catch (_) {} return true; }
+          }
+          return false;
+        },
+      });
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  // 定位目标评论并点「回复」
+  const deadline = Date.now() + timeout;
+  let trigger = null;
+  let lastReason = '';
+  while (Date.now() < deadline && !trigger) {
+    try {
+      const r = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [itemSels, triggerSels, mode, commentId, keyword],
+        func: (itemSels, triggerSels, mode, commentId, keyword) => {
+          const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+          // 评论可能渲染在 shadow DOM 里（B站 bili-comments 等），与 engage_scrape_comments 同样深走。
+          const rootsOf = (root) => {
+            const out = [];
+            const walk = (r) => {
+              if (!r) return;
+              out.push(r);
+              if (r.shadowRoot) walk(r.shadowRoot);
+              let els = []; try { els = r.querySelectorAll('*'); } catch (_) { return; }
+              for (const e of els) if (e.shadowRoot) walk(e.shadowRoot);
+            };
+            walk(root);
+            return out;
+          };
+          const allIn = (root, sel) => {
+            const out = [];
+            for (const r of rootsOf(root)) {
+              try { for (const e of r.querySelectorAll(sel)) out.push(e); } catch (_) {}
+            }
+            return out;
+          };
+          let items = [];
+          for (const s of itemSels) {
+            const found = allIn(document, s).filter(vis);
+            if (found.length) { items = found; break; }
+          }
+          if (!items.length) return { found: false, reason: 'no_items' };
+          let target = null;
+          if (mode === 'comment_id' && commentId) {
+            target = items.find((el) => {
+              const attrs = [el.id, el.getAttribute('data-id'), el.getAttribute('data-comment-id'), el.getAttribute('data-cid'), el.getAttribute('href')].join(' ');
+              return attrs.includes(commentId) || String(el.innerText || '').includes(commentId);
+            }) || null;
+          } else if (mode === 'keyword' && keyword) {
+            target = items.find((el) => String(el.innerText || '').includes(keyword)) || null;
+          } else if (mode === 'index') {
+            const idx = Math.max(0, Number(commentId || 0) || 0);
+            target = items[idx] || null;
+          } else {
+            target = items[items.length - 1] || null;
+          }
+          if (!target) return { found: false, reason: 'no_target' };
+          let btn = null;
+          for (const s of triggerSels) {
+            btn = allIn(target, s).find(vis) || null;
+            if (btn) break;
+          }
+          if (!btn) {
+            const cands = allIn(target, 'button,[role="button"],a,span,div')
+              .filter((el) => vis(el) && /^(回复|回复评论|Reply)$/i.test(String(el.innerText || '').trim()))
+              .sort((a, b) => a.getBoundingClientRect().width - b.getBoundingClientRect().width);
+            btn = cands[0] || null;
+          }
+          if (!btn) return { found: false, reason: 'no_reply_button' };
+          try { btn.scrollIntoView({ block: 'center' }); } catch (_) {}
+          try { btn.click(); } catch (_) {}
+          const b = btn.getBoundingClientRect();
+          return { found: true, x: b.left + b.width / 2, y: b.top + b.height / 2, snippet: String(target.innerText || '').replace(/\s+/g, ' ').slice(0, 60) };
+        },
+      });
+      const res = r && r[0] && r[0].result;
+      if (res && res.found) trigger = res;
+      else { lastReason = (res && res.reason) || ''; await new Promise((r2) => setTimeout(r2, 400)); }
+    } catch (_) { await new Promise((r2) => setTimeout(r2, 400)); }
+  }
+  if (!trigger) return { ok: false, error: '未找到可回复的目标评论（' + (mode === 'keyword' ? '关键词=' + keyword : mode === 'comment_id' ? 'id=' + commentId : mode === 'index' ? '序号=' + commentId : '最新') + (lastReason ? '，' + lastReason : '') + '）' };
+  await new Promise((r) => setTimeout(r, 300));
+  let filled = await engageFillVisible(tab.id, inSels, text, timeout);
+  // 内联回复框未出现时：用 CDP 真实点击刚才的「回复」按钮再试
+  if (!filled) {
+    let attached = false;
+    try {
+      await dbgAttach(tab.id); attached = true;
+      try { await dbgSend(tab.id, 'Page.bringToFront'); } catch (_) {}
+      await dbgSend(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: trigger.x, y: trigger.y });
+      await dbgSend(tab.id, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: trigger.x, y: trigger.y, button: 'left', clickCount: 1 });
+      await new Promise((r) => setTimeout(r, 100));
+      await dbgSend(tab.id, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: trigger.x, y: trigger.y, button: 'left', clickCount: 1 });
+    } catch (_) {} finally { if (attached) await dbgDetach(tab.id); }
+    await new Promise((r) => setTimeout(r, 500));
+    filled = await engageFillVisible(tab.id, inSels, text, timeout);
+  }
+  if (!filled) return { ok: false, error: '未找到回复输入框：' + inSels[0] };
+  const preFail2 = await hitFailText(tab.id, step);
+  if (preFail2) return { ok: false, error: 'fail_when 命中：' + preFail2 };
+  await new Promise((r) => setTimeout(r, 300));
+  let submitted = false;
+  try {
+    const r = await chrome.scripting.executeScript({
+      target: { tabId: tab.id }, args: [submitSels, String(d.submit_text || '')],
+      func: (sels, submitText) => {
+        const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+        for (const s of sels) {
+          const list = Array.from(document.querySelectorAll(s)).filter(vis);
+          const el = list[list.length - 1] || null;
+          if (el) { try { el.click(); } catch (_) {} return true; }
+        }
+        if (submitText) {
+          const cands = Array.from(document.querySelectorAll('button,[role="button"],a,div,span'))
+            .filter((el) => vis(el) && (el.innerText || '').trim() === submitText)
+            .sort((a, b) => a.getBoundingClientRect().width - b.getBoundingClientRect().width);
+          if (cands[0]) { try { cands[0].click(); } catch (_) {} return true; }
+        }
+        return false;
+      },
+    });
+    submitted = !!(r && r[0] && r[0].result);
+  } catch (_) {}
+  if (!submitted) {
+    let attached = false;
+    try {
+      await dbgAttach(tab.id); attached = true;
+      try { await dbgSend(tab.id, 'Page.bringToFront'); } catch (_) {}
+      await dbgSend(tab.id, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+      await dbgSend(tab.id, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+      submitted = true;
+    } catch (_) {} finally { if (attached) await dbgDetach(tab.id); }
+  }
+  if (!submitted) return { ok: false, error: '找不到回复提交按钮，回车提交也失败' };
+  let seen = !d.verify_text;
+  const probe = Array.from(text.replace(/\s+/g, ' ')).slice(0, 16).join('');
+  for (let i = 0; i < 15 && !seen; i++) {
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      const r = await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [probe],
+        func: (probe) => String(document.body.innerText || '').replace(/\s+/g, ' ').includes(probe),
+      });
+      seen = !!(r && r[0] && r[0].result);
+    } catch (_) {}
+  }
+  if (!seen) return { ok: false, error: '评论提交后未在页面看到内容（可能被风控/审核/选择器失效）' };
+  return { ok: true, detail: { submitted: true, verified: !!d.verify_text, target: trigger.snippet || '' } };
+}
+
+// 只读互动抓取的共享实现（评论 comments / 同类发现 discover 共用）：
+// - engagePageExtract 在页面内执行（会被序列化，必须自包含），kind='comments'|'discover'。
+// - engageGather 在 Node 侧做首轮轮询 / 去重合并 / 滚动加载。
+function engagePageExtract(kind, cfg) {
+  const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+  const rootsOf = (root) => {
+    const out = [];
+    const walk = (r) => {
+      if (!r) return;
+      out.push(r);
+      if (r.shadowRoot) walk(r.shadowRoot);
+      let els = []; try { els = r.querySelectorAll('*'); } catch (_) { return; }
+      for (const e of els) if (e.shadowRoot) walk(e.shadowRoot);
+    };
+    walk(root);
+    return out;
+  };
+  const allIn = (root, sel) => {
+    const out = [];
+    for (const r of rootsOf(root)) {
+      try { for (const e of r.querySelectorAll(sel)) out.push(e); } catch (_) {}
+    }
+    return out;
+  };
+  const textOf = (root) => {
+    let out = '';
+    const visit = (n) => {
+      if (!n) return;
+      if (n.nodeType === 3) {
+        const pn = n.parentNode && n.parentNode.nodeName;
+        if (pn === 'STYLE' || pn === 'SCRIPT') return;
+        out += n.textContent + ' ';
+        return;
+      }
+      if (n.nodeType !== 1 && n.nodeType !== 11) return;
+      if (n.nodeType === 1 && n.shadowRoot) visit(n.shadowRoot);
+      const ch = n.childNodes || [];
+      for (let i = 0; i < ch.length; i++) visit(ch[i]);
+    };
+    visit(root);
+    return out.replace(/\s+/g, ' ').trim();
+  };
+  const firstVisible = (root, sels) => {
+    for (const s of sels) {
+      const found = allIn(root, s).filter(vis);
+      if (found.length) return found;
+    }
+    return [];
+  };
+  const pickText = (root, sels) => {
+    for (const s of sels) {
+      const el = allIn(root, s).find(vis);
+      if (el) { const t = textOf(el); if (t) return t; }
+    }
+    return '';
+  };
+  if (kind === 'comments') {
+    const items = firstVisible(document, cfg.itemSels);
+    const out = [];
+    for (let i = 0; i < items.length && out.length < cfg.limit; i++) {
+      const it = items[i];
+      const full = textOf(it);
+      const text = pickText(it, cfg.textSels) || full.slice(0, 300);
+      if (!text) continue;
+      let id = it.id || it.getAttribute('data-id') || it.getAttribute('data-comment-id') || it.getAttribute('data-cid') || '';
+      if (!id) {
+        const host = allIn(it, '[data-id],[data-comment-id],[data-cid],[id^="tooltip_"]').find(vis);
+        if (host) {
+          const tid = host.getAttribute('id') || '';
+          const m = /^tooltip_(\d+)/.exec(tid);
+          id = host.getAttribute('data-id') || host.getAttribute('data-comment-id') || host.getAttribute('data-cid') || (m ? m[1] : '');
+        }
+      }
+      out.push({
+        index: i,
+        comment_id: id,
+        author: pickText(it, cfg.authorSels),
+        text,
+        likes: pickText(it, cfg.likeSels),
+        time: pickText(it, cfg.timeSels),
+      });
+    }
+    return out;
+  }
+  // discover：搜索页视频卡片
+  const cards = firstVisible(document, cfg.cardSels);
+  const pickLink = (card) => {
+    for (const s of cfg.linkSels) {
+      const list = allIn(card, s);
+      const a = list.find((el) => el.tagName === 'A' && el.getAttribute('href')) || list.find((el) => el.getAttribute && el.getAttribute('href')) || null;
+      if (a) return a;
+    }
+    if (card.tagName === 'A' && card.getAttribute('href')) return card;
+    return allIn(card, 'a[href]')[0] || null;
+  };
+  const out = [];
+  for (const card of cards) {
+    if (out.length >= cfg.limit) break;
+    const a = pickLink(card);
+    if (!a) continue;
+    let href = a.getAttribute('href') || '';
+    try { href = new URL(href, location.href).href; } catch (_) { continue; }
+    if (!/^https?:\/\//i.test(href)) continue;
+    if (cfg.urlPattern) { try { if (!new RegExp(cfg.urlPattern, 'i').test(href)) continue; } catch (_) {} }
+    const title = pickText(card, cfg.titleSels) || String(a.innerText || a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    const author = pickText(card, cfg.authorSels);
+    out.push({ url: href, title, author });
+  }
+  return out;
+}
+
+async function engageGather({ tabId, kind, cfg, keyOf, limit, scrollTimes, scrollDelay, timeout }) {
+  const extract = async () => {
+    const r = await chrome.scripting.executeScript({ target: { tabId }, args: [kind, cfg], func: engagePageExtract });
+    return (r && r[0] && r[0].result) || [];
+  };
+  const deadline = Date.now() + timeout;
+  let first = [];
+  while (Date.now() < deadline) {
+    try { first = await extract(); } catch (_) {}
+    if (first.length) break;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  const seen = new Set();
+  const merged = [];
+  const addItems = (list) => {
+    for (const x of list) {
+      if (!x) continue;
+      const k = keyOf(x);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      merged.push(x);
+      if (merged.length >= limit) break;
+    }
+  };
+  addItems(first);
+  for (let round = 0; round < scrollTimes && merged.length < limit; round++) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => { window.scrollBy(0, Math.max(600, window.innerHeight * 0.9)); },
+      });
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, scrollDelay));
+    try { addItems(await extract()); } catch (_) {}
+  }
+  for (let i = 0; i < merged.length; i++) {
+    if (merged[i] && merged[i].index !== undefined) merged[i] = Object.assign({}, merged[i], { index: i });
+  }
+  return merged;
+}
+
+// 只读抓评论：按 item_selector 抓评论列表（作者/文本/点赞/时间/序号），支持滚动加载 N 次；穿透 shadow DOM。
+//   do = { action:'engage_scrape_comments', open_selector, item_selector, text_selector, author_selector,
+//          like_selector, time_selector, limit, scroll_times, scroll_delay_ms, timeout_ms }
+async function engageScrapeComments(step) {
+  const tab = await pickVendorTab();
+  if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
+  const preFail = await hitFailText(tab.id, step);
+  if (preFail) return { ok: false, error: 'fail_when 命中：' + preFail };
+  const d = step.do || {};
+  const split = (s) => String(s || '').split('|').map((x) => x.trim()).filter(Boolean);
+  const openSels = split(d.open_selector);
+  const itemSels = split(d.item_selector);
+  if (!itemSels.length) return { ok: false, error: 'item_selector required' };
+  const limit = Number(d.limit || 0) > 0 ? Number(d.limit) : 100;
+  const scrollTimes = Math.max(0, Number(d.scroll_times || 0));
+  const scrollDelay = Math.max(300, Number(d.scroll_delay_ms || 1200));
+  const timeout = Math.max(1500, Number(d.timeout_ms || 12000));
+  if (openSels.length) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id }, args: [openSels],
+        func: (sels) => {
+          const vis = (el) => { if (!el) return false; const r = el.getBoundingClientRect(); const st = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none'; };
+          const roots = []; const walk = (r) => { roots.push(r); let els = []; try { els = r.querySelectorAll('*'); } catch (_) { return; } for (const e of els) if (e.shadowRoot) walk(e.shadowRoot); };
+          walk(document);
+          for (const s of sels) {
+            for (const r of roots) {
+              let el = null; try { el = Array.from(r.querySelectorAll(s)).find(vis); } catch (_) {}
+              if (el) { try { el.click(); } catch (_) {} return true; }
+            }
+          }
+          return false;
+        },
+      });
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => { try { const el = document.querySelector('bili-comments, .comment-list, .comments'); if (el) el.scrollIntoView({ block: 'start' }); else window.scrollBy(0, 600); } catch (_) {} },
+    });
+  } catch (_) {}
+  await new Promise((r) => setTimeout(r, 800));
+  const merged = await engageGather({
+    tabId: tab.id, kind: 'comments',
+    cfg: { itemSels, textSels: split(d.text_selector), authorSels: split(d.author_selector),
+           likeSels: split(d.like_selector), timeSels: split(d.time_selector), limit },
+    keyOf: (x) => (x.comment_id || '') + '|' + x.author + '|' + x.text,
+    limit, scrollTimes, scrollDelay, timeout,
+  });
+  return { ok: true, detail: { comments: merged, count: merged.length, read_only: true } };
+}
+
+// 只读发现：平台搜索页抓视频卡片（URL/标题/作者）；穿透 shadow DOM，按 url_pattern 过滤非视频链接。
+//   do = { action:'engage_discover', card_selector, link_selector, title_selector, author_selector,
+//          url_pattern, limit, scroll_times, scroll_delay_ms, timeout_ms }
+async function engageDiscover(step) {
+  const tab = await pickVendorTab();
+  if (!tab || !tab.id) return { ok: false, error: 'no vendor tab' };
+  const preFail = await hitFailText(tab.id, step);
+  if (preFail) return { ok: false, error: 'fail_when 命中：' + preFail };
+  const d = step.do || {};
+  const split = (s) => String(s || '').split('|').map((x) => x.trim()).filter(Boolean);
+  const cardSels = split(d.card_selector);
+  if (!cardSels.length) return { ok: false, error: 'card_selector required' };
+  const limit = Number(d.limit || 0) > 0 ? Number(d.limit) : 20;
+  const scrollTimes = Math.max(0, d.scroll_times != null ? Number(d.scroll_times) : 2);
+  const scrollDelay = Math.max(300, Number(d.scroll_delay_ms || 1200));
+  const timeout = Math.max(1500, Number(d.timeout_ms || 12000));
+  const merged = await engageGather({
+    tabId: tab.id, kind: 'discover',
+    cfg: { cardSels, linkSels: split(d.link_selector), titleSels: split(d.title_selector),
+           authorSels: split(d.author_selector), limit, urlPattern: String(d.url_pattern || '') },
+    keyOf: (x) => String(x.url || '').replace(/[?#].*$/, ''),
+    limit, scrollTimes, scrollDelay, timeout,
+  });
+  return { ok: true, detail: { videos: merged, count: merged.length, read_only: true } };
 }
 
 // 标签输入：逐个用 CDP 原生输入 + Enter 创建（B站等 React 标签控件只认键盘回车）。
@@ -3247,6 +3711,9 @@ async function execViaScripting(step) {
   if (step && step.do && step.do.action === 'click_selector_at') return clickSelectorAt(step);
   if (step && step.do && step.do.action === 'engage_like') return engageLike(step);
   if (step && step.do && step.do.action === 'engage_comment') return engageComment(step);
+  if (step && step.do && step.do.action === 'engage_reply') return engageReply(step);
+  if (step && step.do && step.do.action === 'engage_scrape_comments') return engageScrapeComments(step);
+  if (step && step.do && step.do.action === 'engage_discover') return engageDiscover(step);
   if (step && step.do && step.do.action === 'fill_tags') return fillTags(step);
   if (step && step.do && step.do.action === 'fill_editor') return fillEditor(step);
   const tab = await pickVendorTab();

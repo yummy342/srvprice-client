@@ -5,18 +5,24 @@
 // 不进 npm 包、不进项目目录、不要求环境变量。
 
 const secrets = require('./secrets');
+const modelSupport = require('./model_support');
 
 const LLM_SECRET = 'marketing_llm';
 const IMAGE_SECRET = 'marketing_image';
 
-const LLM_DEFAULTS = { base_url: 'https://alli.website/v1', model: 'fm-v1-pro' };
+// 默认值来自模型支持包 publish profile（data/model-support.json）；文件缺失/损坏时回退常量。
+const msField = (role, field) => modelSupport.roleField('publish', role, field);
+const LLM_DEFAULTS = {
+  base_url: msField('write', 'base_url') || 'https://alli.website/v1',
+  model: modelSupport.roleDefault('publish', 'write') || 'fm-v1-pro',
+};
 const IMAGE_DEFAULTS = {
-  api_base: 'https://open.mxapi.org',
-  submit_path: '/api/v2/nano-pro',
-  task_path: '/api/v2/nano/task',
-  model: 'nano-pro',
-  size: '1K',
-  aspect: '16:9',
+  api_base: msField('image', 'base_url') || 'https://open.mxapi.org',
+  submit_path: msField('image', 'submit_path') || '/api/v2/nano-pro',
+  task_path: msField('image', 'task_path') || '/api/v2/nano/task',
+  model: msField('image', 'model') || 'nano-pro',
+  size: msField('image', 'size') || '1K',
+  aspect: msField('image', 'aspect') || '16:9',
 };
 
 function mask(key) {

@@ -62,3 +62,16 @@ test('MCP：workflow 工具注册，dry_run 一句话调用返回稳定信封', 
   assert.equal(plan.capability.id, 'marketing.workflow');
   assert.match(plan.next_action.command, /workflow run --today/);
 });
+
+test('MCP：srvprice_model_support 工具存在且可调用（video profile）', () => {
+  const r = runMcp([
+    { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'srvprice_model_support', arguments: { profile: 'video' } } },
+  ]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const msgs = String(r.stdout || '').trim().split(/\r?\n/).filter(Boolean).map((x) => JSON.parse(x));
+  const list = msgs.find((x) => x.id === 1);
+  assert.ok(list.result.tools.some((t) => t.name === 'srvprice_model_support'));
+  const call = msgs.find((x) => x.id === 2);
+  assert.match(call.result.content[0].text, /auto\/tts/);
+});

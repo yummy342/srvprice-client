@@ -29,7 +29,7 @@ function writeAccount(platform, name, cookies) {
   fs.writeFileSync(f, JSON.stringify({ saved_at: '2026-12-18T00:00:00Z', cookies }));
 }
 
-test('视频/互动 flow：5 条发布 + 8 条互动全部加载且校验通过', () => {
+test('视频/互动 flow：5 条发布 + 20 条互动全部加载且校验通过', () => {
   const flows = flowsLib.loadFlows(cfg.flowsDir());
   const want = [
     'bilibili.video.publish', 'douyin.video.publish', 'kuaishou.video.publish',
@@ -38,6 +38,10 @@ test('视频/互动 flow：5 条发布 + 8 条互动全部加载且校验通过'
     'douyin.engage.comment', 'douyin.engage.like',
     'kuaishou.engage.comment', 'kuaishou.engage.like',
     'xiaohongshu.engage.comment', 'xiaohongshu.engage.like',
+    'bilibili.engage.reply', 'bilibili.engage.comments', 'bilibili.engage.discover',
+    'douyin.engage.reply', 'douyin.engage.comments', 'douyin.engage.discover',
+    'kuaishou.engage.reply', 'kuaishou.engage.comments', 'kuaishou.engage.discover',
+    'xiaohongshu.engage.reply', 'xiaohongshu.engage.comments', 'xiaohongshu.engage.discover',
   ];
   for (const id of want) {
     const hit = flows.find((x) => x.flow && x.flow.id === id);

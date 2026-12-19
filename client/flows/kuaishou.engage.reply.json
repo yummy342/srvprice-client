@@ -1,0 +1,70 @@
+{
+  "id": "kuaishou.engage.reply",
+  "version": 1,
+  "status": "draft",
+  "vendor": "kuaishou",
+  "title": "kuaishou：回复评论",
+  "entry": "https://www.kuaishou.com/",
+  "variables": {
+    "url": "目标视频/笔记链接",
+    "comment": "回复文案",
+    "reply_mode": "comment_id|keyword|latest",
+    "reply_comment_id": "目标评论 ID",
+    "reply_keyword": "目标评论关键词",
+    "reply_latest": "1 表示回复最新一条"
+  },
+  "steps": [
+    {
+      "step_id": "open_url",
+      "do": {
+        "action": "open",
+        "url": "{{url}}",
+        "new_tab": true
+      },
+      "verify": {
+        "text": "点赞|评论|分享|关注",
+        "timeout_ms": 30000
+      },
+      "fail_when": {
+        "text": "扫码登录|验证码登录|登录后查看|请先登录"
+      },
+      "human": false,
+      "sensitive": false,
+      "login_wall": {
+        "message": "请在浏览器里完成该账号登录；登录后会自动继续",
+        "timeout_ms": 300000,
+        "auto": {
+          "text": "",
+          "timeout_ms": 300000
+        }
+      }
+    },
+    {
+      "step_id": "reply",
+      "do": {
+        "action": "engage_reply",
+        "open_selector": ".comment-btn|[class*=\"comment-icon\"]",
+        "item_selector": ".comment-item|div[class*=\"comment-item\"]",
+        "reply_btn_selector": ".reply|span[class*=\"reply\"]|button[class*=\"reply\"]",
+        "input_selector": "textarea|div[contenteditable=\"true\"]|input[placeholder*=\"评论\"]|input[placeholder*=\"回复\"]",
+        "submit_selector": "button[class*=\"submit\"]|.comment-submit",
+        "submit_text": "发送",
+        "mode": "{{reply_mode}}",
+        "comment_id": "{{reply_comment_id}}",
+        "keyword": "{{reply_keyword}}",
+        "text": "{{comment}}",
+        "timeout_ms": 12000,
+        "verify_text": true
+      },
+      "verify": {
+        "text": "",
+        "timeout_ms": 1000
+      },
+      "fail_when": {
+        "text": "操作频繁|请先登录|验证码|账号异常|评论失败"
+      },
+      "human": false,
+      "sensitive": false
+    }
+  ]
+}

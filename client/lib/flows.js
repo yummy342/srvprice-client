@@ -17,7 +17,7 @@ const ACTIONS = new Set([
   // 文件上传（封面/正文图）：扩展在页面内取 file_url → File/FormData，不落本地
   'set_file_input', 'drop_file', 'multipart_upload', 'multipart_upload_async', 'read_local',
   'upload_local', 'wait_selector', 'wait_selector_gone', 'wait_text', 'fill_title', 'fill_body', 'click_in', 'has_text', 'buttons', 'scroll', 'click_selector_at',
-  'engage_like', 'engage_comment', 'fill_tags', 'fill_editor', 'wait_text_gone',
+  'engage_like', 'engage_comment', 'engage_reply', 'engage_scrape_comments', 'engage_discover', 'fill_tags', 'fill_editor', 'wait_text_gone',
   'cookies_clear', 'open_urls'
 ]);
 

@@ -65,6 +65,8 @@ const videopublish = require('../lib/videopublish');
 const videoaccounts = require('../lib/videoaccounts');
 const accountpicker = require('../lib/accountpicker');
 const videoengage = require('../lib/videoengage');
+const engagediscover = require('../lib/engagediscover');
+const engagepolicy = require('../lib/engagepolicy');
 const stats = require('../lib/stats');
 const { createMcpBridge } = require('../lib/mcpbridge');
 const mcpworker = require('../lib/mcpworker');
@@ -90,6 +92,17 @@ function vals(flag) {
   return out;
 }
 function out(obj) { process.stdout.write(JSON.stringify(obj, null, 2) + '\n'); }
+// 带值选项：解析位置参数时跳过其值（如 --accounts main）。
+const POSITIONAL_VALUE_FLAGS = new Set(['--accounts', '--slots', '--comments', '--comment', '--approval', '--status']);
+function parsePositionalIds(start) {
+  const list = [];
+  for (let i = start; i < args.length; i++) {
+    const a = String(args[i] || '');
+    if (a.startsWith('--')) { if (POSITIONAL_VALUE_FLAGS.has(a) && i + 1 < args.length) i++; continue; }
+    if (a) list.push(a);
+  }
+  return list.join(',');
+}
 
 function printPlan(plan, warnings) {
   const price = plan.price || {};
@@ -379,9 +392,14 @@ async function main() {
       '  video accounts list | matrix | order a,b,c | save <name> [--platform p | --platforms a,b] | use [<name|序号>] [--platform p]',
       '  video accounts login [<name>] [--platforms a,b]   清目标平台 cookie 并打开登录页窗口；登录后 save <name>',
       '                            视频平台多账号 cookie 快照（按平台存；同一账号名跨平台对齐；use 不带参数弹出单选窗口）',
-      '  video engage add --spec spec.json | --platform p --url URL --accounts a,b [--like] [--comment "文案"|--comments "a||b"] [--publish-at T] [--stagger-seconds N] [--dry-run]',
+      '  video engage add --spec spec.json | --platform p --url URL --accounts a,b [--like] [--comment "文案"|--comments "a||b"] [--reply-latest|--reply-keyword 词|--reply-comment-id id] [--approval draft|approved] [--from-candidates file --candidate-ids a,b] [--publish-at T] [--stagger-seconds N] [--dry-run]',
       '  video engage list [--status] | tick [--live] [--limit N] | retry <id> | cancel <id>',
-      '                            多账号互赞/互评队列（小红书/抖音/B站/快手；经扩展浏览器执行）',
+      '  video support [--json]    视频线模型支持包：脚本/配音/视频等角色的默认模型与当前可用性（只读）',
+      '  video engage comments --platform p --url URL [--limit N] [--out file]     只读抓评论',
+      '  video engage discover --platform p --query 词|--hashtag 话题 [--limit N] [--out file] [--dry-run]',
+      '  video engage candidates list [--status] | approve <ids> [--accounts a,b] [--comments "a||b"] [--dry-run] | reject <ids>',
+      '  video engage policy       打印限速策略与今日用量',
+      '                            多账号互赞/互评/回复队列（小红书/抖音/B站/快手；视频号标记 manual；经扩展浏览器执行）',
       '  step run <flow-id> <step-id> [--force]',
       '                            让扩展执行单个步骤（需要桥 + 扩展已连接）',
       '  overlay "<text>" [--title T] [--status running|waiting|done|fail] [--ack "按钮"]',
@@ -467,6 +485,7 @@ async function main() {
       '                            验证并保存模型 key（key 从 SRVPRICE_MODEL_KEY 或 stdin 读，不走 argv）',
       '  model key set --id <id> ...  add 的别名',
       '  model key status --id <id>  看 vault 里有没有该厂商的 key',
+      '  model support [--profile publish|video] [--role R] [--json] [--refresh]  模型支持包：两条线各角色默认模型/兜底/可用性',
       '  gate [--id X] [--title T] "<说明>" [--timeout 秒]',
       '                            页面右下角弹人工门，CLI 阻塞等你点「我完成了」',
       '  voice "<text>" [--check]  edge-tts 播报（SAPI 仅兜底）；--check 看语音栈',
@@ -3387,9 +3406,33 @@ async function main() {
   // ---- 大模型厂商（phase 3，BYOK）：目录 / 单厂商 / key 验证入库 ----
   if (cmd === 'model') {
     const sub = args[1];
-    if (!sub || !['vendors', 'get', 'key'].includes(sub)) {
-      console.log('用法：model vendors [--all] | model get --id <id> | model key list [--all] | model key add|set|status --id <id>');
+    if (!sub || !['vendors', 'get', 'key', 'support'].includes(sub)) {
+      console.log('用法：model vendors [--all] | model get --id <id> | model key list [--all] | model key add|set|status --id <id> | model support [--profile publish|video] [--role R] [--json] [--refresh]');
       return 2;
+    }
+    if (sub === 'support') {
+      // 模型支持包：publish / video 两条线各角色的默认模型、兜底与可用性（随包数据；--refresh 拉远端 canonical）。
+      const ms = require('../lib/model_support');
+      if (has('--refresh')) {
+        const r = await ms.refresh({ url: val('--url') || undefined });
+        if (has('--json') && !val('--profile')) { out(r); return r.ok ? 0 : 6; }
+        if (!r.ok) console.error('远端刷新失败：' + r.error + '（继续用本地数据）');
+        else if (r.updated) console.error(`已更新模型支持包：${r.version}`);
+        else console.error(`远端无更新（本地 ${r.version}${r.remote_version ? '，远端 ' + r.remote_version : ''}）`);
+      }
+      const { data, source } = ms.load();
+      const prof = val('--profile');
+      const role = val('--role');
+      try {
+        if (has('--json')) {
+          if (prof && role) { out(Object.assign({ source }, ms.resolveRole(prof, role))); return 0; }
+          if (prof) { out(ms.payload(prof, { data, source })); return 0; }
+          out(Object.assign({ source }, data));
+          return 0;
+        }
+        console.log(ms.text(prof || undefined));
+        return 0;
+      } catch (e) { console.error(e.message); return 2; }
     }
     if (sub === 'vendors') {
       const list = models.listVendors({ includeUnverified: has('--all') });
@@ -3848,6 +3891,13 @@ async function main() {
       }).join(',');
     };
     try {
+      if (sub === 'support') {
+        // 视频线模型支持包（随包 data/model-support.json 的 video profile）：脚本/配音/视频等角色默认与可用性。
+        const ms = require('../lib/model_support');
+        if (has('--json')) { out(ms.payload('video')); return 0; }
+        console.log(ms.text('video'));
+        return 0;
+      }
       if (sub === 'add') {
         const dryRun = has('--dry-run');
         const wantPick = has('--pick');
@@ -3982,40 +4032,143 @@ async function main() {
       }
       if (sub === 'engage') {
         const act = args[2] || '';
+        const parseComments = () => {
+          const commentVal = val('--comment');
+          const commentsVal = val('--comments');
+          if (commentsVal != null) return String(commentsVal).includes('||') ? String(commentsVal).split('||').map((s) => s.trim()).filter(Boolean) : String(commentsVal);
+          return commentVal != null ? String(commentVal) : undefined;
+        };
+        const writeOut = (file, obj) => {
+          const f = path.resolve(String(file));
+          fs.mkdirSync(path.dirname(f), { recursive: true });
+          fs.writeFileSync(f, JSON.stringify(obj, null, 2) + '\n');
+          return f;
+        };
+        const briefJob = (x) => ({ id: x.id, platform: x.platform, url: x.url, account: x.account, action: x.action, text: x.text || undefined, reply_target: x.reply_target || undefined, approval: x.approval, source: x.source, publish_at: x.publish_at });
         if (act === 'add') {
           const dryRun = has('--dry-run');
+          const replyOpts = {
+            replyLatest: has('--reply-latest') ? true : undefined,
+            replyKeyword: val('--reply-keyword'),
+            replyCommentId: val('--reply-comment-id'),
+            approval: val('--approval') || undefined,
+          };
+          const hasReply = !!(replyOpts.replyLatest || replyOpts.replyKeyword != null || replyOpts.replyCommentId != null);
+          const fromCand = val('--from-candidates');
           let jobs;
-          if (val('--spec')) {
+          let cands = null;
+          if (fromCand != null) {
+            const candFile = path.resolve(String(fromCand));
+            const raw = JSON.parse(fs.readFileSync(candFile, 'utf8'));
+            cands = Array.isArray(raw) ? raw : (Array.isArray(raw.candidates) ? raw.candidates : []);
+            const wantIds = new Set(engagediscover.parseIds(val('--candidate-ids') || ''));
+            const accounts = resolveAccountsArg(val('--accounts') || val('--slots') || 'default');
+            const cs = parseComments();
+            const texts = cs == null ? null : (Array.isArray(cs) ? cs : [cs]);
+            const approval = replyOpts.approval || 'draft';
+            jobs = [];
+            for (const c of cands) {
+              if (c.status && c.status !== 'pending') continue;
+              if (wantIds.size && !wantIds.has(c.id)) continue;
+              const sp = videoengage.expandSpec({
+                platform: c.platform, url: c.url, accounts, like: false,
+                comment: texts || c.suggested, reply_comment_id: c.action === 'reply' ? c.target_comment_id : undefined,
+                publish_at: val('--publish-at') || 'now', stagger_seconds: val('--stagger-seconds'),
+              }, { approval, source: 'discover' });
+              jobs = jobs.concat(sp);
+            }
+          } else if (val('--spec')) {
             const sp = path.resolve(String(val('--spec')));
             const data = JSON.parse(fs.readFileSync(sp, 'utf8'));
-            jobs = videoengage.expandSpec(data, {
+            jobs = videoengage.expandSpec(data, Object.assign({
               platform: val('--platform'), url: val('--url'), accounts: resolveAccountsArg(val('--accounts') || val('--slots')),
-              publishAt: val('--publish-at'), staggerSeconds: val('--stagger-seconds'),
-            });
+              publishAt: val('--publish-at'), staggerSeconds: val('--stagger-seconds'), source: val('--source') || 'manual',
+            }, replyOpts));
           } else {
             const platform = val('--platform');
             const url = val('--url');
-            const commentVal = val('--comment');
-            const commentsVal = val('--comments');
-            const commentSpec = commentsVal != null ? (String(commentsVal).includes('||') ? String(commentsVal).split('||').map((s) => s.trim()).filter(Boolean) : String(commentsVal))
-              : (commentVal != null ? String(commentVal) : undefined);
-            jobs = videoengage.expandSpec({
+            const commentSpec = parseComments();
+            jobs = videoengage.expandSpec(Object.assign({
               platform, url,
               accounts: resolveAccountsArg(val('--accounts') || val('--slots') || 'default'),
-              like: has('--like') ? true : (commentSpec !== undefined ? false : true),
+              like: has('--like') ? true : ((commentSpec !== undefined || hasReply) ? false : true),
               comment: has('--no-comment') ? false : commentSpec,
               publish_at: val('--publish-at') || 'now',
               stagger_seconds: val('--stagger-seconds'),
-            });
+              source: 'manual',
+            }, replyOpts));
           }
           const r = videoengage.addJobs(jobs, { dryRun });
           out({ ok: true, dry_run: dryRun, added: r.added.length, skipped: r.skipped.length,
-            jobs: r.added.map((x) => ({ id: x.id, platform: x.platform, url: x.url, account: x.account, action: x.action, text: x.text || undefined, publish_at: x.publish_at })),
-            skipped: r.skipped });
+            jobs: r.added.map(briefJob), skipped: r.skipped });
           return 0;
         }
         if (act === 'list') {
           out({ ok: true, jobs: videoengage.listQueue({ status: val('--status') }), file: videoengage.queueFile() });
+          return 0;
+        }
+        if (act === 'comments') {
+          const platform = val('--platform');
+          const url = val('--url');
+          const limit = Number(val('--limit', '0')) || 0;
+          const r = await videoengage.scrapeComments({ platform, url, limit, account: val('--account') || '' });
+          let outFile = null;
+          if (r.ok && val('--out')) outFile = writeOut(val('--out'), { platform, url, count: r.items.length, items: r.items, at: new Date().toISOString() });
+          out({ ok: r.ok, platform, url, count: r.items.length, items: r.items, flow: r.flow, out: outFile || undefined, error: r.error || (r.result && r.result.detail && r.result.detail.error) || undefined });
+          return r.ok ? 0 : 6;
+        }
+        if (act === 'discover') {
+          const platform = val('--platform');
+          const query = val('--query') || '';
+          const hashtag = val('--hashtag') || '';
+          const limit = Number(val('--limit', '0')) || 0;
+          const dryRun = has('--dry-run');
+          const searchUrl = engagediscover.buildSearchUrl(platform, { query, hashtag });
+          const r = await videoengage.discoverVideos({ platform, searchUrl, query, hashtag, limit, account: val('--account') || '' });
+          let candAdd = { added: [], skipped: [] };
+          let outFile = null;
+          if (r.ok) {
+            candAdd = engagediscover.addCandidates(platform, r.items, { query, hashtag, dryRun, suggestCount: 3 });
+            if (!dryRun && val('--out')) outFile = writeOut(val('--out'), { platform, query, hashtag, search_url: searchUrl, count: r.items.length, items: r.items, at: new Date().toISOString() });
+          }
+          out({ ok: r.ok, dry_run: dryRun, platform, search_url: searchUrl, count: r.items.length, items: r.items,
+            candidates_added: candAdd.added.length, candidates_skipped: candAdd.skipped.length,
+            candidates_file: dryRun ? undefined : engagediscover.candidatesFile(), out: outFile || undefined,
+            error: r.error || (r.result && r.result.detail && r.result.detail.error) || undefined });
+          return r.ok ? 0 : 6;
+        }
+        if (act === 'candidates') {
+          const op = args[3] || '';
+          if (op === 'list') {
+            out({ ok: true, candidates: engagediscover.listCandidates({ status: val('--status') }), file: engagediscover.candidatesFile() });
+            return 0;
+          }
+          // 位置参数里的候选 id：跳过 --flag 与带值 flag 的取值（否则 --accounts main 等会被当成 id）。
+          const ids = parsePositionalIds(4);
+          if (op === 'approve') {
+            const dryRun = has('--dry-run');
+            const cs = parseComments();
+            const texts = cs == null ? null : (Array.isArray(cs) ? cs : [cs]);
+            const r = engagediscover.approveCandidates(ids, {
+              accounts: resolveAccountsArg(val('--accounts') || val('--slots') || 'default'),
+              texts, approval: val('--approval') || 'approved', dryRun,
+            });
+            const okAll = r.results.length > 0 && r.results.every((x) => x.ok);
+            out({ ok: okAll, dry_run: dryRun, results: r.results, file: r.file });
+            return okAll ? 0 : 4;
+          }
+          if (op === 'reject') {
+            const dryRun = has('--dry-run');
+            const r = engagediscover.rejectCandidates(ids, { dryRun });
+            const okAll = r.rejected.length > 0 && (r.missing || []).length === 0;
+            out({ ok: okAll, dry_run: dryRun, rejected: r.rejected, missing: r.missing || [] });
+            return okAll ? 0 : 4;
+          }
+          out({ ok: false, error: '用法：video engage candidates list|approve <ids>|reject <ids>' });
+          return 2;
+        }
+        if (act === 'policy') {
+          out(Object.assign({ ok: true, file: engagepolicy.policyFile() }, engagepolicy.summary(videoengage.loadQueue())));
           return 0;
         }
         if (act === 'tick') {
@@ -4029,7 +4182,7 @@ async function main() {
           out({ ok: true, id: it.id, status: it.status });
           return 0;
         }
-        out({ ok: false, error: '用法：video engage add|list|tick|retry|cancel ...' });
+        out({ ok: false, error: '用法：video engage add|list|tick|retry|cancel|comments|discover|candidates|policy ...' });
         return 2;
       }
       out({ ok: false, error: '用法：video add|list|tick|retry|cancel|accounts|engage ...' });
