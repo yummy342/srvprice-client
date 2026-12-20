@@ -23,9 +23,9 @@ const FEATURES = [
   },
   {
     no: 4, id: 'model.savings_plan', name: '大模型节省方案',
-    desc: '指定模型找省钱方案：①免费额度 ②资源包 ③节省计划 ④tokenexchage 其他卖家 ⑤Token Plan，附价格快照与建议。',
-    tools: ['srvprice_find_plan', 'srvprice_model_savings_plan', 'srvprice_token_plans'],
-    cli: 'srvprice-client plan find --model <model>   # 或 plan token 看订阅套餐'
+    desc: '指定模型找省钱方案：①免费额度 ②资源包 ③节省计划 ④tokenexchage 其他卖家 ⑤Token Plan，附价格快照与建议；给月用量可算最优组合/最优选择（plan best）；三条路可选：直接使用（plan auto）/ 从 tokenexchage 择优使用（tokenexchage use）/ 在 tokenexchage 售出·买入（tokenexchage sell/use）。',
+    tools: ['srvprice_find_plan', 'srvprice_best_plan', 'srvprice_tokenexchage_market', 'srvprice_model_savings_plan', 'srvprice_token_plans'],
+    cli: 'srvprice-client plan find --model <model>   # 或 plan best / plan auto --yes / tokenexchage use|sell / plan token'
   },
   {
     no: 5, id: 'server.compare', name: '服务器节省方案',

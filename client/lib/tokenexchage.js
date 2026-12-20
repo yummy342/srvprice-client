@@ -153,8 +153,97 @@ async function withdrawOffering(apiKey, offeringId) {
   return { ok: ok, status: r.status, msg: (r.json && r.json.msg) || r.text };
 }
 
+/* ── 市场操作（2026-12-20 开放写操作；之前只读）───────────────────────
+   agent 里的三条路：
+     ① 直接使用（自有 key / 免费额度）→ 见 plan auto / free connect / model key add
+     ② 从 tokenexchage 择优使用 → listings() → pickBestListing() → subscribe()（租用/买入）
+     ③ 在 tokenexchage 售出（买入）→ sell()（上架自己的 key）/ withdrawOffering() / unsubscribe()
+   ★ 写操作都要 tokenexchage 已登录（captureKey 从浏览器控制台取 key，不打印不落盘）。
+   ★ 择优口径：有成交(subs>0)优先，再按价格(积分/百万 tokens)升序；过期/耗尽的免费挂牌跳过。 */
+function normModelName(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+
+async function listings() {
+  const r = await getJson('/api/gateway/usage/listings', '');
+  const raw = r.json && (r.json.data !== undefined ? r.json.data : r.json.listings);
+  const arr = Array.isArray(raw) ? raw : [];
+  return { ok: r.status === 200 && Array.isArray(raw), status: r.status, rows: arr };
+}
+
+function usableListing(r, now) {
+  if (!r || r.enabled === 0 || r.enabled === false) return false;
+  if (r.listing_quota_type === 'free') {
+    if (r.expires_at && Date.parse(r.expires_at) <= now) return false;
+    if (r.quota_remaining != null && Number(r.quota_remaining) <= 0) return false;
+  }
+  return true;
+}
+
+// 择优：按 model（归一化子串）/platform/maxPrice 过滤 → 有成交优先 → 价低优先。
+function pickBestListing(rows, opts) {
+  opts = opts || {};
+  const now = Date.now();
+  const qn = normModelName(opts.model || '');
+  const plat = String(opts.platform || '').toLowerCase();
+  const maxP = Number(opts.maxPrice);
+  const list = (rows || []).filter((r) => {
+    if (!usableListing(r, now)) return false;
+    if (plat && String(r.platform || '').toLowerCase() !== plat) return false;
+    if (qn && (!r.model || !normModelName(r.model).includes(qn))) return false;
+    if (Number.isFinite(maxP) && maxP > 0 && Number(r.price_per_1m) > maxP) return false;
+    return true;
+  });
+  list.sort((a, b) => {
+    const ta = (Number(a.subs) || 0) > 0 ? 0 : 1;
+    const tb = (Number(b.subs) || 0) > 0 ? 0 : 1;
+    if (ta !== tb) return ta - tb;
+    return (Number(a.price_per_1m) || 1e9) - (Number(b.price_per_1m) || 1e9);
+  });
+  return list;
+}
+
+// 买入/租用：订阅一条在售挂牌（服务端复制卖家 key 密文 + 写 subscription_routes）。
+async function subscribe(apiKey, offeringId) {
+  const r = await postJson('/api/gateway/usage/subscribe', { api_key: apiKey, offering_id: offeringId });
+  const ok = r.status === 200 && r.json && r.json.code === 200;
+  return { ok: ok, status: r.status, code: (r.json && r.json.code) || null, data: (r.json && r.json.data) || null, msg: (r.json && r.json.msg) || r.text };
+}
+
+async function unsubscribe(apiKey, subId) {
+  const r = await postJson('/api/gateway/usage/unsubscribe', { api_key: apiKey, sub_id: subId });
+  const ok = r.status === 200 && r.json && r.json.code === 200;
+  return { ok: ok, status: r.status, code: (r.json && r.json.code) || null, msg: (r.json && r.json.msg) || r.text };
+}
+
+// 售出/上架：挑一把自己已接入的该平台 key（own、未停用）→ 定价上架。opts.yes=false 时只预览。
+async function sell(apiKey, opts) {
+  opts = opts || {};
+  const platform = String(opts.platform || '').toLowerCase();
+  if (!platform) return { ok: false, error: '缺少 platform' };
+  const mk = await myKeys(apiKey);
+  if (!mk.ok) return { ok: false, error: '读取我的 key 失败' };
+  const own = mk.rows.filter((x) => x && String(x.platform || '').toLowerCase() === platform
+    && !x.is_market && !x.shared && !x.disabled
+    && (opts.key_id === undefined || opts.key_id === '' || Number(x.id) === Number(opts.key_id)));
+  if (!own.length) return { ok: false, error: '该平台没有可上架的已接入 key（先 free connect 或接入平台）' };
+  const k = own[0];
+  const price = Math.max(1, Math.min(1000000, parseInt(opts.price, 10) || 1000));
+  const payload = { key_id: k.id, price_per_1m: price };
+  if (opts.model) payload.model = String(opts.model);
+  if (opts.modality) payload.modality = String(opts.modality);
+  if (!opts.yes) {
+    return { ok: true, dry_run: true, platform: platform, key_id: k.id, key_preview: k.kp || null,
+      price_per_1m: price, model: payload.model || null, candidates: own.length,
+      note: '加 --yes 才真上架（createOffering）' };
+  }
+  const cr = await createOffering(apiKey, payload);
+  return { ok: cr.ok, platform: platform, key_id: k.id, key_preview: k.kp || null,
+    price_per_1m: price, model: payload.model || null, offering: cr.data, candidates: own.length,
+    error: cr.ok ? null : cr.msg };
+}
+
 module.exports = {
   BASE, CONSOLE_URL, KEY_STORAGE, KEY_STORAGES,
   captureKey, closeTab, getJson, sanitize,
-  postJson, addKey, myKeys, findKeyId, keyPreview, createOffering, myOfferings, withdrawOffering
+  postJson, addKey, myKeys, findKeyId, keyPreview, createOffering, myOfferings, withdrawOffering,
+  normModelName, listings, usableListing, pickBestListing, subscribe, unsubscribe, sell
 };

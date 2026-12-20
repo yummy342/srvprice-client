@@ -28,6 +28,8 @@
 |---|---|
 | `srvprice_free_summary` | 免费资源总览：可领免费额度（平台+总量）、免费模型（平台+数量）。初始化时也会自动附带。 |
 | `srvprice_find_plan` | 指定模型 → 节省方案五类：①免费额度 ②资源包 ③节省计划 ④tokenexchage 其他卖家在售 ⑤Token Plan，附返利/按量价目。 |
+| `srvprice_best_plan` | 最优组合/最优选择：模型 + 月用量 → 免费先抵、资源包/Token Plan/节省计划/市场在售按覆盖成本升序，给最优选择 + 组合 + 自动化下一步（三条路可选：直接使用 / 从 tokenexchage 择优使用 / 在 tokenexchage 售出·买入）。 |
+| `srvprice_tokenexchage_market` | tokenexchage 市场：list 公开在售 / best 择优 / buy 订阅租用 / sell 上架自己的 key / withdraw / unsub / my（写操作需 yes:true + 登录）。 |
 | `srvprice_token_plans` | 选 Token Plan：按平台或模型列出套餐、参考价、官方入口（人工门）。 |
 | `srvprice_model_recommend` | 按任务类型推荐模型与平台（半自动，不代付）。 |
 | `srvprice_model_freequota` / `_connect` / `free_models` | 免费额度领取 / 领后抓 key 入 vault+tokenexchage 上架 / 免费模型清单聚合。 |
@@ -36,6 +38,11 @@
 ```bash
 quota summary [--json]                       # 免费资源总览（同 free_summary）
 plan find --model <name> [--json]            # 指定模型找节省方案（5 类）
+plan best --model <name> --tokens <月用量> [--months N] [--json]   # 最优组合/最优选择（免费先抵、覆盖成本升序）
+plan auto --model <name> --tokens <月用量> [--yes]                 # 个人号自动化：最优组合 + 免费额度自动领取/接入（默认 dry-run）
+tokenexchage use --model <name> [--platform p] [--max-price N] [--offering id] [--yes]   # 从 tokenexchage 择优使用（租用/买入；默认 dry-run）
+tokenexchage sell --platform <p> --price <积分/百万> [--model m] [--key-id id] [--yes]  # 在 tokenexchage 售出（上架自己的 key）
+tokenexchage withdraw <offering_id> [--yes] ｜ tokenexchage unsub <sub_id> [--yes]      # 下架 / 退租
 plan token [--platform X] [--model Y]        # 选 Token Plan（具体档位+价格+入口）
 plan snapshot [--json]                       # 价格快照元信息（as_of/档位统计）
 quota claim/models/reminders/publish/push    # 领取、模型清单、到期提醒、canonical 生成/推送

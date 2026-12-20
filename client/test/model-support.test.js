@@ -213,4 +213,52 @@ test('text() 支持 profile 过滤且含默认模型', () => {
   const video = ms.text('video');
   assert.match(video, /video —/);
   assert.ok(!video.includes('fm-v1-pro'));
+  // 视频线模型包段输出
+  assert.match(video, /模型包/);
+  assert.match(video, /视频模型包·入门/);
+});
+
+test('packs：video 线三档可购买点数包（全模态额度）', () => {
+  const ps = ms.packs('video');
+  assert.strictEqual(ps.length, 3);
+  assert.deepStrictEqual(ps.map((p) => p.id), ['video-pack-starter', 'video-pack-standard', 'video-pack-pro']);
+  const s = ps[0];
+  assert.strictEqual(s.billing, 'paid');
+  assert.strictEqual(s.price_cny, 39);
+  assert.strictEqual(s.price_points, 3900);
+  assert.strictEqual(s.validity_days, 90);
+  assert.deepStrictEqual(Object.keys(s.quota).sort(),
+    ['asr_minutes', 'image_count', 'lipsync_seconds', 'tts_chars', 'video_seconds']);
+  assert.strictEqual(s.quota.video_seconds, 60);
+  assert.ok(ps.every((p) => p.status === 'live'));
+  // 每档额度随价格递增
+  assert.ok(ps[1].quota.video_seconds > ps[0].quota.video_seconds);
+  assert.ok(ps[2].quota.video_seconds > ps[1].quota.video_seconds);
+  // packs 元数据：购买/调用地址在允许主机内，别名齐全
+  const pk = ms.load().data.profiles.video.packs;
+  assert.strictEqual(ms.urlAllowed(pk.call_base_url), true);
+  assert.strictEqual(ms.urlAllowed(pk.purchase.url), true);
+  assert.strictEqual(pk.purchase.live, true);
+  assert.deepStrictEqual(Object.keys(pk.aliases).sort(), ['asr', 'image', 'lipsync', 'tts', 'video']);
+  assert.ok(Array.isArray(pk.rules) && pk.rules.length >= 3);
+  // 没有 packs 的 profile 返回 []
+  assert.deepStrictEqual(ms.packs('publish'), []);
+});
+
+test('validate 拦住坏 packs（billing / quota / 外站 URL）', () => {
+  const bad = JSON.parse(fs.readFileSync(ms.BUNDLED, 'utf8'));
+  bad.profiles.video.packs.items[0].billing = 'cheap';
+  assert.ok(ms.validate(bad).some((e) => /packs.*billing/.test(e)));
+  const bad2 = JSON.parse(fs.readFileSync(ms.BUNDLED, 'utf8'));
+  delete bad2.profiles.video.packs.items[0].quota;
+  assert.ok(ms.validate(bad2).some((e) => /quota/.test(e)));
+  const bad3 = JSON.parse(fs.readFileSync(ms.BUNDLED, 'utf8'));
+  bad3.profiles.video.packs.items = [];
+  assert.ok(ms.validate(bad3).some((e) => /items/.test(e)));
+  const bad4 = JSON.parse(fs.readFileSync(ms.BUNDLED, 'utf8'));
+  bad4.profiles.video.packs.purchase.url = 'https://attacker.example/buy';
+  assert.ok(ms.validate(bad4).some((e) => /purchase\.url/.test(e)));
+  const bad5 = JSON.parse(fs.readFileSync(ms.BUNDLED, 'utf8'));
+  bad5.profiles.video.packs.call_base_url = 'http://tokenexchage.com/v1';
+  assert.ok(ms.validate(bad5).some((e) => /call_base_url/.test(e)));
 });

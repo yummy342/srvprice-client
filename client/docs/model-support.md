@@ -15,6 +15,13 @@ publish / video 两条线「该用哪个模型、按什么顺序兜底、当前�
   - `agnes-video/agnes-video-2.5-flash`（付费，zhao 充值 key）：alli 面 `POST /v1/videos` 200 → id `agnes-video:zhao:task_…` → 约 130s 出 mp4；tokenexchage 面该名 400（只认 `agnes-video-2.5-flash` / `agnes-video-2.5` / `agnes-video-v2.0`），bare 名 500 fetch failed → 43 面当前不通，走 alli 面。
   - `publish.image` MXAPI `nano-pro`：POST `https://open.mxapi.org/api/v2/nano-pro` → task_id → 约 20s completed → jpeg 1376×768 473KB（约 ¥0.15/张）。
   - `paid_options`（百炼 TTS、混元/Wan 等）仍未实测，`verified:false`。
+- **视频模型包（可购买点数包 · 全模态）**（version `2026-12-20.5`，`profiles.video.packs`）：
+  - tokenexchage 市场按积分买组合包，**买完直接用已有 tokenexchage API key 调 `auto/*` 别名**（video/tts/image/asr/lipsync），不用逐家厂商输入 key。
+  - 三档：入门 ¥39 / 3,900 积分（60 秒视频 + 5000 字 TTS + 5 张图 + 30 分钟 ASR + 10 秒口型，90 天）；标准 ¥129 / 12,900（200 秒 + 2 万字 + 20 张 + 2 小时 + 40 秒，180 天）；专业 ¥299 / 29,900（600 秒 + 6 万字 + 60 张 + 6 小时 + 120 秒，365 天）。
+  - 各模态独立计数、成功才扣、用尽硬停（402 `pack_quota_exhausted`）、包尽回落账号原有路径（自有 key → 市场订阅 → 免费池）。
+  - **`status: live`（2026-12-20 已上架）**：tokenexchage 控制台 · 交易市场 · 模型包（api：`GET https://tokenexchage.com/api/gateway/pack/list` · `POST /pack/buy {api_key, pack_id}` · `GET /pack/my?api_key=`；聚合器按模态 `pack/check` → 成功后 `pack/consume` 扣量，`user_pack` / `user_pack_usage` 表，ref 幂等）。43 E2E 13/13 通过。
+  - 供给：包内调用走聚合器现有 `auto/*` 池（视频 52pojie→agnes-video、TTS 52pojie mimo/云知声/CF、图 qwen 到期无源…）；Phase 2 接 百炼/腾讯云/fal 等付费 key（当前 TTS/ASR/口型额度已计入包但 ASR/口型无上游供给）。
+  - 方案稿：`C:\Users\zhaowei\Downloads\video-模型包-点数包-方案-20261220.md`。
 
 ## 数据形状
 
@@ -37,6 +44,18 @@ publish / video 两条线「该用哪个模型、按什么顺序兜底、当前�
       }
     },
     "video": {
+      "packs": {                        // 可购买点数包（全模态组合包；可选）
+        "title": "视频模型包（可购买点数包 · 全模态）",
+        "call_base_url": "https://tokenexchage.com/v1",
+        "purchase": { "where": "...", "url": "https://tokenexchage.com/", "live": false },
+        "aliases": { "video": "auto/video", "tts": "auto/tts", "image": "auto/image", "asr": "auto/asr", "lipsync": "auto/lipsync" },
+        "units": { "video_seconds": {...}, "tts_chars": {...}, "image_count": {...}, "asr_minutes": {...}, "lipsync_seconds": {...} },
+        "items": [
+          { "id": "video-pack-starter", "name": "视频模型包·入门", "billing": "paid", "price_cny": 39, "price_points": 3900, "validity_days": 90,
+            "quota": { "video_seconds": 60, "tts_chars": 5000, "image_count": 5, "asr_minutes": 30, "lipsync_seconds": 10 }, "status": "planned" }
+        ],
+        "rules": ["..."]
+      },
       "roles": {
         "script": { "default": "fm-v1-lite", "fallbacks": ["fm-v1-standard"], "billing": "free", "paid_options": [...], ... },
         "tts":    { "default": "auto/tts", "billing": "mixed", "candidates": [{ "id": "...", "billing": "free|paid", "status": "available|unavailable", "notes": "..." }], "paid_options": [...] },
@@ -52,6 +71,7 @@ publish / video 两条线「该用哪个模型、按什么顺序兜底、当前�
 - `default` 是实际调用名（网关别名 `fm-v1-*` / `auto/*` 或具体模型名）；`null` 表示当前不可用，配合 `status` + `alternatives` 说明。
 - `candidates[].status` 取 `available` / `available_with_condition` / `unavailable`（新状态以 `available` 开头即视为可用）。
 - **免费 / 付费**：`roles[].billing` 取 `free` / `paid` / `mixed`；候选也带 `billing`；`paid_options` 列出该角色的付费/备选通道（`billing: paid`，或 `free` 的外部免费包），`verified:false` 表示来自方案稿未实测。口径见顶层 `billing_legend`。
+- **`packs`**（可购买点数包）：`items[].billing` 取 `free`/`paid`/`mixed`；`quota` 键对应 `units`（`video_seconds`/`tts_chars`/`image_count`/`asr_minutes`/`lipsync_seconds`）；`status` 取 `planned`（未上线）/ `live`（在售）。`purchase.url`/`call_base_url` 受同一 https 主机白名单约束。
 - 可用性以 `verified_at` 当天实测与网关目录（`/v1/tiers`、`/v1/models`、`/health`）为准，不保证实时。
 
 ## 命令
@@ -71,7 +91,7 @@ srvprice-client model support --refresh                # 拉远端 canonical（S
 
 | 位置 | 用法 |
 |---|---|
-| `lib/model_support.js` | `load()` / `refresh()` / `resolveRole(profile, role)` / `roleDefault()` / `roleField()` / `usableCandidates()` / `text([profile])` |
+| `lib/model_support.js` | `load()` / `refresh()` / `resolveRole(profile, role)` / `roleDefault()` / `roleField()` / `usableCandidates()` / `packs(profile)` / `text([profile])` |
 | `lib/marketing_config.js` | 写作/配图默认值改为读 `publish.write` / `publish.image`（文件缺失回退原常量） |
 | `lib/marketing_llm.js` | `DEFAULT_BASE` / `DEFAULT_MODEL` 读 `publish.write` |
 | MCP `srvprice_model_support` | 工具参数 `{profile?, role?}`；initialize 提示里也指向它 |

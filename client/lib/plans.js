@@ -375,4 +375,211 @@ async function tokenPlans(opts) {
   return { ok: true, count: rows.length, rows: rows, text: lines.join('\n') };
 }
 
-module.exports = { loadSnapshot, findForModel, tokenPlans, describeMatch, marketFor, planRow, priceHint, normModel, VENDORS };
+/* ─────────────────────────────────────────────────────────────
+   最优组合 / 最优选择（2026-12-20）：
+   给「模型 + 月用量 tokens」→ 用价格快照（资源包 / Token Plan / 节省计划）+ 免费额度 + tokenexchage 市场在售
+   算出「覆盖这么多用量怎么买最便宜」：免费额度先抵，候选按覆盖用量的总成本升序，给出最优选择与组合。
+   口径：资源包=块状一次性；Token Plan=月度额度；市场挂牌=积分/百万 tokens（1 元=100 积分）。
+   ★ 只做算术与建议；登录 / 付款是人工门。按量单价不在快照里（不编，给官网链接）。
+   ───────────────────────────────────────────────────────────── */
+function parseTokenText(s) {
+  if (typeof s === 'number') return Number.isFinite(s) ? Math.round(s) : null;
+  const t = String(s || '').replace(/,/g, '');
+  let m = t.match(/([\d.]+)\s*亿/);
+  if (m) return Math.round(Number(m[1]) * 1e8);
+  m = t.match(/([\d.]+)\s*万/);
+  if (m) return Math.round(Number(m[1]) * 1e4);
+  m = t.match(/([\d.]+)\s*(?:million|M)\b/i);
+  if (m) return Math.round(Number(m[1]) * 1e6);
+  m = t.match(/([\d.]+)\s*[kK]\b/);
+  if (m) return Math.round(Number(m[1]) * 1e3);
+  return null;
+}
+
+function round2(n) { const x = Number(n); return Number.isFinite(x) ? Math.round(x * 100) / 100 : null; }
+
+async function bestCombination(opts) {
+  opts = opts || {};
+  const model = String(opts.model || '').trim();
+  const tokens = Math.max(0, Math.round(Number(opts.tokens) || parseTokenText(opts.tokens) || 0));
+  const months = Math.max(1, Math.min(36, parseInt(opts.months, 10) || 1));
+  const usage = '用法：plan best --model <模型名> --tokens <每月 tokens，如 30000000> [--months N]';
+  if (!model) return { ok: false, error: '缺少 model', text: usage };
+  if (!tokens) return { ok: false, error: '缺少 tokens（月用量）', text: usage };
+
+  const f = await findForModel(model);
+  if (!f.ok) return { ok: false, error: f.error || 'model not found', suggestions: f.suggestions || [], text: f.text || usage };
+
+  let freeSum = { quota: { rows: [] } };
+  try { freeSum = require('./free_summary').loadSummary(); } catch (_) {}
+  const freeRows = (freeSum.quota && freeSum.quota.rows) || [];
+  function freeFor(vk) {
+    const rows = freeRows.filter((q) => q.vendor === vk && q.status === 'available');
+    let once = 0; let daily = 0;
+    for (const q of rows) { once += Number(q.total_tokens || 0); daily += Number(q.daily_tokens || 0); }
+    return { once: once, daily: daily, display: rows.map((r) => r.display || r.label || '').filter(Boolean).join('；') };
+  }
+
+  const options = [];
+  const vendors = [];
+  const uncomparable = [];
+  const savingPlans = [];
+  const totalNeed = tokens * months;
+
+  for (const m of f.matches) {
+    const vk = m.vendor_key;
+    const free = freeFor(vk);
+    const freeTotal = Math.min(totalNeed, free.once + free.daily * 30 * months);
+    const paidTotal = Math.max(0, totalNeed - freeTotal);
+    const monthlyPaid = paidTotal / months;
+    vendors.push({ vendor_key: vk, vendor: m.vendor, free_quota_display: free.display || null,
+      free_cover_tokens: Math.round(freeTotal), paid_tokens: Math.round(paidTotal) });
+    if (paidTotal <= 0) continue; // 免费额度已覆盖全部用量 → 不需要付费选项
+
+    for (const p of (m.resource_packs || [])) {
+      const ptok = Number(p.tokens) || parseTokenText(p.name) || 0;
+      const price = Number(p.price_cny);
+      if (!(ptok > 0) || !(price > 0)) continue;
+      const n = Math.ceil(paidTotal / ptok);
+      options.push({
+        kind: 'resource_pack', vendor_key: vk, vendor: m.vendor, name: p.name,
+        unit_cny_per_mtok: round2(price / (ptok / 1e6)), blocks: n, cover_tokens: n * ptok,
+        cost_cny: round2(n * price), url: p.url || null, validity: p.validity || null, note: p.note || null
+      });
+    }
+
+    for (const p of (m.token_plans || [])) {
+      const price = Number(p.promo_price_cny != null ? p.promo_price_cny : p.price_cny_per_month);
+      const perM = Number(p.price_cny_per_million_tokens);
+      if (perM > 0) {
+        const minM = Number(p.min_price_cny_per_month) || 0;
+        const monthly = Math.max(minM, (monthlyPaid / 1e6) * perM);
+        options.push({
+          kind: 'token_plan', vendor_key: vk, vendor: m.vendor, name: p.name,
+          unit_cny_per_mtok: round2(perM), blocks: months, cover_tokens: Math.round(monthlyPaid * months),
+          cost_cny: round2(monthly * months), url: p.url || null,
+          note: [p.note, p.quota, (minM ? '¥' + minM + '/月起' : null)].filter(Boolean).join('；') || null
+        });
+        continue;
+      }
+      let ptok = parseTokenText(p.tokens);
+      if (!(ptok > 0) && p.quota) ptok = parseTokenText(p.quota);
+      if (!(ptok > 0) || !(price > 0)) {
+        uncomparable.push({ vendor: m.vendor, name: p.name, price_cny_per_month: price || null, url: p.url || null,
+          note: p.note || p.quota || p.tokens || null });
+        continue;
+      }
+      const n = Math.max(1, Math.ceil(monthlyPaid / ptok));
+      options.push({
+        kind: 'token_plan', vendor_key: vk, vendor: m.vendor, name: p.name,
+        unit_cny_per_mtok: round2(price / (ptok / 1e6)), blocks: n, cover_tokens: n * ptok * months,
+        cost_cny: round2(n * price * months), url: p.url || null,
+        note: [p.quota, p.tokens, p.note,
+          (p.promo_price_cny != null ? ('活动价 ¥' + p.price_cny_per_month + '→¥' + p.promo_price_cny) : null)]
+          .filter(Boolean).join('；') || null
+      });
+    }
+
+    for (const r of (m.market || [])) {
+      const p1m = Number(r.price_per_1m);
+      if (!(p1m > 0)) continue;
+      const cnyPerM = p1m / 100; // 1 元 = 100 积分
+      const subs = Number(r.subs) || 0;
+      options.push({
+        kind: 'market', vendor_key: vk, vendor: m.vendor,
+        name: (r.model || '平台级') + ' @tokenexchage 市场',
+        unit_cny_per_mtok: round2(cnyPerM), blocks: 1, cover_tokens: Math.round(paidTotal),
+        cost_cny: round2((paidTotal / 1e6) * cnyPerM), url: 'https://tokenexchage.com/',
+        trusted: subs > 0,
+        note: p1m + ' 积分/百万 tokens（1 元=100 积分，日结；subs=' + subs + (subs > 0 ? '' : '；⚠ 未验证挂牌，可能只是占位价') + '）'
+      });
+    }
+
+    for (const sp of (m.savings_plans || [])) savingPlans.push(Object.assign({ vendor: m.vendor }, sp));
+  }
+
+  options.sort((a, b) => (a.cost_cny - b.cost_cny) || (a.unit_cny_per_mtok - b.unit_cny_per_mtok));
+  // 「最优选择」只认有可信度的（snapshot 官方价 / 有成交的 market 挂牌）；subs=0 的未验证挂牌不作为最优选择。
+  const pick = options.find((o) => o.trusted !== false) || null;
+
+  const asOf = SAVINGS.as_of || '—';
+  const lines = [];
+  lines.push(`模型「${model}」· 月用量 ${fmtTokens(tokens)} tokens · 购买周期 ${months} 个月（价格快照 ${asOf}；免费额度取本地 canonical）`);
+  lines.push('');
+  lines.push('免费额度（按平台先抵）：');
+  for (const v of vendors) {
+    if (v.free_quota_display) lines.push(`- ${v.vendor}：${v.free_quota_display}${v.free_cover_tokens ? ' → 抵 ' + fmtTokens(v.free_cover_tokens) + ' tokens' : ''}`);
+    else lines.push(`- ${v.vendor}：无可用免费额度记录（以控制台为准）`);
+  }
+  lines.push('');
+  if (options.length) {
+    lines.push('可算价候选（按覆盖用量的总成本升序）：');
+    options.slice(0, 12).forEach((o, i) => {
+      const tag = o.kind === 'resource_pack' ? '资源包' : o.kind === 'token_plan' ? 'Token Plan' : 'tokenexchage 市场';
+      const how = o.kind === 'resource_pack' ? (`${o.blocks} 块 × ¥${round2(o.cost_cny / Math.max(1, o.blocks))} ` +
+        `（单块价）`) : o.kind === 'token_plan'
+        ? (`${o.blocks} 份 × ¥${round2(o.cost_cny / Math.max(1, o.blocks) / months)}/月 × ${months} 月`)
+        : (`${(o.cover_tokens / 1e6).toFixed(2)} 百万 × ¥${o.unit_cny_per_mtok}/百万`);
+      lines.push(` ${i + 1}. [${tag}] ${o.vendor} · ${o.name}：¥${o.unit_cny_per_mtok}/百万 tokens → ${how} = **¥${o.cost_cny}**`
+        + (o.trusted === false ? '（⚠ 未验证挂牌）' : '')
+        + (o.note ? `（${String(o.note).slice(0, 90)}）` : ''));
+    });
+    lines.push('');
+    if (pick) {
+      lines.push(`最优选择：${pick.vendor} · ${pick.name} → 总成本 ¥${pick.cost_cny}`
+        + `（等效 ¥${round2(pick.cost_cny / Math.max(1e-9, totalNeed / 1e6))}/百万 tokens）`);
+      const leftover = pick.cover_tokens > totalNeed
+        ? (pick.kind === 'resource_pack' ? '（块额有剩，可滚到下月；注意有效期）' : '（月额度有剩，是否结转以平台规则为准）')
+        : '';
+      lines.push(`组合：免费额度（${vendors.map((v) => v.vendor + (v.free_cover_tokens ? ' 抵 ' + fmtTokens(v.free_cover_tokens) : '')).join('；')}）→ ${pick.name}`
+        + leftover
+        + ` → 超出部分按官方按量价（快照不存按量单价，见各厂商定价页）`);
+    } else {
+      lines.push('没有可算价的官方选项（无适用资源包 / 无带 token 数的 Token Plan / 无有成交的市场挂牌）。');
+      lines.push('上面只有 subs=0 的未验证市场挂牌（⚠ 可能占位价），**不作为最优选择** —— 价格以官方定价页/控制台为准；可先用 plan find 看入口。');
+    }
+  } else {
+    lines.push('快照里没有可算价的付费选项（无适用资源包 / 无可解析的 Token Plan / 市场无在售）——请看下方入口与按量价目。');
+  }
+  if (uncomparable.length) {
+    lines.push('');
+    lines.push('口径不可比（无 token 数，只列入口）：');
+    uncomparable.slice(0, 8).forEach((u) => lines.push(`- ${u.vendor} · ${u.name}${u.price_cny_per_month ? ' ¥' + u.price_cny_per_month + '/月' : ''}`
+      + (u.note ? '：' + String(u.note).slice(0, 70) : '') + (u.url ? ' — ' + u.url : '')));
+  }
+  if (savingPlans.length) {
+    lines.push('');
+    lines.push('大用量可看节省计划：');
+    savingPlans.slice(0, 4).forEach((sp) => lines.push(`- ${sp.vendor} · ${sp.name}：${[sp.discount, sp.min_commit_cny_per_month ? '¥' + sp.min_commit_cny_per_month + '/月起' : null, sp.note].filter(Boolean).join('；')}`));
+  }
+  lines.push('');
+  lines.push('三条路（在 agent 里任选其一；登录/验证码/付款是人工门）：');
+  lines.push(`  ① 直接使用（免费额度 / 自有 key）: srvprice-client plan auto --model ${model} --tokens ${tokens} --yes  ／ model key add --id <vendor>`);
+  lines.push(`  ② 从 tokenexchage 择优使用:        srvprice-client tokenexchage use --model ${model} [--yes]  （有成交优先→价低优先；--yes 才订阅）`);
+  lines.push('  ③ 在 tokenexchage 售出（买入）:    tokenexchage sell --platform <平台> --price <积分/百万> [--yes] ｜ 买入=②的 use/订阅 ｜ withdraw / unsub');
+  lines.push('');
+  lines.push('自动化下一步（登录/验证码/付款是人工门）：');
+  const freeVendors = vendors.filter((v) => (freeFor(v.vendor_key).once + freeFor(v.vendor_key).daily) > 0).map((v) => v.vendor_key);
+  const byVk = {}; f.matches.forEach((m) => { byVk[m.vendor_key] = m; });
+  for (const vk of freeVendors) {
+    lines.push(`- 免费额度 [自动]: srvprice-client plan auto --model ${model} --tokens ${tokens} --yes  （内部跑 quota claim --vendor ${vk} → free connect --vendor ${vk}）`);
+  }
+  if (pick) {
+    if (pick.kind === 'resource_pack' || pick.kind === 'token_plan') {
+      const url = pick.url || (byVk[pick.vendor_key] && byVk[pick.vendor_key].price_source_url) || null;
+      lines.push(`- 买${pick.kind === 'resource_pack' ? '资源包' : ' Token Plan'} [人工门: 付款]: ${url || '厂商官网'}（srvprice 不代下单、不代付）`);
+    } else if (pick.kind === 'market') {
+      lines.push('- 租用 tokenexchage 市场挂牌 [人工门: 登录]: https://tokenexchage.com/ → 交易市场 → 我要租用（或 tokenexchage use --model ' + model + ' --yes）');
+    }
+  }
+  lines.push('- 自带厂商 key（不走套餐）: srvprice-client model key add --id <vendor>（验证后存本地 vault）');
+  lines.push('- 到期提醒: srvprice-client quota reminders --days 30');
+
+  return {
+    ok: true, model: model, tokens_per_month: tokens, months: months, as_of: asOf, source: f.source,
+    vendors: vendors, options: options, pick: pick, uncomparable: uncomparable,
+    savings_plans: savingPlans, auto_free_vendors: freeVendors, text: lines.join('\n')
+  };
+}
+
+module.exports = { loadSnapshot, findForModel, tokenPlans, bestCombination, parseTokenText, describeMatch, marketFor, planRow, priceHint, normModel, VENDORS };

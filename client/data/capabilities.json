@@ -1,6 +1,6 @@
 {
-  "registry_version": "2026.12.13.1",
-  "updated_at": "2026-12-12",
+  "registry_version": "2026.12.20.2",
+  "updated_at": "2026-12-20",
   "sections": [
     {
       "id": "server",
@@ -263,6 +263,49 @@
       ],
       "command": "srvprice-client plan find --model <model>",
       "demo": "srvprice-client plan find --model qwen4-max"
+    },
+    {
+      "id": "model.best_plan",
+      "name": "模型最优组合",
+      "section": "model",
+      "status": "beta",
+      "one_liner": "给定模型 + 月用量，用价格快照(资源包/Token Plan/节省计划)+免费额度+市场在售 算出最便宜怎么买：最优选择+组合+自动化下一步。",
+      "triggers": [
+        "最优组合",
+        "最优选择",
+        "最省组合",
+        "怎么买最省",
+        "模型省钱组合"
+      ],
+      "human_gates": [
+        "vendor_login",
+        "payment"
+      ],
+      "command": "srvprice-client plan best --model <model> --tokens <monthly_tokens>",
+      "demo": "srvprice-client plan best --model qwen-plus --tokens 30000000"
+    },
+    {
+      "id": "model.tokenexchage_market",
+      "name": "tokenexchage 市场（用/售/买）",
+      "section": "model",
+      "status": "beta",
+      "one_liner": "三条路里的 tokenexchage 那条：从 tokenexchage 择优使用（租用/买入）、在 tokenexchage 售出（上架自己的 key）/下架/退租。",
+      "triggers": [
+        "从tokenexchage用",
+        "择优使用",
+        "租用",
+        "买入",
+        "售出",
+        "上架",
+        "出租",
+        "下架",
+        "退租"
+      ],
+      "human_gates": [
+        "vendor_login"
+      ],
+      "command": "srvprice-client tokenexchage use --model <model> [--yes] ｜ tokenexchage sell --platform <p> --price <n> [--yes]",
+      "demo": "srvprice-client tokenexchage use --model agnes-3.0-flash"
     }
   ]
 }

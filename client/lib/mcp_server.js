@@ -64,6 +64,18 @@ function toolList() {
       required: ['model'],
     },
   }, {
+    name: 'srvprice_best_plan',
+    description: '最优组合 / 最优选择：给定模型 + 月用量 tokens，用价格快照（资源包/Token Plan/节省计划）+ 免费额度 + tokenexchage 市场在售，算出覆盖用量最便宜怎么买（免费先抵、候选按总成本升序、给最优选择与组合 + 自动化下一步）。只做算术与建议，付款/登录是人工门。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        model: { type: 'string', description: '模型名，如 qwen-plus / deepseek-v4.1-flash / qwen4-max' },
+        tokens: { type: ['number', 'string'], description: '每月用量（tokens，如 30000000 或 "3000 万"）' },
+        months: { type: 'number', description: '购买周期（月，默认 1）' },
+      },
+      required: ['model', 'tokens'],
+    },
+  }, {
     name: 'srvprice_token_plans',
     description: '选 Token Plan：按平台或模型列出可订阅的套餐、参考价和入口（登录/付款由用户本人完成）。',
     inputSchema: {
@@ -72,6 +84,24 @@ function toolList() {
         platform: { type: 'string', description: '平台 id 或名称片段，如 xunfei / qianfan / 七牛' },
         model: { type: 'string', description: '模型名；给定时只列出该模型所属平台的套餐' },
       },
+    },
+  }, {
+    name: 'srvprice_tokenexchage_market',
+    description: '在 agent 里走 tokenexchage 市场这条路（与「直接使用」并列的三选一）：action=list 公开在售；best 按模型/平台择优（有成交 subs>0 优先、价低优先）；buy 订阅租用/买入（写操作，需 yes:true + tokenexchage 登录）；sell 把自己已接入的平台 key 上架售出（写操作，需 yes:true）；withdraw 下架；unsub 退租；my 我的租用/出租。未带 yes:true 的写操作只预览。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'best', 'buy', 'sell', 'withdraw', 'unsub', 'my'] },
+        model: { type: 'string', description: '模型名（best/buy 用，如 agnes-3.0-flash / qwen3.8-flash）' },
+        platform: { type: 'string', description: '平台（best/buy/sell 用，如 agnes / astraflow / zhipu）' },
+        price: { type: ['number', 'string'], description: 'sell 用：积分/百万 tokens（1 元=100 积分）' },
+        max_price: { type: ['number', 'string'], description: 'best/buy 用：价格上限（积分/百万 tokens）' },
+        offering_id: { type: 'string', description: 'buy/withdraw 用：直接指定挂牌' },
+        sub_id: { type: 'string', description: 'unsub 用：订阅 id' },
+        key_id: { type: ['number', 'string'], description: 'sell 用：指定要上架的 key（缺省选该平台第一把 own key）' },
+        yes: { type: 'boolean', description: '写操作（buy/sell/withdraw/unsub）必须 true；缺省只预览' },
+      },
+      required: ['action'],
     },
   }];
   tools.push({
@@ -288,12 +318,92 @@ async function handle(msg) {
         { type: 'text', text: JSON.stringify({ ok: r.ok, model: r.model || args.model, matches: r.matches || [], suggestions: r.suggestions || [] }, null, 2) }
       ] };
     }
+    if (name === 'srvprice_best_plan') {
+      const r = await plans.bestCombination({ model: args.model, tokens: args.tokens, months: args.months });
+      return { content: [
+        { type: 'text', text: r.text || r.error || '未找到' },
+        { type: 'text', text: JSON.stringify({ ok: r.ok, model: r.model || args.model, tokens_per_month: r.tokens_per_month || null, months: r.months || null, pick: r.pick || null, options: r.options || [], vendors: r.vendors || [], auto_free_vendors: r.auto_free_vendors || [] }, null, 2) }
+      ] };
+    }
     if (name === 'srvprice_token_plans') {
       const r = await plans.tokenPlans({ platform: args.platform, model: args.model });
       return { content: [
         { type: 'text', text: r.text },
         { type: 'text', text: JSON.stringify({ count: r.count, rows: r.rows }, null, 2) }
       ] };
+    }
+    if (name === 'srvprice_tokenexchage_market') {
+      const tx = require('./tokenexchage');
+      const a = args || {};
+      const act = String(a.action || '');
+      const respond = (obj, isErr) => ({ ...(isErr ? { isError: true } : {}), content: [{ type: 'text', text: JSON.stringify(obj, null, 2) }] });
+      const view = (r) => ({ offering_id: r.offering_id, platform: r.platform, model: r.model || null,
+        price_per_1m: r.price_per_1m, subs: Number(r.subs) || 0, trusted: (Number(r.subs) || 0) > 0,
+        listing_quota_type: r.listing_quota_type || null });
+      try {
+        if (act === 'list') {
+          const l = await tx.listings();
+          return respond({ ok: l.ok, count: l.rows.length, rows: tx.sanitize(l.rows).slice(0, 50) }, !l.ok);
+        }
+        if (act === 'best') {
+          const l = await tx.listings();
+          const c = tx.pickBestListing(l.rows, { model: a.model, platform: a.platform, maxPrice: a.max_price });
+          return respond({ ok: true, count: c.length, pick: c.length ? view(c[0]) : null, alternates: c.slice(1, 5).map(view) });
+        }
+        if (act === 'buy') {
+          let offeringId = a.offering_id || '';
+          let pick = null;
+          if (!offeringId) {
+            const l = await tx.listings();
+            const c = tx.pickBestListing(l.rows, { model: a.model, platform: a.platform, maxPrice: a.max_price });
+            if (!c.length) return respond({ ok: false, error: '没有匹配的在售挂牌', model: a.model || null, platform: a.platform || null }, true);
+            pick = view(c[0]); offeringId = pick.offering_id;
+          }
+          if (a.yes !== true) return respond({ ok: true, dry_run: true, pick, offering_id: offeringId, note: '加 yes:true 真订阅（租用/买入，需 tokenexchage 已登录）' });
+          const cap = await tx.captureKey();
+          if (!cap.ok) return respond({ ok: false, error: cap.error }, true);
+          const r = await tx.subscribe(cap.key, offeringId);
+          try { await tx.closeTab(cap.tabId); } catch (_) {}
+          return respond({ ok: r.ok, subscribed: r.data, offering: pick, offering_id: offeringId, error: r.ok ? null : r.msg }, !r.ok);
+        }
+        if (act === 'sell') {
+          if (!a.platform) return respond({ ok: false, error: '缺少 platform' }, true);
+          const cap = await tx.captureKey();
+          if (!cap.ok) return respond({ ok: false, error: cap.error }, true);
+          const r = await tx.sell(cap.key, { platform: a.platform, price: a.price, model: a.model, key_id: a.key_id, yes: a.yes === true });
+          try { await tx.closeTab(cap.tabId); } catch (_) {}
+          return respond(r, !r.ok);
+        }
+        if (act === 'withdraw') {
+          if (!a.offering_id) return respond({ ok: false, error: '缺少 offering_id' }, true);
+          if (a.yes !== true) return respond({ ok: true, dry_run: true, offering_id: a.offering_id, note: '加 yes:true 才撤回挂单（需登录）' });
+          const cap = await tx.captureKey();
+          if (!cap.ok) return respond({ ok: false, error: cap.error }, true);
+          const r = await tx.withdrawOffering(cap.key, a.offering_id);
+          try { await tx.closeTab(cap.tabId); } catch (_) {}
+          return respond(r, !r.ok);
+        }
+        if (act === 'unsub') {
+          if (!a.sub_id) return respond({ ok: false, error: '缺少 sub_id' }, true);
+          if (a.yes !== true) return respond({ ok: true, dry_run: true, sub_id: a.sub_id, note: '加 yes:true 才退租（需登录）' });
+          const cap = await tx.captureKey();
+          if (!cap.ok) return respond({ ok: false, error: cap.error }, true);
+          const r = await tx.unsubscribe(cap.key, a.sub_id);
+          try { await tx.closeTab(cap.tabId); } catch (_) {}
+          return respond(r, !r.ok);
+        }
+        if (act === 'my') {
+          const cap = await tx.captureKey();
+          if (!cap.ok) return respond({ ok: false, error: cap.error }, true);
+          const mo = await tx.myOfferings(cap.key);
+          const ms = await tx.getJson('/api/gateway/usage/my-subs', cap.key);
+          try { await tx.closeTab(cap.tabId); } catch (_) {}
+          return respond({ ok: true, offerings: tx.sanitize((mo.data && mo.data.data) || mo.data || []), subs: tx.sanitize((ms.json && ms.json.data) || []) });
+        }
+        return respond({ ok: false, error: 'unknown action: ' + act + '（list|best|buy|sell|withdraw|unsub|my）' }, true);
+      } catch (e) {
+        return respond({ ok: false, error: String((e && e.message) || e) }, true);
+      }
     }
     if (name === 'srvprice_workflow_run') {
       try {

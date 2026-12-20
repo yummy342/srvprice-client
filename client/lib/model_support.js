@@ -124,6 +124,34 @@ function validate(data) {
         }
       }
     }
+    // packs：可购买点数包（video 线全模态组合包；可选字段）
+    if (p.packs !== undefined) {
+      const pk = p.packs;
+      if (!pk || typeof pk !== 'object') {
+        errs.push(`${name}.packs 不是对象`);
+      } else {
+        if (pk.call_base_url !== undefined && pk.call_base_url !== null && !urlAllowed(pk.call_base_url)) {
+          errs.push(`${name}.packs.call_base_url 不在允许的 https 主机内：${pk.call_base_url}`);
+        }
+        if (pk.purchase && pk.purchase.url !== undefined && !urlAllowed(pk.purchase.url)) {
+          errs.push(`${name}.packs.purchase.url 不在允许的 https 主机内：${pk.purchase.url}`);
+        }
+        if (!Array.isArray(pk.items) || !pk.items.length) {
+          errs.push(`${name}.packs.items 必须是非空数组`);
+        } else {
+          for (const it of pk.items) {
+            if (!it || typeof it !== 'object') { errs.push(`${name}.packs.items 含非对象`); continue; }
+            if (!it.id || !it.name) errs.push(`${name}.packs.items 缺 id/name`);
+            if (!['free', 'paid', 'mixed'].includes(it.billing)) {
+              errs.push(`${name}.packs[${it.id}].billing 非法：${it.billing}`);
+            }
+            if (!it.quota || typeof it.quota !== 'object' || !Object.keys(it.quota).length) {
+              errs.push(`${name}.packs[${it.id}].quota 缺失`);
+            }
+          }
+        }
+      }
+    }
   }
   return errs;
 }
@@ -243,8 +271,28 @@ function usableCandidates(role) {
   return cs.filter((c) => String(c.status || 'available').startsWith('available'));
 }
 
+// 可购买点数包（profiles.<name>.packs）：返回归一化的 SKU 列表；没有 packs 的 profile 返回 []。
+function packs(profile) {
+  const data = load().data;
+  const pname = typeof profile === 'string' ? profile : 'video';
+  const p = (data.profiles || {})[pname] || {};
+  const pk = p.packs;
+  if (!pk || !Array.isArray(pk.items)) return [];
+  return pk.items.map((it) => ({
+    id: it.id,
+    name: it.name,
+    billing: it.billing || 'paid',
+    price_cny: it.price_cny === undefined ? null : it.price_cny,
+    price_points: it.price_points === undefined ? null : it.price_points,
+    validity_days: it.validity_days === undefined ? null : it.validity_days,
+    quota: Object.assign({}, it.quota || {}),
+    status: it.status || 'planned'
+  }));
+}
+
 const BILLING_TAG = { free: '［免费］', paid: '［付费］', mixed: '［免费+付费］' };
 const CAND_BILLING = { free: '免费', paid: '付费' };
+const PACK_STATUS = { planned: '（未上线）', live: '（在售）' };
 
 function text(profileFilter) {
   const { data, source } = load();
@@ -272,6 +320,15 @@ function text(profileFilter) {
       }
       lines.push(line);
     }
+    if (p.packs && Array.isArray(p.packs.items) && p.packs.items.length) {
+      lines.push(`  模型包：${p.packs.title || '可购买点数包'}`);
+      for (const it of p.packs.items) {
+        const q = it.quota || {};
+        const qs = Object.keys(q).map((k) => `${k}=${q[k]}`).join(' ');
+        lines.push(`    ［付费］ ${it.name || it.id}：¥${it.price_cny}（${it.price_points} 积分，${it.validity_days} 天）${PACK_STATUS[it.status] || ''} ${qs}`);
+      }
+      if (p.packs.note) lines.push(`    ${p.packs.note}`);
+    }
   }
   if (data.gateway) lines.push(`网关：${data.gateway.base_url || ''}（可用性核对日 ${data.verified_at || data.updated_at || ''}）`);
   return lines.join('\n');
@@ -281,5 +338,5 @@ module.exports = {
   SCHEMA, BUNDLED, DEFAULT_URL, ALLOWED_URL_HOSTS, cachePath,
   validate, compareVersion, load, refresh, bundled, urlAllowed,
   profileNames, getProfile, resolveRole, roleDefault, roleField, payload,
-  usableCandidates, text
+  usableCandidates, packs, text
 };

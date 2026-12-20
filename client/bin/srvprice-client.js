@@ -424,6 +424,8 @@ async function main() {
       '                            到期前用专用 Chrome 重访平台续期登录 Cookie（需先 up）',
       '  quota summary [--json]    免费资源总览：可领免费额度（平台+总量）与免费模型（平台+数量）',
       '  plan find --model <name>  指定模型找节省方案（免费额度/资源包/节省计划/市场卖家/Token Plan）',
+      '  plan best --model <name> --tokens <月用量> [--months N]  最优组合/最优选择：免费先抵，候选按覆盖成本升序',
+      '  plan auto --model <name> --tokens <月用量> [--yes]  个人号自动化：最优组合 + 可自动步骤（免费额度领取/接入，默认 dry-run）',
       '  plan snapshot [--json]    价格快照元信息（as_of/平台数/资源包/节省计划/Token Plan 档位）',
       '  plan token [--platform X] [--model Y]  选 Token Plan：列出可订阅套餐、参考价和入口',
       '  referral list|open <id>    推荐配置：服务端签名校验后列出；open 需用户显式执行（不静默打开）',
@@ -3701,8 +3703,67 @@ async function main() {
 
   if (cmd === 'tokenexchage') {
     const sub = args[1], what = args[2];
+    /* ── 三条路（2026-12-20）：直接使用=plan auto/quota claim；从 tokenexchage 择优使用=use；在 tokenexchage 售出(买入)=sell/buy ── */
+    if (sub === 'use') {
+      // 从 tokenexchage 择优使用（租用/买入）：公开 listings → 择优（有成交优先 → 价低优先）→ --yes 才订阅（需登录）。
+      const model = val('--model'), platform = val('--platform'), offeringArg = val('--offering');
+      if (!model && !platform && !offeringArg) { console.log('用法：tokenexchage use --model <name> [--platform p] [--max-price N] [--offering id] [--yes]'); return 2; }
+      const ls = await tx.listings();
+      if (!ls.ok) { out({ ok: false, error: '拉取市场列表失败', status: ls.status }); return 6; }
+      const cands = offeringArg
+        ? ls.rows.filter((r) => r.offering_id === offeringArg && tx.usableListing(r, Date.now()))
+        : tx.pickBestListing(ls.rows, { model, platform, maxPrice: val('--max-price') });
+      const view = (r) => ({ offering_id: r.offering_id, platform: r.platform, model: r.model || null,
+        price_per_1m: r.price_per_1m, subs: Number(r.subs) || 0, trusted: (Number(r.subs) || 0) > 0,
+        listing_quota_type: r.listing_quota_type || null });
+      const top = cands.slice(0, 3).map(view);
+      if (!cands.length) { out({ ok: false, error: '没有匹配的在售挂牌（可用 tokenexchage market listings 看全部）', model: model || null, platform: platform || null, total: ls.rows.length }); return 4; }
+      if (!has('--yes')) { out({ ok: true, dry_run: true, pick: top[0], alternates: top.slice(1), note: '加 --yes 订阅（租用/买入，需 tokenexchage 已登录）' }); return 0; }
+      const cap = await tx.captureKey();
+      if (!cap.ok) { out({ ok: false, error: cap.error }); if (!has('--keep-tab')) await tx.closeTab(cap.tabId); return 5; }
+      const r = await tx.subscribe(cap.key, top[0].offering_id);
+      if (!has('--keep-tab')) await tx.closeTab(cap.tabId);
+      out({ ok: r.ok, subscribed: r.data, offering: top[0], error: r.ok ? null : r.msg });
+      return r.ok ? 0 : 6;
+    }
+    if (sub === 'sell') {
+      // 在 tokenexchage 售出（上架）：挑一把自己已接入的平台 key → 定价上架。默认 dry-run，--yes 才真上架。
+      const platform = val('--platform'), price = val('--price');
+      if (!platform || !price) { console.log('用法：tokenexchage sell --platform <平台> --price <积分/百万 tokens> [--model <m>] [--key-id <id>] [--yes]'); return 2; }
+      const cap = await tx.captureKey();
+      if (!cap.ok) { out({ ok: false, error: cap.error }); if (!has('--keep-tab')) await tx.closeTab(cap.tabId); return 5; }
+      const r = await tx.sell(cap.key, { platform, price, model: val('--model'), key_id: val('--key-id'), yes: has('--yes') });
+      if (!has('--keep-tab')) await tx.closeTab(cap.tabId);
+      out(r);
+      return r.ok ? 0 : 4;
+    }
+    if (sub === 'withdraw') {
+      const id = args[2] && !String(args[2]).startsWith('--') ? args[2] : val('--offering');
+      if (!id) { console.log('用法：tokenexchage withdraw <offering_id> [--yes]'); return 2; }
+      if (!has('--yes')) { out({ ok: true, dry_run: true, offering_id: id, note: '加 --yes 撤回挂单（需登录）' }); return 0; }
+      const cap = await tx.captureKey();
+      if (!cap.ok) { out({ ok: false, error: cap.error }); if (!has('--keep-tab')) await tx.closeTab(cap.tabId); return 5; }
+      const r = await tx.withdrawOffering(cap.key, id);
+      if (!has('--keep-tab')) await tx.closeTab(cap.tabId);
+      out(r);
+      return r.ok ? 0 : 6;
+    }
+    if (sub === 'unsub') {
+      const sid = args[2] && !String(args[2]).startsWith('--') ? args[2] : val('--sub');
+      if (!sid) { console.log('用法：tokenexchage unsub <sub_id> [--yes]'); return 2; }
+      if (!has('--yes')) { out({ ok: true, dry_run: true, sub_id: sid, note: '加 --yes 退租（需登录）' }); return 0; }
+      const cap = await tx.captureKey();
+      if (!cap.ok) { out({ ok: false, error: cap.error }); if (!has('--keep-tab')) await tx.closeTab(cap.tabId); return 5; }
+      const r = await tx.unsubscribe(cap.key, sid);
+      if (!has('--keep-tab')) await tx.closeTab(cap.tabId);
+      out(r);
+      return r.ok ? 0 : 6;
+    }
     if (sub !== 'market' || !['listings', 'subs', 'offerings', 'health'].includes(what)) {
-      console.log('用法：tokenexchage market listings|subs|offerings|health [--keep-tab]');
+      console.log('用法：tokenexchage use --model <name> [--platform p] [--max-price N] [--offering id] [--yes]   从 tokenexchage 择优使用（租用/买入；默认 dry-run）');
+      console.log('      tokenexchage sell --platform <平台> --price <积分/百万 tokens> [--model m] [--key-id id] [--yes]   在 tokenexchage 售出（上架自己的 key；默认 dry-run）');
+      console.log('      tokenexchage withdraw <offering_id> [--yes] ｜ tokenexchage unsub <sub_id> [--yes]   下架 / 退租');
+      console.log('      tokenexchage market listings|subs|offerings|health [--keep-tab]');
       console.log('  listings   公开在售列表（无需登录）');
       console.log('  health     市场只读健康检查（无需登录）');
       console.log('  subs       我的租用（需要 tokenexchage 已登录）');
@@ -4862,7 +4923,81 @@ async function main() {
       if (has('--json')) out(r); else console.log(r.text);
       return 0;
     }
-    console.log('用法：plan find --model <name> ｜ plan token [--platform X] [--model Y] [--json]');
+    if (sub === 'best') {
+      // 最优组合 / 最优选择：给定模型 + 月用量 → 免费额度先抵、候选按覆盖成本升序、给最优选择与组合。
+      const model = val('--model') || (args[2] && !String(args[2]).startsWith('--') ? args[2] : '');
+      const tokensRaw = val('--tokens');
+      if (!model || !tokensRaw) { console.log('用法：plan best --model <name> --tokens <每月tokens，如 30000000> [--months N] [--json]'); return 2; }
+      const r = await planslib.bestCombination({ model, tokens: tokensRaw, months: val('--months') });
+      if (has('--json')) out(r); else console.log(r.text || r.error);
+      return r.ok ? 0 : 4;
+    }
+    if (sub === 'auto') {
+      // 个人号自动化：最优组合 + 可自动步骤（免费额度自动领取/接入）。默认 dry-run；--yes 才动浏览器。
+      //   登录/验证码/付款是人工门；srvprice 不代付、不代下单。
+      const model = val('--model') || (args[2] && !String(args[2]).startsWith('--') ? args[2] : '');
+      const tokensRaw = val('--tokens');
+      if (!model || !tokensRaw) { console.log('用法：plan auto --model <name> --tokens <每月tokens> [--months N] [--yes] [--json]'); return 2; }
+      const r = await planslib.bestCombination({ model, tokens: tokensRaw, months: val('--months') });
+      if (!r.ok) { console.log(r.text || r.error); return 4; }
+      const yes = has('--yes') || has('--run');
+      const steps = [];
+      if (!yes) {
+        if (has('--json')) out(Object.assign({}, r, { auto: { executed: false, hint: '加 --yes 执行可自动步骤（免费额度自动领取 + 接入）；登录/验证码/付款仍需本人' } }));
+        else {
+          console.log(r.text);
+          console.log('');
+          console.log('【个人号自动化】三选一（在 agent 里可选）：');
+          console.log(`  ① 直接使用（免费额度 / 自有 key）: 本命令加 --yes（自动 quota claim → free connect）；或 model key add --id <vendor>`);
+          console.log(`  ② 从 tokenexchage 择优使用:        srvprice-client tokenexchage use --model ${model} [--yes]`);
+          console.log('  ③ 在 tokenexchage 售出（买入）:    srvprice-client tokenexchage sell --platform <平台> --price <积分/百万> [--yes] ｜ 买入=②订阅');
+          console.log('  dry-run：加 --yes 执行可自动步骤（免费额度自动领取 → 抓 key 入 vault → 上架 tokenexchage）；');
+          console.log('  需先 `srvprice-client start` 起桥 + 专用 Chrome；登录/验证码/付款是你本人的门，不会替你点。');
+        }
+        return 0;
+      }
+      // --yes：只自动「免费额度领取 + 接入」这一段；资源包/Token Plan 仍需人工付款。
+      let fq; let fc;
+      try { fq = require('../lib/freequota'); fc = require('../lib/freeconnect'); } catch (e) {
+        out({ ok: false, error: '加载 freequota/freeconnect 失败: ' + e.message, steps: [] }); return 6;
+      }
+      const catalog = fq.loadCatalog();
+      let canon = null;
+      try { canon = await fc.fetchCanonical(); } catch (_) { canon = null; }
+      const autoVendors = r.auto_free_vendors || [];
+      if (!autoVendors.length) {
+        if (has('--json')) out(Object.assign({}, r, { auto: { executed: true, steps: [], note: '该模型组合里没有可自动领取的免费额度条目' } }));
+        else console.log('该模型组合里没有可自动领取的免费额度条目（无 free_summary 可用额度）；其余步骤见上方「自动化下一步」。');
+        return 0;
+      }
+      for (const v of autoVendors) {
+        const item = catalog.items.find((x) => x.vendor === v);
+        const page = fc.pageFor(v);
+        const step = { vendor: v };
+        if (item) {
+          try { step.claim = await fq.runItem(item, { keepTab: false }); } catch (e) { step.claim = { status: 'error', error: String(e.message || e) }; }
+        } else step.claim = { status: 'no_catalog_item' };
+        const cs = step.claim && step.claim.status;
+        if (page && canon && cs !== 'needs_login' && cs !== 'open_failed') {
+          try { step.connect = await fc.connectOne(page, fc.offeringFor(canon, v), {}); } catch (e) { step.connect = { ok: false, error: String(e.message || e) }; }
+        }
+        steps.push(step);
+      }
+      if (has('--json')) out(Object.assign({}, r, { auto: { executed: true, steps } }));
+      else {
+        console.log(r.text);
+        console.log('');
+        console.log('【个人号自动化】已执行可自动步骤：');
+        for (const s of steps) {
+          const c = s.claim ? (s.claim.status || (s.claim.ok ? 'ok' : 'fail')) : '—';
+          const k = s.connect ? (s.connect.ok ? ('key→vault→上架 ok' + (s.connect.offering && s.connect.offering.listing_quota_type === 'free' ? ' [免费额度]' : '')) : ('接入失败: ' + (s.connect.error || ''))) : '未接入';
+          console.log(`- ${s.vendor}: 领取=${c}；${k}`);
+        }
+        console.log('仍待你本人：登录/验证码/付款（资源包/Token Plan 入口见上）；剩余步骤看「自动化下一步」。');
+      }
+      return 0;
+    }
+    console.log('用法：plan find --model <name> ｜ plan best --model <name> --tokens <月用量> ｜ plan auto --model <name> --tokens <月用量> [--yes] ｜ plan token [--platform X] [--model Y] ｜ plan snapshot [--json]');
     return 2;
   }
 

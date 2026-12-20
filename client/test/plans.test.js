@@ -129,3 +129,53 @@ test('priceHint 提取价格片段', () => {
   assert.strictEqual(plans.priceHint('标准 ¥200/席/月（20,000 Credits）'), '¥200/席/月');
   assert.strictEqual(plans.priceHint('无价格'), null);
 });
+
+test('parseTokenText：亿/万/百万/千', () => {
+  assert.strictEqual(plans.parseTokenText('约 3500 万'), 35000000);
+  assert.strictEqual(plans.parseTokenText('约 1 亿'), 100000000);
+  assert.strictEqual(plans.parseTokenText('1200 万 Tokens'), 12000000);
+  assert.strictEqual(plans.parseTokenText('约 1000 万'), 10000000);
+  assert.strictEqual(plans.parseTokenText('500 万 tokens'), 5000000);
+  assert.strictEqual(plans.parseTokenText('2M tokens'), 2000000);
+  assert.strictEqual(plans.parseTokenText('无数字'), null);
+});
+
+test('plan best：qwen-plus 3000 万/月 → 资源包×3 最优，给出组合与下一步', async () => {
+  const r = await plans.bestCombination({ model: 'qwen-plus', tokens: 30000000 });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.months, 1);
+  assert.strictEqual(r.tokens_per_month, 30000000);
+  assert.ok(r.options.length >= 2);
+  const o = r.options[0];
+  assert.strictEqual(o.kind, 'resource_pack');
+  assert.match(o.name, /qwen-plus 1200 万 Tokens/);
+  assert.strictEqual(o.unit_cny_per_mtok, 0.97);      // 11.66 / 12
+  assert.strictEqual(o.blocks, 3);                   // ceil(3000万 / 1200万)
+  assert.strictEqual(o.cost_cny, 34.98);             // 3 × 11.66
+  assert.strictEqual(r.pick.kind, 'resource_pack');
+  assert.match(r.text, /最优选择：/);
+  assert.match(r.text, /组合：/);
+  assert.match(r.text, /自动化下一步/);
+  // 口径不可比里列着 39 元起的 Token Plan（快照没给 token 数）
+  assert.ok(r.uncomparable.some((u) => /Token Plan/.test(u.name)));
+  // 大用量口径的节省计划也列出来
+  assert.ok(r.savings_plans.some((s) => /节省计划/.test(s.name)));
+});
+
+test('plan best：多个候选按总成本升序，且带 months 时成本×月数', async () => {
+  const r1 = await plans.bestCombination({ model: 'qwen-plus', tokens: 30000000, months: 1 });
+  const r2 = await plans.bestCombination({ model: 'qwen-plus', tokens: 30000000, months: 3 });
+  assert.ok(r1.options.every((x, i, a) => i === 0 || a[i - 1].cost_cny <= x.cost_cny));
+  assert.strictEqual(r2.months, 3);
+  // 90M / 12M = 8 块（ceil 7.5）
+  assert.strictEqual(r2.pick.blocks, 8);
+  assert.strictEqual(r2.pick.cost_cny, Math.round(8 * 11.66 * 100) / 100);
+});
+
+test('plan best：缺参数 / 未知模型给出可读提示', async () => {
+  const a = await plans.bestCombination({ model: 'qwen-plus' });
+  assert.strictEqual(a.ok, false);
+  assert.match(a.text, /用法/);
+  const b = await plans.bestCombination({ model: 'zzz-not-a-model', tokens: 1000000 });
+  assert.strictEqual(b.ok, false);
+});

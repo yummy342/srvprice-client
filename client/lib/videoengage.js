@@ -48,7 +48,7 @@ const PLATFORMS = {
 function queueFile() { return path.join(userconfig.home(), 'engage-queue.json'); }
 function logsDir() { return path.join(userconfig.home(), 'engage-logs'); }
 function lockFile() { return path.join(userconfig.home(), 'engage-tick.lock'); }
-function nowIso() { return new Date().toISOString(); }
+function nowIso(ts) { return new Date(ts === undefined ? Date.now() : ts).toISOString(); }
 function loadQueue() { const q = readJson(queueFile(), []); return Array.isArray(q) ? q : []; }
 function saveQueue(q) { writeJsonAtomic(queueFile(), q); }
 function sleepSync(ms) {
@@ -381,7 +381,7 @@ async function tick({ live = false, limit = 0, now = Date.now(), execFlow = null
         j.status = 'running';
         j.attempts = Number(j.attempts || 0) + 1;
         j.last_attempt_ts = now;
-        j.updated_at = nowIso();
+        j.updated_at = nowIso(now);
         saveQueue(fresh);
         return { job: j };
       });
@@ -415,7 +415,7 @@ async function tick({ live = false, limit = 0, now = Date.now(), execFlow = null
       try {
         fs.mkdirSync(logsDir(), { recursive: true });
         logFile = path.join(logsDir(), job.id + '-' + job.attempts + '.json');
-        writeJsonAtomic(logFile, { job_id: job.id, platform: job.platform, account: job.account, action: job.action, reply_target: job.reply_target || undefined, url: job.url, at: nowIso(), result: out });
+        writeJsonAtomic(logFile, { job_id: job.id, platform: job.platform, account: job.account, action: job.action, reply_target: job.reply_target || undefined, url: job.url, at: nowIso(now), result: out });
       } catch (_) {}
       withQueueLock(() => {
         const fresh = loadQueue();
@@ -423,8 +423,8 @@ async function tick({ live = false, limit = 0, now = Date.now(), execFlow = null
         if (!j) return;
         j.status = st.status;
         j.last_error = st.error || '';
-        j.updated_at = nowIso();
-        if (st.status === 'done') j.done_at = nowIso();
+        j.updated_at = nowIso(now);
+        if (st.status === 'done') j.done_at = nowIso(now);
         if (logFile) j.log = logFile;
         saveQueue(fresh);
       });

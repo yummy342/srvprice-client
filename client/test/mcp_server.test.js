@@ -75,3 +75,38 @@ test('MCP：srvprice_model_support 工具存在且可调用（video profile）',
   const call = msgs.find((x) => x.id === 2);
   assert.match(call.result.content[0].text, /auto\/tts/);
 });
+
+test('MCP：srvprice_best_plan 工具存在且能算最优组合（离线快照）', () => {
+  const { spawnSync: sp } = require('child_process');
+  const r = sp(process.execPath, [path.join(__dirname, '..', 'bin', 'srvprice-client.js'), 'mcp', 'serve'], {
+    input: [
+      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'srvprice_best_plan', arguments: { model: 'qwen-plus', tokens: 30000000 } } },
+    ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+    encoding: 'utf8', timeout: 30000,
+    env: Object.assign({}, process.env, { SRVPRICE_PLANS_OFFLINE: '1' }),
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const msgs = String(r.stdout || '').trim().split(/\r?\n/).filter(Boolean).map((x) => JSON.parse(x));
+  const list = msgs.find((x) => x.id === 1);
+  const tool = list.result.tools.find((t) => t.name === 'srvprice_best_plan');
+  assert.ok(tool, 'srvprice_best_plan missing');
+  assert.deepStrictEqual(tool.inputSchema.required, ['model', 'tokens']);
+  const call = msgs.find((x) => x.id === 2);
+  assert.match(call.result.content[0].text, /最优选择：/);
+  const env = JSON.parse(call.result.content[1].text);
+  assert.strictEqual(env.ok, true);
+  assert.strictEqual(env.pick.kind, 'resource_pack');
+  assert.strictEqual(env.pick.cost_cny, 34.98);
+});
+
+test('MCP：srvprice_tokenexchage_market 工具注册（action 必填 + 枚举）', () => {
+  const r = runMcp([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]);
+  const list = JSON.parse(String(r.stdout).trim().split(/\r?\n/).find(Boolean));
+  const tool = list.result.tools.find((t) => t.name === 'srvprice_tokenexchage_market');
+  assert.ok(tool, 'srvprice_tokenexchage_market missing');
+  assert.deepStrictEqual(tool.inputSchema.required, ['action']);
+  assert.ok(tool.inputSchema.properties.action.enum.includes('buy'));
+  assert.ok(tool.inputSchema.properties.action.enum.includes('sell'));
+  assert.match(tool.description, /直接使用|三条|并列/);
+});

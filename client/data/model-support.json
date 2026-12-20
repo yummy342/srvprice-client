@@ -1,6 +1,6 @@
 {
   "schema_version": "model-support/v1",
-  "version": "2026-12-20.3",
+  "version": "2026-12-20.5",
   "updated_at": "2026-12-20",
   "verified_at": "2026-12-20",
   "note": "publish / video 两条线的模型支持包：每条线每个角色该调哪个模型/别名、按什么顺序兜底、怎么鉴权、当前是否可用。边界：srvprice = cookie（账号 cookie 快照/保活/转移/上报）；tokenexchage = 模型路由（本包远端 canonical 与路由面归 tokenexchage.com）。可用性以 verified_at 当天的实测与网关目录为准（不保证实时）；模型名是网关别名或平台模型名，不是密钥。模型包同时包含免费源与付费项：billing=free 为免费额度/公益站/活动免费（有日/周限或限流），billing=paid 为需充值或按量计费；roles[].paid_options 列出该角色的付费获取方式。",
@@ -18,9 +18,22 @@
       "alli": "fm/<model>，如 fm/mimo-v2.5-tts、fm/unisound-u2-tts；fm-v1-* 与 auto/* 两侧同名"
     },
     "tiers": {
-      "lite": { "alias": "fm-v1-lite", "own_sg": 16, "own_43": 15 },
-      "standard": { "alias": "fm-v1-standard", "own_sg": 60, "own_43": 63 },
-      "pro": { "alias": "fm-v1-pro", "own_sg": 9, "own_43": 9, "note": "hcnsec 6 + sensenova 3，均为免费源（公益站 / Token Plan Free 公测）" }
+      "lite": {
+        "alias": "fm-v1-lite",
+        "own_sg": 16,
+        "own_43": 15
+      },
+      "standard": {
+        "alias": "fm-v1-standard",
+        "own_sg": 60,
+        "own_43": 63
+      },
+      "pro": {
+        "alias": "fm-v1-pro",
+        "own_sg": 9,
+        "own_43": 9,
+        "note": "hcnsec 6 + sensenova 3，均为免费源（公益站 / Token Plan Free 公测）"
+      }
     },
     "modality_aliases": {
       "tts": "auto/tts",
@@ -57,17 +70,32 @@
           "label": "写作（marketing run --new 的内置写作器）",
           "kind": "chat",
           "default": "fm-v1-pro",
-          "fallbacks": ["fm-v1-standard", "fm-v1-lite"],
+          "fallbacks": [
+            "fm-v1-standard",
+            "fm-v1-lite"
+          ],
           "billing": "free",
           "paid_options": [
-            { "id": "tokenexchage-market/paid", "billing": "paid", "notes": "tokenexchage 模型市场按量作品（https://tokenexchage.com/api/gateway/usage/listings，积分计费）；需账号有积分余额。" },
-            { "id": "byok/vendor", "billing": "paid", "notes": "用户自己的厂商 key：srvprice-client model key add --id <vendor>（data/model-vendors.json 15 家，含百炼/火山/深度求索/智谱/Kimi 等），model get --id 看接入事实。" }
+            {
+              "id": "tokenexchage-market/paid",
+              "billing": "paid",
+              "notes": "tokenexchage 模型市场按量作品（https://tokenexchage.com/api/gateway/usage/listings，积分计费）；需账号有积分余额。"
+            },
+            {
+              "id": "byok/vendor",
+              "billing": "paid",
+              "notes": "用户自己的厂商 key：srvprice-client model key add --id <vendor>（data/model-vendors.json 15 家，含百炼/火山/深度求索/智谱/Kimi 等），model get --id 看接入事实。"
+            }
           ],
           "base_url": "https://alli.website/v1",
           "alt_base_url": "https://tokenexchage.com/v1",
           "endpoint": "/v1/chat/completions",
           "auth": "marketing setup 本地 DPAPI → 环境变量 MARKETING_LLM_KEY → alli 控制台 localStorage fm_portal_key（srvprice-client freemodel key）",
-          "override_env": ["MARKETING_LLM_MODEL", "MARKETING_LLM_BASE", "MARKETING_LLM_KEY"],
+          "override_env": [
+            "MARKETING_LLM_MODEL",
+            "MARKETING_LLM_BASE",
+            "MARKETING_LLM_KEY"
+          ],
           "notes": [
             "默认 fm-v1-pro；pro 池 9 个模型来自 hcnsec + sensenova 两个免费源（有日/周限额），失败可改用 fm-v1-standard / fm-v1-lite。",
             "同上别名在模型路由面 tokenexchage.com/v1 也可用（客户端内置写作器当前沿用 alli 控制台 key 流程）。",
@@ -99,16 +127,135 @@
     "video": {
       "title": "视频线（srvprice-video-agent 发布包 + 视频制作）",
       "summary": "srvprice-video-agent 0.2.21 包内 0 个模型依赖（只做多账号视频发布/互赞互评）；视频制作所需的脚本/TTS/视频 模型走网关，以下是当前可用选择。",
+      "packs": {
+        "title": "视频模型包（可购买点数包 · 全模态）",
+        "note": "tokenexchage 市场按积分购买的组合包（2026-12-20 已上架）：买完直接用已有 tokenexchage API key 调 auto/* 别名，不需要给任何厂商逐家输入 key。status=live 表示已在 tokenexchage 控制台·交易市场·模型包 可购买；额度按模态独立计数，成功才扣，用尽硬停 402，包尽回落原有路径。1 元 = 100 积分。",
+        "call_base_url": "https://tokenexchage.com/v1",
+        "purchase": {
+          "where": "tokenexchage 控制台 · 交易市场 · 模型包",
+          "url": "https://tokenexchage.com/",
+          "live": true
+        },
+        "aliases": {
+          "video": "auto/video",
+          "tts": "auto/tts",
+          "image": "auto/image",
+          "asr": "auto/asr",
+          "lipsync": "auto/lipsync"
+        },
+        "units": {
+          "video_seconds": {
+            "label": "视频生成",
+            "unit": "秒",
+            "deduct": "成功(succeeded)后按生成秒数扣；单条按请求 seconds（默认 5，4–12）"
+          },
+          "tts_chars": {
+            "label": "配音 TTS",
+            "unit": "字符",
+            "deduct": "成功返回音频后按输入字符数扣"
+          },
+          "image_count": {
+            "label": "封面图",
+            "unit": "张",
+            "deduct": "成功出图后按张数 n 扣（默认 1）"
+          },
+          "asr_minutes": {
+            "label": "字幕 ASR",
+            "unit": "分钟",
+            "deduct": "成功返回后按音频时长扣，向上取整到分钟"
+          },
+          "lipsync_seconds": {
+            "label": "口型",
+            "unit": "秒",
+            "deduct": "成功返回后按输入视频/音频时长扣"
+          }
+        },
+        "items": [
+          {
+            "id": "video-pack-starter",
+            "name": "视频模型包·入门",
+            "billing": "paid",
+            "price_cny": 39,
+            "price_points": 3900,
+            "validity_days": 90,
+            "quota": {
+              "video_seconds": 60,
+              "tts_chars": 5000,
+              "image_count": 5,
+              "asr_minutes": 30,
+              "lipsync_seconds": 10
+            },
+            "status": "live"
+          },
+          {
+            "id": "video-pack-standard",
+            "name": "视频模型包·标准",
+            "billing": "paid",
+            "price_cny": 129,
+            "price_points": 12900,
+            "validity_days": 180,
+            "quota": {
+              "video_seconds": 200,
+              "tts_chars": 20000,
+              "image_count": 20,
+              "asr_minutes": 120,
+              "lipsync_seconds": 40
+            },
+            "status": "live"
+          },
+          {
+            "id": "video-pack-pro",
+            "name": "视频模型包·专业",
+            "billing": "paid",
+            "price_cny": 299,
+            "price_points": 29900,
+            "validity_days": 365,
+            "quota": {
+              "video_seconds": 600,
+              "tts_chars": 60000,
+              "image_count": 60,
+              "asr_minutes": 360,
+              "lipsync_seconds": 120
+            },
+            "status": "live"
+          }
+        ],
+        "rules": [
+          "买完直接用现有 tokenexchage API key 调 auto/* 别名（video/tts/image/asr/lipsync），不需要给任何厂商输入 key。",
+          "按模态独立计数；成功才扣，失败/超时/无产物不扣。",
+          "某模态额度用尽硬停（402 pack_quota_exhausted）；其他模态不受影响；并发超限 429。",
+          "先扣包内额度；该模态包额度为 0 后回落到账号原有路径（自有 key → 市场订阅 → 免费池）。",
+          "到期未用完的额度失效；多包叠加先到期的先用。"
+        ],
+        "supply": {
+          "video": "Phase 1 agnes-video 充值 key（平台池）；Phase 2 腾讯混元 Hy-Video1.5 / 阿里 Wan 480P / 硅基 Wan2.2 / 火山 Seedance",
+          "tts": "Phase 2 阿里百炼 qwen3-tts-flash / 云知声 U2-TTS Standard / 腾讯云 TTS",
+          "image": "Phase 1 MXAPI nano-pro（平台付费 key，约 ¥0.15/张）",
+          "asr": "Phase 2 百炼 qwen-asr / 本机 faster-whisper",
+          "lipsync": "Phase 2 fal LatentSync / Magic Hour / 本机 MuseTalk"
+        },
+        "phase_note": "Phase 1 仅视频 + 封面图有付费供给可兑现；TTS/ASR/口型额度待 Phase 2 接入付费 key 后开放。"
+      },
       "roles": {
         "script": {
           "label": "脚本/分镜/文案（外部 agent 调用，不在 video 包内）",
           "kind": "chat",
           "default": "fm-v1-lite",
-          "fallbacks": ["fm-v1-standard"],
+          "fallbacks": [
+            "fm-v1-standard"
+          ],
           "billing": "free",
           "paid_options": [
-            { "id": "tokenexchage-market/paid", "billing": "paid", "notes": "tokenexchage 模型市场按量作品（积分计费）。" },
-            { "id": "byok/vendor", "billing": "paid", "notes": "用户自己的厂商 key（srvprice-client model key add）。" }
+            {
+              "id": "tokenexchage-market/paid",
+              "billing": "paid",
+              "notes": "tokenexchage 模型市场按量作品（积分计费）。"
+            },
+            {
+              "id": "byok/vendor",
+              "billing": "paid",
+              "notes": "用户自己的厂商 key（srvprice-client model key add）。"
+            }
           ],
           "base_url": "https://tokenexchage.com/v1",
           "alt_base_url": "https://alli.website/v1",
@@ -124,17 +271,62 @@
           "default": "auto/tts",
           "billing": "mixed",
           "candidates": [
-            { "id": "52pojie/mimo-v2.5-tts", "billing": "free", "status": "available", "notes": "52pojie 公益站；/v1/chat/completions 带 audio 参数返回 base64 WAV；有日限、个人站勿批量。另有 -voiceclone/-voicedesign 两个变体。" },
-            { "id": "tts-relay/unisound-u2-tts", "billing": "free", "status": "available", "notes": "云知声 U Plan Free，WebSocket（wss://maas-api.unisound.com/v1/ws/tts?model=u2-tts），Free 4 万字，中文音色 cn_male_chenyu。" },
-            { "id": "tts-relay/cf-aura-2-en", "billing": "free", "status": "available", "notes": "Cloudflare Workers AI aura-2 英文，免费 10k neurons/天/号。" },
-            { "id": "tts-relay/cf-aura-2-es", "billing": "free", "status": "available", "notes": "Cloudflare Workers AI aura-2 西语。" },
-            { "id": "qwen-tts/qwen3-tts-instruct-flash", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期（403）。" },
-            { "id": "qwen-tts/qwen3-tts-flash", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期（403）。" }
+            {
+              "id": "52pojie/mimo-v2.5-tts",
+              "billing": "free",
+              "status": "available",
+              "notes": "52pojie 公益站；/v1/chat/completions 带 audio 参数返回 base64 WAV；有日限、个人站勿批量。另有 -voiceclone/-voicedesign 两个变体。"
+            },
+            {
+              "id": "tts-relay/unisound-u2-tts",
+              "billing": "free",
+              "status": "available",
+              "notes": "云知声 U Plan Free，WebSocket（wss://maas-api.unisound.com/v1/ws/tts?model=u2-tts），Free 4 万字，中文音色 cn_male_chenyu。"
+            },
+            {
+              "id": "tts-relay/cf-aura-2-en",
+              "billing": "free",
+              "status": "available",
+              "notes": "Cloudflare Workers AI aura-2 英文，免费 10k neurons/天/号。"
+            },
+            {
+              "id": "tts-relay/cf-aura-2-es",
+              "billing": "free",
+              "status": "available",
+              "notes": "Cloudflare Workers AI aura-2 西语。"
+            },
+            {
+              "id": "qwen-tts/qwen3-tts-instruct-flash",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期（403）。"
+            },
+            {
+              "id": "qwen-tts/qwen3-tts-flash",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期（403）。"
+            }
           ],
           "paid_options": [
-            { "id": "aliyun-bailian/qwen3-tts-flash", "billing": "paid", "verified": false, "notes": "阿里百炼 qwen3-tts-flash：1 万字符免费，之后约 0.8 元/万字符（来源：C:\\Users\\zhaowei\\Downloads\\不断粮-短视频生产方案-20261219.md，未实测）。" },
-            { "id": "tencent-cloud/tts", "billing": "free", "verified": false, "notes": "腾讯云 TTS 免费包 800 万字符/3 个月（限通用接口、音色档低；来源同上，未实测）。" },
-            { "id": "azure/tts-f0", "billing": "free", "verified": false, "notes": "Azure TTS F0：50 万字符/月免费（来源同上，未实测）。" }
+            {
+              "id": "aliyun-bailian/qwen3-tts-flash",
+              "billing": "paid",
+              "verified": false,
+              "notes": "阿里百炼 qwen3-tts-flash：1 万字符免费，之后约 0.8 元/万字符（来源：C:\\Users\\zhaowei\\Downloads\\不断粮-短视频生产方案-20261219.md，未实测）。"
+            },
+            {
+              "id": "tencent-cloud/tts",
+              "billing": "free",
+              "verified": false,
+              "notes": "腾讯云 TTS 免费包 800 万字符/3 个月（限通用接口、音色档低；来源同上，未实测）。"
+            },
+            {
+              "id": "azure/tts-f0",
+              "billing": "free",
+              "verified": false,
+              "notes": "Azure TTS F0：50 万字符/月免费（来源同上，未实测）。"
+            }
           ],
           "base_url": "https://tokenexchage.com/v1",
           "alt_base_url": "https://alli.website/v1",
@@ -151,23 +343,98 @@
           "default": "auto/video",
           "billing": "mixed",
           "candidates": [
-            { "id": "52pojie/cogvideox-flash", "billing": "free", "status": "available", "notes": "auto/video 首选；POST /v1/videos → GET /v1/videos/{id}，首次约 58s；协议限个人非商用，商用需另行确认。" },
-            { "id": "agnes-video/agnes-video-2.5-flash", "billing": "paid", "status": "available_with_condition", "notes": "付费：需充值 key（公共池里只有 zhao 充值的 1 把；其余 16 把 agnes 免费 key 503 video_queue_full）；2026-12-20 实测 alli 面 POST /v1/videos 200（id agnes-video:zhao:task_…，约 130s 出 mp4）；tokenexchage 面该前缀名 400（可选 agnes-video-2.5-flash/agnes-video-2.5/agnes-video-v2.0），bare 名 500 fetch failed → 43 面当前不通，走 alli 面。" },
-            { "id": "qwen-video/wan3.0-video-prime", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期（按不可用计，未逐一实测）。" },
-            { "id": "qwen-video/wan3.0-video", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期。" },
-            { "id": "qwen-video/wan2.7-t2v", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期。" },
-            { "id": "qwen-video/wan2.6-t2v", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期。" },
-            { "id": "qwen-video/wan2.5-t2v-preview", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期。" },
-            { "id": "qwen-video/wan2.1-t2v-plus", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期。" },
-            { "id": "qwen-video/wan2.1-t2v-turbo", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期。" },
-            { "id": "qwen-video/happyhorse-1.1-t2v", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期。" },
-            { "id": "qwen-video/happyhorse-1.0-t2v", "billing": "free", "status": "unavailable", "notes": "qwen 免费额度已到期。" }
+            {
+              "id": "52pojie/cogvideox-flash",
+              "billing": "free",
+              "status": "available",
+              "notes": "auto/video 首选；POST /v1/videos → GET /v1/videos/{id}，首次约 58s；协议限个人非商用，商用需另行确认。"
+            },
+            {
+              "id": "agnes-video/agnes-video-2.5-flash",
+              "billing": "paid",
+              "status": "available_with_condition",
+              "notes": "付费：需充值 key（公共池里只有 zhao 充值的 1 把；其余 16 把 agnes 免费 key 503 video_queue_full）；2026-12-20 实测 alli 面 POST /v1/videos 200（id agnes-video:zhao:task_…，约 130s 出 mp4）；tokenexchage 面该前缀名 400（可选 agnes-video-2.5-flash/agnes-video-2.5/agnes-video-v2.0），bare 名 500 fetch failed → 43 面当前不通，走 alli 面。"
+            },
+            {
+              "id": "qwen-video/wan3.0-video-prime",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期（按不可用计，未逐一实测）。"
+            },
+            {
+              "id": "qwen-video/wan3.0-video",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期。"
+            },
+            {
+              "id": "qwen-video/wan2.7-t2v",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期。"
+            },
+            {
+              "id": "qwen-video/wan2.6-t2v",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期。"
+            },
+            {
+              "id": "qwen-video/wan2.5-t2v-preview",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期。"
+            },
+            {
+              "id": "qwen-video/wan2.1-t2v-plus",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期。"
+            },
+            {
+              "id": "qwen-video/wan2.1-t2v-turbo",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期。"
+            },
+            {
+              "id": "qwen-video/happyhorse-1.1-t2v",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期。"
+            },
+            {
+              "id": "qwen-video/happyhorse-1.0-t2v",
+              "billing": "free",
+              "status": "unavailable",
+              "notes": "qwen 免费额度已到期。"
+            }
           ],
           "paid_options": [
-            { "id": "tencent-hunyuan/hy-video1.5", "billing": "paid", "verified": false, "notes": "腾讯混元 Hy-Video1.5，约 0.3 元/秒（来源：C:\\Users\\zhaowei\\Downloads\\不断粮-短视频生产方案-20261219.md，未实测）。" },
-            { "id": "aliyun-wan/480p", "billing": "paid", "verified": false, "notes": "阿里 Wan 480P，约 0.3 元/秒（来源同上，未实测）。" },
-            { "id": "siliconflow/wan2.2", "billing": "paid", "verified": false, "notes": "硅基流动 Wan2.2，约 ¥2/个（来源同上，未实测）。" },
-            { "id": "local/wan2.2-ti2v-5b", "billing": "free", "verified": false, "notes": "本机开源 Wan2.2（Apache-2.0，需自备显卡环境，未接入）。" }
+            {
+              "id": "tencent-hunyuan/hy-video1.5",
+              "billing": "paid",
+              "verified": false,
+              "notes": "腾讯混元 Hy-Video1.5，约 0.3 元/秒（来源：C:\\Users\\zhaowei\\Downloads\\不断粮-短视频生产方案-20261219.md，未实测）。"
+            },
+            {
+              "id": "aliyun-wan/480p",
+              "billing": "paid",
+              "verified": false,
+              "notes": "阿里 Wan 480P，约 0.3 元/秒（来源同上，未实测）。"
+            },
+            {
+              "id": "siliconflow/wan2.2",
+              "billing": "paid",
+              "verified": false,
+              "notes": "硅基流动 Wan2.2，约 ¥2/个（来源同上，未实测）。"
+            },
+            {
+              "id": "local/wan2.2-ti2v-5b",
+              "billing": "free",
+              "verified": false,
+              "notes": "本机开源 Wan2.2（Apache-2.0，需自备显卡环境，未接入）。"
+            }
           ],
           "base_url": "https://tokenexchage.com/v1",
           "alt_base_url": "https://alli.website/v1",
@@ -183,7 +450,10 @@
           "kind": "image",
           "default": null,
           "status": "unavailable_on_gateway",
-          "alternatives": ["mxapi/nano-pro（付费：同 publish 线配图，自有付费 key）", "本机开源生图（免费自部署，未接入）"],
+          "alternatives": [
+            "mxapi/nano-pro（付费：同 publish 线配图，自有付费 key）",
+            "本机开源生图（免费自部署，未接入）"
+          ],
           "notes": [
             "auto/image 11 候选当前全不可用（qwen-image 额度到期、fal 无 key）。"
           ]
@@ -203,14 +473,18 @@
           "kind": "embedding",
           "default": null,
           "status": "unavailable_on_gateway",
-          "notes": ["auto/embed 只有 qwen text-embedding-v4，qwen 额度到期后不可用。"]
+          "notes": [
+            "auto/embed 只有 qwen text-embedding-v4，qwen 额度到期后不可用。"
+          ]
         },
         "rerank": {
           "label": "重排（视频线暂未用）",
           "kind": "rerank",
           "default": null,
           "status": "unavailable_on_gateway",
-          "notes": ["auto/rerank 只有 qwen3-rerank，qwen 额度到期后不可用。"]
+          "notes": [
+            "auto/rerank 只有 qwen3-rerank，qwen 额度到期后不可用。"
+          ]
         }
       }
     }

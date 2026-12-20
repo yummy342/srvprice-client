@@ -177,7 +177,8 @@ test('tick：审批/限速门禁 + 执行流程（stub execFlow，不碰浏览�
   const past = NOW - 60000;
   const q = [
     { id: 'eg-a', key: 'ka', platform: 'douyin', url: URL1, account: 'main', action: 'comment', text: '第一条', approval: 'approved', source: 'manual', status: 'pending', attempts: 0, publish_ts: past, publish_at: '2026-12-20 11:58' },
-    { id: 'eg-b', key: 'kb', platform: 'douyin', url: URL1, account: 'main', action: 'comment', text: '第二条', approval: 'approved', source: 'manual', status: 'pending', attempts: 0, publish_ts: past + 1, publish_at: '2026-12-20 11:58' },
+    // eg-b 比 eg-a 晚 120 秒（> min_interval 90s）：先过「间隔」门，才能测到「同视频限次」门。
+    { id: 'eg-b', key: 'kb', platform: 'douyin', url: URL1, account: 'main', action: 'comment', text: '第二条', approval: 'approved', source: 'manual', status: 'pending', attempts: 0, publish_ts: past + 120000, publish_at: '2026-12-20 12:01' },
     { id: 'eg-c', key: 'kc', platform: 'douyin', url: 'https://www.douyin.com/video/999', account: 'main', action: 'comment', text: '引流文案', approval: 'draft', source: 'discover', status: 'pending', attempts: 0, publish_ts: past, publish_at: '2026-12-20 11:58' },
   ];
   ve.saveQueue(q);
@@ -187,11 +188,13 @@ test('tick：审批/限速门禁 + 执行流程（stub execFlow，不碰浏览�
   const byId = Object.fromEntries(r.results.map((x) => [x.id, x]));
   assert.strictEqual(byId['eg-a'].status, 'done');
   assert.strictEqual(executed.includes('eg-a'), true);
-  // 第二条同视频被限次拦（A 已 done）；draft 引流被审批门禁拦
-  assert.strictEqual(byId['eg-b'].status, 'skipped');
-  assert.match(byId['eg-b'].error, /policy:same_url/);
   assert.strictEqual(byId['eg-c'].status, 'skipped');
-  assert.match(byId['eg-c'].error, /policy:approval/);
+  assert.match(byId['eg-c'].error, /policy:approval/);   // draft 引流被审批门禁拦
+  // 第二条同视频 120 秒后才到点（过了 interval 门）→ 被同视频限次拦（A 已 done）
+  const r2 = await ve.tick({ live: true, now: NOW + 120000, execFlow: async (job) => { executed.push(job.id); return { ok: true }; } });
+  const b2 = r2.results.find((x) => x.id === 'eg-b');
+  assert.strictEqual(b2.status, 'skipped');
+  assert.match(b2.error, /policy:same_url/);
   assert.deepStrictEqual(executed, ['eg-a']);
   const fresh = ve.loadQueue();
   assert.strictEqual(fresh.find((x) => x.id === 'eg-a').status, 'done');
