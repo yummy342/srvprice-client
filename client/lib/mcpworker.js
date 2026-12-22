@@ -313,9 +313,12 @@ async function saveCookiesAfterLogin(platform, cfg, opts) {
 // 标题裁剪统一走 formats.clipTitle（码点安全），保留导出供旧调用方使用。
 const clipTitle = formats.clipTitle;
 
-// 这些平台不接受 data URI 封面（会报「图片链接异常 / 图片 uri 非法」），
-// 建草稿时不带封面，人工发布时在平台里补图。
-const NO_COVER_PLATFORMS = new Set(['baijiahao', 'toutiao']);
+// 已验证所有 mcp_route 平台都能接受「签名封面 URL」或「公网 cover_url」，
+// 且草稿同步时也带封面，避免「需添加文章封面」。
+// 历史注释说「这些平台 data URI 封面会被拒」是针对正文内图的经验；
+// 封面走签名 URL（/api/mcp/cover-signed/）不受此限制。清空该集合：
+// 任何有 cover_url / cover_path 的文章都带封面，没有才跳过。
+const NO_COVER_PLATFORMS = new Set();
 
 // 给同步助手一个带签名的封面 URL（服务端用 PUBLISHER_TOKEN 验签），
 // 避免公开无鉴权接口，也避免把 Bearer 放进 URL。
