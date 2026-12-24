@@ -30,6 +30,12 @@ function toolName(id) {
   return 'srvprice_' + String(id).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 }
 
+// 能力条目可用 tool 字段指向本文件里已显式实现的工具名（如 find_plan / token_plans），
+// 没写 tool 就按 id 推导。
+function capToolName(cap) {
+  return (cap && cap.tool) || toolName(cap && cap.id);
+}
+
 function toolList() {
   const tools = [{
     name: 'srvprice_capabilities',
@@ -37,7 +43,7 @@ function toolList() {
     inputSchema: { type: 'object', properties: {} },
   }, {
     name: 'srvprice_main_features',
-    description: 'MCP 接入后的 7 个主要功能：营销发布新建、免费模型接入、免费额度接入、大模型节省方案、服务器节省方案、域名比价、建站方案；含对应工具与命令。',
+    description: `MCP 接入后的 ${mainFeatures.FEATURES.length} 个主要功能：营销发布新建、免费模型接入、免费额度接入、大模型节省方案、服务器节省方案、域名比价、建站方案；含对应工具与命令。`,
     inputSchema: { type: 'object', properties: {} },
   }, {
     name: 'srvprice_free_summary',
@@ -175,23 +181,20 @@ function toolList() {
     },
   });
   for (const cap of capabilities.list()) {
-    // 大模型节省方案的调用需要 model 参数；与通用能力工具（intent/options）区分开，
-    // 否则 agent 按 schema 发 intent 会被特判 handler 当成缺 model 拒绝。
-    const schema = cap.id === 'model.savings_plan'
-      ? {
-          type: 'object',
-          properties: { model: { type: 'string', description: '模型名，如 qwen4-max / deepseek-v4.1-flash' } },
-          required: ['model'],
-        }
-      : {
-          type: 'object',
-          properties: {
-            intent: { type: 'string', description: '用户原话或这次想达成的目标' },
-            options: { type: 'object', description: '已收集到的槽位，如 platforms/audience/product' },
-          },
-        };
+    const tn = capToolName(cap);
+    // 显式实现的工具（find_plan / token_plans 等）已在上面注册，不重复生成同名的通用工具
+    if (tools.some((t) => t.name === tn)) continue;
+    // 需要特定参数的入口（model.savings_plan / site.guide）把 inputSchema 写在 capabilities.json 里；
+    // 其余用通用 intent/options schema（由 planFor 生成 next_action）。
+    const schema = cap.inputSchema || {
+      type: 'object',
+      properties: {
+        intent: { type: 'string', description: '用户原话或这次想达成的目标' },
+        options: { type: 'object', description: '已收集到的槽位，如 platforms/audience/product' },
+      },
+    };
     tools.push({
-      name: toolName(cap.id),
+      name: tn,
       description: `${cap.name}（${capabilities.statusLabel(cap.status)}）：${cap.one_liner}。`
         + `触发：${(cap.triggers || []).join('、')}。`
         + `人工门：${(cap.human_gates || []).join('、') || '无'}。`
@@ -405,6 +408,20 @@ async function handle(msg) {
         return respond({ ok: false, error: String((e && e.message) || e) }, true);
       }
     }
+    if (name === 'srvprice_site_guide') {
+      try {
+        const sg = require('./siteguide');
+        const r = await sg.guide({ subject: args.subject, goal: args.goal, subject_type: args.subject_type, country: args.country });
+        const payload = Object.assign({}, r);
+        delete payload.text;
+        return { content: [
+          { type: 'text', text: r.text },
+          { type: 'text', text: JSON.stringify(payload, null, 2) }
+        ] };
+      } catch (e) {
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: String((e && e.message) || e) }, null, 2) }] };
+      }
+    }
     if (name === 'srvprice_workflow_run') {
       try {
         const runner = require('./workflowrunner');
@@ -437,7 +454,7 @@ async function handle(msg) {
         return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: e.message }, null, 2) }] };
       }
     }
-    const cap = capabilities.list().find((c) => toolName(c.id) === name);
+    const cap = capabilities.list().find((c) => capToolName(c) === name);
     if (!cap) {
       return { isError: true,
                content: [{ type: 'text',
@@ -448,14 +465,14 @@ async function handle(msg) {
   if (method === 'prompts/list') {
     // 把能力列成「可选项」（客户端会显示为菜单/下拉/slash 列表），用户直接选，不靠触发词。
     return { prompts: capabilities.list().map((c) => ({
-      name: toolName(c.id),
+      name: capToolName(c),
       title: c.name,
       description: `${c.name}（${capabilities.statusLabel(c.status)}）：${c.one_liner}`,
     })) };
   }
   if (method === 'prompts/get') {
     const nm = String((params && params.name) || '');
-    const cap = capabilities.list().find((c) => toolName(c.id) === nm);
+    const cap = capabilities.list().find((c) => capToolName(c) === nm);
     if (!cap) { const e = new Error('unknown prompt: ' + nm); e.code = -32602; throw e; }
     return {
       description: cap.one_liner,
@@ -521,4 +538,4 @@ function serve() {
   return new Promise(() => {}); // 常驻直到 stdin 关闭
 }
 
-module.exports = { serve, toolList, toolName };
+module.exports = { serve, toolList, toolName, capToolName };

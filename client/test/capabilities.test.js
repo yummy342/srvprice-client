@@ -36,7 +36,11 @@ test('capability pipelines point at real files and steps are single-sourced', ()
   const names = mcp.toolList().map((t) => t.name);
   assert.strictEqual(new Set(names).size, names.length, 'MCP tool names must be unique');
   for (const cap of caps.list()) {
-    assert.ok(names.includes(mcp.toolName(cap.id)), `missing tool for ${cap.id}`);
+    assert.ok(names.includes(mcp.capToolName(cap)), `missing tool for ${cap.id}`);
+    // 有显式实现（tool 字段）的能力，不能再多出一个按 id 推导的影子工具
+    if (cap.tool && cap.tool !== mcp.toolName(cap.id)) {
+      assert.ok(!names.includes(mcp.toolName(cap.id)), `shadow tool generated for ${cap.id}: ${mcp.toolName(cap.id)}`);
+    }
   }
 });
 

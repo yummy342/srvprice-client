@@ -110,3 +110,84 @@ test('MCP：srvprice_tokenexchage_market 工具注册（action 必填 + 枚举�
   assert.ok(tool.inputSchema.properties.action.enum.includes('sell'));
   assert.match(tool.description, /直接使用|三条|并列/);
 });
+
+test('MCP：srvprice_site_guide schema 带 subject/goal/country/subject_type，且无影子工具', () => {
+  const r = runMcp([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]);
+  const list = JSON.parse(String(r.stdout).trim().split(/\r?\n/).find(Boolean));
+  const names = list.result.tools.map((t) => t.name);
+  const tool = list.result.tools.find((t) => t.name === 'srvprice_site_guide');
+  assert.ok(tool, 'srvprice_site_guide missing');
+  for (const k of ['subject', 'goal', 'subject_type', 'country']) {
+    assert.ok(tool.inputSchema.properties[k], `site_guide schema missing ${k}`);
+  }
+  for (const shadow of ['srvprice_model_best_plan', 'srvprice_model_tokenexchage_market', 'srvprice_model_find_plan', 'srvprice_model_token_plans']) {
+    assert.ok(!names.includes(shadow), `shadow tool present: ${shadow}`);
+  }
+});
+
+test('MCP：srvprice_find_plan / srvprice_token_plans 调用有真实 handler（离线快照）', () => {
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'srvprice-client.js'), 'mcp', 'serve'], {
+    input: [
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'srvprice_find_plan', arguments: { model: 'qwen-plus' } } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'srvprice_token_plans', arguments: {} } },
+    ].map((x) => JSON.stringify(x)).join('\n') + '\n',
+    encoding: 'utf8', timeout: 30000,
+    env: Object.assign({}, process.env, { SRVPRICE_PLANS_OFFLINE: '1' }),
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const msgs = String(r.stdout || '').trim().split(/\r?\n/).filter(Boolean).map((x) => JSON.parse(x));
+  const a = msgs.find((x) => x.id === 1);
+  const b = msgs.find((x) => x.id === 2);
+  assert.match(a.result.content[0].text, /省钱方案/);
+  assert.ok(Array.isArray(JSON.parse(a.result.content[1].text).matches));
+  assert.match(b.result.content[0].text, /Token Plan/);
+  assert.ok(JSON.parse(b.result.content[1].text).count > 0);
+});
+
+test('MCP：srvprice_site_guide 调用走 siteguide（本地 mock 建小站接口）', async (t) => {
+  const http = require('http');
+  const { spawn } = require('child_process');
+  const json = (res, obj) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(obj)); };
+  const srv = http.createServer((req, res) => {
+    const u = req.url;
+    if (u === '/jxz/api/intent/options') return json(res, {
+      subjects: [{ code: 'hk', label: '香港主体', aliases: ['香港'] }],
+      goals: [{ code: 'store', aliases: ['独立站'] }],
+      subject_types: [{ code: 'company', aliases: ['企业'] }],
+    });
+    if (u === '/jxz/api/catalog/pipeline') return json(res, { version: 'pipe-v1', steps: [] });
+    if (u === '/jxz/api/catalog/compliance-pages?subject=hk') return json(res, { data_date: '2026-12-14', disclaimer: '', pages: [], content_items: [{ key: 'img', label: '商品图权利来源', gate: '上线前必须确认' }] });
+    if (u === '/jxz/api/catalog/specials') return json(res, { data_date: '2026-12-14', checked_range: '', items: [] });
+    if (u === '/jxz/api/catalog/infra') return json(res, { permanent_free: [] });
+    if (u.startsWith('/jxz/api/recommendations')) return json(res, { branch: 'ok', payments: [{ id: 'stripe', name: 'Stripe', desc: 'ok' }], recommended: [], fallback: [], fallback_note: '', recommendable_count: 0, message: '' });
+    if (u === '/jxz/api/meta') return json(res, { data_dates: { templates: '2026-12-14' } });
+    res.statusCode = 404; res.end('not found');
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => srv.close());
+  const baseUrl = 'http://127.0.0.1:' + srv.address().port;
+  // 必须异步 spawn：mock server 在本进程里，spawnSync 会阻塞事件循环导致服务不应答
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'srvprice-client.js'), 'mcp', 'serve'], {
+    env: Object.assign({}, process.env, { SRVPRICE_SITE: baseUrl }),
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'srvprice_site_guide', arguments: { subject: '香港', goal: 'store' } } }) + '\n');
+  const r = await new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+    setTimeout(() => { try { child.kill(); } catch (_) {} resolve({ code: -1, stdout, stderr }); }, 15000);
+  });
+  assert.strictEqual(r.code, 0, r.stderr);
+  const msg = JSON.parse(String(r.stdout).trim().split(/\r?\n/).find(Boolean));
+  assert.ok(msg.result, JSON.stringify(msg.error || {}));
+  assert.match(msg.result.content[0].text, /香港主体/);
+  assert.match(msg.result.content[0].text, /Stripe/);
+  const payload = JSON.parse(msg.result.content[1].text);
+  assert.strictEqual(payload.intent.subject, 'hk');
+  assert.strictEqual(payload.intent.subject_type, null);
+});
+

@@ -1,7 +1,7 @@
-# srvprice-client 现有功能总览（2026-12-13）
+# srvprice-client 现有功能总览（2026-12-25）
 
-> 面向 agent / 用户的稳定功能清单。MCP 工具 16 个；CLI 命令按能力线分组。
-> 当前版本：仓库 0.2.15（npm latest 0.2.14，0.2.15 未发布）。
+> 面向 agent / 用户的稳定功能清单。MCP 工具 25 个；能力注册表 16 项（2026.12.25.1）；CLI 命令按能力线分组。
+> 当前版本：0.2.24（npm 已发布 0.2.24；`site guide` / 注册表补 find_plan·token_plans 已随版发布）。
 
 ## 一句话启动
 
@@ -19,7 +19,7 @@
 4. **大模型节省方案**：指定模型的 5 类省钱方案（免费/资源包/节省计划/市场在售/Token Plan）。工具 `srvprice_find_plan`、`srvprice_model_savings_plan`、`srvprice_token_plans`。
 5. **服务器节省方案**：按配置与三年总成本比价，含新客优惠、续费价与套餐建议。工具 `srvprice_server_compare`、`srvprice_server_purchase`。
 6. **域名比价**：首年/续费/转移价跨注册商比较与购买入口。工具 `srvprice_domain_compare`。
-7. **建站方案**：选型、成本估算与上线检查清单/模板建议（即将上线）。工具 `srvprice_site_guide`。
+7. **建站方案**：按主体与用途给收款渠道、模板建议（未实测如实标注）、上线前检查清单与建站流程（数据来自建小站公开接口）；工具 `srvprice_site_guide`、CLI `site guide --subject hk --goal store`。
 
 ## A. 模型省钱与免费资源（本次重点）
 
@@ -109,4 +109,3 @@ free connect [--vendor x] [--from-vault] [--capture-only] [--dry-run] [--model M
 - AIHubmix：`:free` 模型渠道下线；Poixe：vault key 无效。
 - 千帆：需开通按量后付费（人工计费决定）。
 - 站点侧“有/无推荐链接比价名次一致”的排序隔离测试尚未补。
-- 能力注册表（capabilities）尚未收录 `find_plan`/`token_plans` 两个新能力（工具可用，但 `srvprice_capabilities` 列表里没有）。

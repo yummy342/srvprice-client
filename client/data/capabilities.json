@@ -1,6 +1,6 @@
 {
-  "registry_version": "2026.12.20.2",
-  "updated_at": "2026-12-20",
+  "registry_version": "2026.12.25.1",
+  "updated_at": "2026-12-25",
   "sections": [
     {
       "id": "server",
@@ -163,17 +163,28 @@
       "id": "site.guide",
       "section": "site",
       "name": "建站方案",
-      "one_liner": "从选型到上线前的检查清单与模板建议",
+      "one_liner": "按主体与用途给收款渠道、模板建议（未实测如实标注）、上线前检查清单与建站流程；数据来自建小站公开接口。",
       "triggers": [
         "怎么建站",
         "建站流程",
-        "网站上线"
+        "网站上线",
+        "建站方案",
+        "选模板"
       ],
-      "status": "coming_soon",
+      "status": "beta",
       "needs": [],
       "human_gates": [],
-      "command": "",
-      "demo": ""
+      "command": "srvprice-client site guide --subject <mainland|hk|overseas|unsure> --goal <store|show|blog|docs|cn|ai>",
+      "demo": "srvprice-client site guide --subject hk --goal store",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "subject": { "type": "string", "description": "主体：mainland/hk/overseas/unsure，或中文原值（大陆/香港/海外/还没定）" },
+          "goal": { "type": "string", "description": "用途：store/show/blog/docs/cn/ai，或中文原值（独立站/官网/博客/文档/中文站/AI）" },
+          "subject_type": { "type": "string", "description": "主体类型（可选）：person/company，或中文（个人/企业）" },
+          "country": { "type": "string", "description": "目标国家/地区（可选），如 US" }
+        }
+      }
     },
     {
       "id": "marketing.publish",
@@ -262,10 +273,58 @@
         "payment"
       ],
       "command": "srvprice-client plan find --model <model>",
+      "demo": "srvprice-client plan find --model qwen4-max",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model": { "type": "string", "description": "模型名，如 qwen4-max / deepseek-v4.1-flash" }
+        },
+        "required": ["model"]
+      }
+    },
+    {
+      "id": "model.find_plan",
+      "tool": "srvprice_find_plan",
+      "name": "指定模型找节省方案",
+      "section": "model",
+      "status": "beta",
+      "one_liner": "指定模型 → 5 类节省方案：①免费额度 ②资源包 ③节省计划 ④tokenexchage 其他卖家在售 ⑤Token Plan，附返利与按量价目和先后建议。",
+      "triggers": [
+        "指定模型找方案",
+        "这个模型怎么省钱",
+        "模型价格",
+        "按量价目"
+      ],
+      "human_gates": [
+        "vendor_login",
+        "payment"
+      ],
+      "command": "srvprice-client plan find --model <model>",
       "demo": "srvprice-client plan find --model qwen4-max"
     },
     {
+      "id": "model.token_plans",
+      "tool": "srvprice_token_plans",
+      "name": "选 Token Plan",
+      "section": "model",
+      "status": "beta",
+      "one_liner": "按平台或模型列出可订阅的 Token Plan 套餐、参考价与官方入口（登录/付款由本人完成）。",
+      "triggers": [
+        "选套餐",
+        "订阅套餐",
+        "哪个套餐划算",
+        "token plan 套餐"
+      ],
+      "human_gates": [
+        "vendor_login",
+        "payment"
+      ],
+      "command": "srvprice-client plan token [--platform <platform>] [--model <model>]",
+      "demo": "srvprice-client plan token"
+    },
+    {
       "id": "model.best_plan",
+      "tool": "srvprice_best_plan",
       "name": "模型最优组合",
       "section": "model",
       "status": "beta",
@@ -286,6 +345,7 @@
     },
     {
       "id": "model.tokenexchage_market",
+      "tool": "srvprice_tokenexchage_market",
       "name": "tokenexchage 市场（用/售/买）",
       "section": "model",
       "status": "beta",

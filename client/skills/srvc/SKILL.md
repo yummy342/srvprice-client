@@ -21,7 +21,7 @@ description: srvprice 客户端的一句话入口。用户说 /srvc、srvc、srv
    | 大模型节省方案 | `srvprice_find_plan`（指定模型）/ `srvprice_token_plans`（选套餐） |
    | 服务器节省方案 | `srvprice_server_compare` / `srvprice_server_purchase` |
    | 域名比价 | `srvprice_domain_compare` |
-   | 建站方案 | `srvprice_site_guide`（即将上线） |
+   | 建站方案 | `srvprice_site_guide`（`site guide --subject hk --goal store`；未实测模板会如实标注） |
 3. 硬规则：
    - 登录、验证码、实名、付款、最终发布确认只由用户本人完成。
    - 不得静默带推荐链接；推荐入口必须用户自己点击。

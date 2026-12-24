@@ -363,6 +363,8 @@ async function main() {
       '  prices [--vendor X] [--verified] [--json]',
       '                            网站周快照（30 条优惠价；未复核的会标出来源日期）',
       '  compare <domain> [--json] 域名各渠道首年/续费比价（站点实时接口）',
+      '  site guide --subject <m> --goal <g> [--country US] [--json]',
+      '                            建站方案：按主体/用途给收款渠道、模板建议、上线前检查清单与流程（建小站公开接口）',
       '  purchase list [--provider X]   列出可买套餐',
       '  purchase show <plan-id>        套餐详情（价格、资格、续费、快照日期）',
       '  purchase open <plan-id> --yes  打开厂商官网购买入口（人工付款；不代下单）',
@@ -370,7 +372,7 @@ async function main() {
       '  say "<一句话>" [--run]    意图路由：返回建议命令；--run 直接执行',
       '  freemodel key|copy|status 从 alli 控制台取 freemodel key（只复制，不打印明文）',
       '  tokenexchage market listings|health|subs|offerings  只读查看 tokenexchage 市场',
-      '  quota claim [--vendor X] [--model name ...] [--all-models] [--dry-run] [--keep-tab]  免费额度自动领取（可指定模型/全选）',
+      '  quota claim [--vendor X] [--exclude a,b] [--model name ...] [--all-models] [--dry-run] [--keep-tab]  免费额度自动领取（可指定模型/全选）',
       '  quota models --vendor X  列出可勾选模型 / free_models 免费模型清单（不领取）',
       '  quota reminders [--days N] [--out <file>] [--notify]  免费额度到期提醒（--notify 推送邮件/IM）',
       '  quota publish [--check] [--out <file>]  生成三站共享 canonical 免费额度 JSON',
@@ -3333,6 +3335,34 @@ async function main() {
     return 0;
   }
 
+  // ---- 建站方案（建小站公开接口，只读）：选型 / 收款 / 检查清单 / 流程 ----
+  if (cmd === 'site') {
+    const sub = args[1];
+    if (sub !== 'guide') {
+      console.log('用法：site guide --subject <mainland|hk|overseas|unsure> --goal <store|show|blog|docs|cn|ai> [--country US] [--json]');
+      return 2;
+    }
+    const timeoutMs = Number(val('--timeout', 20000)) || 20000;
+    let r;
+    try {
+      r = await require('../lib/siteguide').guide({
+        subject: val('--subject'),
+        goal: val('--goal'),
+        subject_type: val('--subject-type'),
+        country: val('--country'),
+        timeoutMs,
+      });
+    } catch (e) { console.error(e.message); return 4; }
+    if (has('--json')) {
+      const payload = Object.assign({}, r);
+      delete payload.text;
+      out(payload);
+      return 0;
+    }
+    console.log(r.text);
+    return 0;
+  }
+
   // ---- 购买 pipeline：选机 → 确认 → 付款（人工）→ 接进列表 ----
   if (cmd === 'purchase') {
     const sub = args[1];
@@ -3592,6 +3622,8 @@ async function main() {
     let items = catalog.items;
     const vendor = val('--vendor');
     if (vendor) items = items.filter((x) => x.vendor === vendor);
+    const exclude = new Set(String(val('--exclude', '')).split(',').map((x) => x.trim()).filter(Boolean));
+    if (exclude.size) items = items.filter((x) => !exclude.has(x.vendor));
     if (!items.length) { out({ ok: false, error: '没有匹配的免费额度条目', catalog: catalog.path }); return 4; }
     if (has('--dry-run')) {
       out({

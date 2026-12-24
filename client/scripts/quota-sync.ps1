@@ -40,15 +40,12 @@ if (Test-Path $smtpEnv) {
 
 Log '==== start ===='
 
-& $node "$root\bin\srvprice-client.js" quota claim --all *>> $log
+# tokenhub（腾讯云）/ qianfan（百度千帆）已从每日领取排除：
+# tokenhub 65/65 已领完且控制台登录态会失效，qianfan 卡在「开通按量后付费」需人工决定；
+# 继续跑只会在 bridge Chrome 里留两个登录页标签（needs_login 分支故意保留标签）。
+& $node "$root\bin\srvprice-client.js" quota claim --exclude tokenhub,qianfan *>> $log
 $code = $LASTEXITCODE
 Log ("claim exit " + $code)
-if ($code -ne 0) { $failed = 1 }
-
-# TokenHub：全选领取（已领过的模型为 no-op，新上架免费模型会自动补领）
-& $node "$root\bin\srvprice-client.js" quota claim --vendor tokenhub --all-models *>> $log
-$code = $LASTEXITCODE
-Log ("tokenhub claim exit " + $code)
 if ($code -ne 0) { $failed = 1 }
 
 & $node "$root\bin\srvprice-client.js" quota publish --out $canon *>> $log

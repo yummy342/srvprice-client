@@ -41,9 +41,9 @@ const FEATURES = [
   },
   {
     no: 7, id: 'site.guide', name: '建站方案',
-    desc: '按用途给出建站选型、成本估算与上线前检查清单/模板建议（即将上线）。',
+    desc: '按主体与用途给建站选型/收款渠道、模板建议（未实测如实标注）、上线前检查清单与建站流程；数据来自建小站公开接口。',
     tools: ['srvprice_site_guide'],
-    cli: '（即将上线：选型 + 上线检查清单 + 模板建议）'
+    cli: 'srvprice-client site guide --subject hk --goal store'
   }
 ];
 
