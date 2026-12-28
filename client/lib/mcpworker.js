@@ -318,7 +318,9 @@ const clipTitle = formats.clipTitle;
 // 历史注释说「这些平台 data URI 封面会被拒」是针对正文内图的经验；
 // 封面走签名 URL（/api/mcp/cover-signed/）不受此限制。清空该集合：
 // 任何有 cover_url / cover_path 的文章都带封面，没有才跳过。
-const NO_COVER_PLATFORMS = new Set();
+// 2026-12-28: aliyun 不需要封面（requires.cover=false），且同步助手在阿里云编辑器里上传封面等
+// 「重新上传」按钮 90s 超时 → 把 aliyun 加进来，建草稿/发布时不带封面。
+const NO_COVER_PLATFORMS = new Set(['aliyun']);
 
 // 给同步助手一个带签名的封面 URL（服务端用 PUBLISHER_TOKEN 验签），
 // 避免公开无鉴权接口，也避免把 Bearer 放进 URL。

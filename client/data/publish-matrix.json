@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-08",
+  "updated_at": "2026-12-28",
   "platforms": {
     "csdn": {
       "name": "CSDN",
@@ -141,7 +141,7 @@
         "tags": false
       },
       "login_url": "https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog",
-      "editor_url": "https://weibo.com/ttarticle/publish/initial",
+      "editor_url": "https://card.weibo.com/article/v5/editor",
       "draft_url": "https://card.weibo.com/article/v5/editor",
       "article_url_re": "https?://weibo\\.com/ttarticle/p/show\\?id=\\d+",
       "flow": "weibo.publish"
