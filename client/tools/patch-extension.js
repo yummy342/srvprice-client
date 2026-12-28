@@ -33,6 +33,10 @@ const KNOWN_INPUTS = {
   },
 };
 
+// 2026-12-28：同步助手腾讯云标签关键词表（Td）从 6 组扩到 15 组，srvprice 内容线能匹配到标签。
+const TENCENT_TAGS_FROM = "Td=[{pattern:/\\b(aigc|ai|llm|gpt|chatgpt|codex|claude|agent|rag)\\b|人工智能|机器学习|深度学习|大模型/i,keyword:\"AIGC\"},{pattern:/\\bpython\\b/i,keyword:\"Python\"},{pattern:/\\b(java|spring)\\b/i,keyword:\"Java\"},{pattern:/\\b(typescript|javascript|react|vue)\\b|前端/i,keyword:\"JavaScript\"},{pattern:/\\b(kubernetes|k8s|docker|linux|devops|sre)\\b|运维/i,keyword:\"运维\"},{pattern:/\\b(mysql|redis|sql|mongodb)\\b|数据库/i,keyword:\"数据库\"}];";
+const TENCENT_TAGS_TO = "Td=[{pattern:/\\b(aigc|ai|llm|gpt|chatgpt|codex|claude|agent|rag)\\b|人工智能|机器学习|深度学习|大模型/i,keyword:\"AIGC\"},{pattern:/\\bpython\\b/i,keyword:\"Python\"},{pattern:/\\b(java|spring)\\b/i,keyword:\"Java\"},{pattern:/\\b(typescript|javascript|react|vue)\\b|前端/i,keyword:\"JavaScript\"},{pattern:/\\b(kubernetes|k8s|docker|linux|devops|sre)\\b|运维/i,keyword:\"运维\"},{pattern:/\\b(mysql|redis|sql|mongodb)\\b|数据库/i,keyword:\"数据库\"},{pattern:/云服务器|轻量应用服务器|独立服务器|服务器/i,keyword:\"云服务器\"},{pattern:/域名|域名注册|域名解析|CNAME|NS记录/i,keyword:\"域名\"},{pattern:/\\bDNS\\b|DNSPod|MX记录|TXT记录|SPF|DKIM/i,keyword:\"DNS\"},{pattern:/\\bSSL\\b|TLS|HTTPS|SSL证书|证书/i,keyword:\"SSL\"},{pattern:/建站|建小站|模板库|模板/i,keyword:\"建站\"},{pattern:/网站|独立站|站点/i,keyword:\"网站\"},{pattern:/ICP备案|备案/i,keyword:\"ICP备案\"},{pattern:/云计算|云主机|云产品/i,keyword:\"云计算\"},{pattern:/\\bHTTPS\\b/i,keyword:\"HTTPS\"}];";
+
 const PATCHES = [
   {
     id: 'publish-draft-false',
@@ -66,6 +70,12 @@ const PATCHES = [
     from: 'supports:s.supports.filter(n=>n!=="publish"&&n!=="schedule")',
     to: 'supports:s.supports',
   },
+  {
+    id: 'tencent-tags',
+    from: TENCENT_TAGS_FROM,
+    to: TENCENT_TAGS_TO,
+    expect_old_absent: true,
+  },
 ];
 
 function sha256(buf) {
@@ -97,7 +107,7 @@ function count(haystack, needle) {
 }
 
 function verifyPatched(text) {
-  // marker 存在 + 四个后置条件都成立
+  // marker 存在 + 五个后置条件都成立
   const checks = [];
   checks.push({ id: 'marker', ok: text.includes(MARKER) });
   checks.push({
@@ -117,6 +127,7 @@ function verifyPatched(text) {
     id: 'expose-publish',
     ok: text.includes('supports:s.supports,') || text.includes('supports:s.supports})'),
   });
+  checks.push({ id: 'tencent-tags', ok: text.includes(TENCENT_TAGS_TO) });
   return { ok: checks.every((c) => c.ok), checks };
 }
 

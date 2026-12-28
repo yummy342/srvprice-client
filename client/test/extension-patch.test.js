@@ -46,3 +46,16 @@ test('补丁后的 bundle 语法有效', () => {
   const r = spawnSync(process.execPath, ['--check', bundle], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
 });
+
+test('腾讯云标签关键词表被破坏时 --check 失败', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'extension', 'dist', 'background', 'index.js'), 'utf8');
+  assert.ok(src.includes('keyword:"ICP备案"'));
+  const broken = src.replace('keyword:"ICP备案"', 'keyword:"__removed__"');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spc-ext-tags-'));
+  fs.mkdirSync(path.join(dir, 'dist', 'background'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ version: require('../package.json').version }));
+  fs.writeFileSync(path.join(dir, 'dist', 'background', 'index.js'), broken);
+  const r = run(['--check', '--root', dir]);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(String(r.stderr || ''), /已标记补丁但校验失败/);
+});

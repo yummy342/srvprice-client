@@ -444,3 +444,33 @@ test('waitHuman: prompt 注入失败且无 autoCheck → 立即 prompt_failed', 
   assert.equal(r.ok, false);
   assert.equal(r.reason, 'prompt_failed');
 });
+
+test('aliyun 无条件不带封面（有公网 cover_url 也不带）；其他平台照常带', async () => {
+  const synced = [];
+  const runFor = async (platform, cfgs, taskResults) => {
+    let calls = 0;
+    const { opts } = baseOpts({ autoPublish: false, loadFlow: () => null });
+    opts.mcp = {
+      checkAuth: async () => ({ authenticated: true }),
+      syncArticle: async ({ article }) => { synced.push(article); return { status: 'preparing' }; },
+      getSyncTask: async () => {
+        calls += 1;
+        return calls === 1 ? null : { status: 'completed', results: taskResults };
+      },
+    };
+    await worker.processBatch({
+      batch: { article_id: 'ac1', jobs: [{ id: 'jc1', platform, attempts: 1 }] },
+      article: { id: 'ac1', title: '标题', body_md: '正文', cover_url: 'https://example.com/c.jpg', meta: {} },
+      platform_configs: cfgs,
+    }, opts);
+  };
+  await runFor('aliyun',
+    { aliyun: { name: '阿里云', title_max: 100, article_url_re: 'https://developer\.aliyun\.com/article/\d+' } },
+    [{ platform: 'aliyun', success: true, articleUrl: 'https://developer.aliyun.com/article/1', draftOnly: true }]);
+  assert.equal(synced.length, 1);
+  assert.equal(synced[0].cover, undefined, 'aliyun 有 cover_url 也不应带封面');
+  synced.length = 0;
+  await runFor('juejin', CONFIG, [TASK_DRAFT.results[0]]);
+  assert.equal(synced.length, 1);
+  assert.equal(synced[0].cover, 'https://example.com/c.jpg', '其他平台有公网 cover_url 照常带封面');
+});

@@ -314,12 +314,10 @@ async function saveCookiesAfterLogin(platform, cfg, opts) {
 const clipTitle = formats.clipTitle;
 
 // 已验证所有 mcp_route 平台都能接受「签名封面 URL」或「公网 cover_url」，
-// 且草稿同步时也带封面，避免「需添加文章封面」。
-// 历史注释说「这些平台 data URI 封面会被拒」是针对正文内图的经验；
-// 封面走签名 URL（/api/mcp/cover-signed/）不受此限制。清空该集合：
-// 任何有 cover_url / cover_path 的文章都带封面，没有才跳过。
-// 2026-12-28: aliyun 不需要封面（requires.cover=false），且同步助手在阿里云编辑器里上传封面等
-// 「重新上传」按钮 90s 超时 → 把 aliyun 加进来，建草稿/发布时不带封面。
+// 且草稿同步时也带封面，避免「需添加文章封面」。封面走签名 URL（/api/mcp/cover-signed/）不受 data URI 限制。
+// 例外：NO_COVER_PLATFORMS 里的平台无条件不带封面（不论文章有没有公网 cover_url）。
+// 2026-12-28: aliyun 不需要封面（publish-matrix requires.cover=false），且同步助手在阿里云编辑器里
+// 上传封面等「重新上传」按钮 90s 超时 → aliyun 在集合里，建草稿/发布都跳过封面。
 const NO_COVER_PLATFORMS = new Set(['aliyun']);
 
 // 给同步助手一个带签名的封面 URL（服务端用 PUBLISHER_TOKEN 验签），
@@ -737,11 +735,11 @@ async function processBatch(payload, opts) {
       const tm = Number((cfgs[j.platform] || {}).title_max || conf.title_max) || 100;
       const format = conf.format === 'plain' ? 'plain' : 'markdown';
       const xp = extPlatform(j, cfgs);
-      // 只有「没有公网封面 URL」时才对这些平台跳过封面（data URI 会被平台拒）；
-      // 配了公开 cover_url 时照常带封面，避免「需添加文章封面」。
+      // NO_COVER_PLATFORMS 里的平台无条件跳过封面；其他平台配了公开 cover_url 时照常带封面，
+      // 避免「需添加文章封面」。
       const publicCover = /^https?:\/\//i.test(String(article.cover_url || ''));
-      const noCover = !publicCover
-        && (NO_COVER_PLATFORMS.has(xp) || NO_COVER_PLATFORMS.has(j.platform));
+      const forceNoCover = NO_COVER_PLATFORMS.has(xp) || NO_COVER_PLATFORMS.has(j.platform);
+      const noCover = forceNoCover || !publicCover;
       const key = tm + '|' + format + '|' + (noCover ? '0' : '1')
         + (hasInlineImages ? '|' + xp : '');
       if (!groups.has(key)) groups.set(key, { tm, format, cover: !noCover, jobs: [] });
