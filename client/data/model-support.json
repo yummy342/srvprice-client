@@ -1,9 +1,9 @@
 {
   "schema_version": "model-support/v1",
   "version": "2026-12-20.5",
-  "updated_at": "2026-12-20",
-  "verified_at": "2026-12-20",
-  "note": "publish / video 两条线的模型支持包：每条线每个角色该调哪个模型/别名、按什么顺序兜底、怎么鉴权、当前是否可用。边界：srvprice = cookie（账号 cookie 快照/保活/转移/上报）；tokenexchage = 模型路由（本包远端 canonical 与路由面归 tokenexchage.com）。可用性以 verified_at 当天的实测与网关目录为准（不保证实时）；模型名是网关别名或平台模型名，不是密钥。模型包同时包含免费源与付费项：billing=free 为免费额度/公益站/活动免费（有日/周限或限流），billing=paid 为需充值或按量计费；roles[].paid_options 列出该角色的付费获取方式。",
+  "updated_at": "2026-12-28",
+  "verified_at": "2026-12-28",
+  "note": "publish / video 两条线的模型支持包：每条线每个角色该调哪个模型/别名、按什么顺序兜底、怎么鉴权、当前是否可用。边界：srvprice = cookie（账号 cookie 快照/保活/转移/上报）；tokenexchage = 模型路由（本包远端 canonical 与路由面归 tokenexchage.com）。可用性以 verified_at 当天的实测与网关目录为准（不保证实时）；模型名是网关别名或平台模型名，不是密钥。模型包同时包含免费源与付费项：billing=free 为免费额度/公益站/活动免费（有日/周限或限流），billing=paid 为需充值或按量计费；roles[].paid_options 列出该角色的付费获取方式。2026-12-28 对账（tools/check-model-support.js）：两面网关目录各缺 video 候选 52pojie/mimo-v2.5-tts、52pojie/cogvideox-flash（目录已无此 id），其余引用 25 个模型/别名一致；两条候选暂留表中，用时以网关可调用清单为准。",
   "billing_legend": {
     "free": "免费源（免费额度/公益站/活动免费；有日限/周限或限流，可能随时到期或限速）",
     "paid": "付费（需充值 key 或按量/按次计费；价格以渠道页面为准）",

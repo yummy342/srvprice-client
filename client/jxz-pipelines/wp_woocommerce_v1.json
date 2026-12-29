@@ -1,0 +1,12 @@
+{
+  "ref": "wp_woocommerce_v1",
+  "title": "WordPress + WooCommerce 裸机基线",
+  "kind": "checkout",
+  "stack": "wordpress",
+  "pins": { "php": "8.4", "mariadb": "10.11", "mysql": "8.4", "wordpress": "7.2", "woocommerce": "11.4.1", "wp_cli": "2.11.0" },
+  "baseline": { "min_cores": 2, "min_mem_mb": 3584, "min_disk_free_mb": 20000 },
+  "needs": ["ssh"],
+  "deploy_script": "scripts/wp_woocommerce_v1_deploy.sh",
+  "default_web_root": "/var/www/jxz-site",
+  "notes": "低于基线预检停下（不降级交付）；先在服务器做部署前快照（回滚点），再用 WP-CLI 固定管路安装。DB 口令在服务器端生成、不落日志。"
+}

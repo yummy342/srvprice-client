@@ -1,0 +1,15 @@
+{
+  "ref": "static_hugo_v1",
+  "title": "Hugo 静态站（隔离构建）",
+  "kind": "static",
+  "stack": "hugo",
+  "pins": { "hugo": "0.140.0" },
+  "build": {
+    "bin_env": "JXZ_HUGO_BIN",
+    "bin_default": "hugo",
+    "build_args": ["--minify"],
+    "out_dir": "public",
+    "exclude_on_copy": ["node_modules", ".git", "public", "resources"]
+  },
+  "notes": "Hugo 锁版本（>= pin）；隔离构建；产物算哈希清单，保留上一版快照供回滚。"
+}

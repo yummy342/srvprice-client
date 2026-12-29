@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "template_id": "astropaper",
+  "name": "AstroPaper",
+  "pipeline_ref": "static_astro_v1",
+  "kind": "static",
+  "stack": "astro",
+  "upstream": {
+    "repo": "https://github.com/satnaing/astro-paper",
+    "commit": "217c4e3362aa481951a6e1cc8ebde4a468f1074c"
+  },
+  "pins": {
+    "node": "22.23.4",
+    "package_manager": "pnpm@9.15.9"
+  },
+  "commands": {
+    "install": [
+      "pnpm",
+      "install",
+      "--frozen-lockfile"
+    ],
+    "pre_build_remove": [
+      "src/pages/og.png.ts",
+      "src/pages/posts/[...slug]/index.png.ts"
+    ],
+    "build": [
+      "pnpm",
+      "exec",
+      "astro",
+      "build"
+    ],
+    "out_dir": "dist",
+    "note": "构建前删掉两个依赖 Google Fonts 字体数据的 og 图片路由（连不上 Google 会整站失败）",
+    "patch_ops": [
+      {
+        "op": "remove",
+        "paths": [
+          "src/pages/og.png.ts",
+          "src/pages/posts/[...slug]/index.png.ts"
+        ]
+      },
+      {
+        "op": "copy_asset",
+        "from": "google-sans-code-latin-wght-normal.woff2",
+        "to": "src/assets/fonts/google-sans-code-latin-wght-normal.woff2"
+      },
+      {
+        "op": "replace",
+        "file": "astro.config.ts",
+        "find": "  fonts: [\n    {\n      name: \"Google Sans Code\",\n      cssVariable: \"--font-google-sans-code\",\n      provider: fontProviders.google(),\n      fallbacks: [\"monospace\"],\n      weights: [300, 400, 500, 600, 700],\n      styles: [\"normal\", \"italic\"],\n      formats: [\"woff\", \"ttf\"],\n    },\n  ],",
+        "replace": "  fonts: [\n    {\n      name: \"Google Sans Code\",\n      cssVariable: \"--font-google-sans-code\",\n      provider: fontProviders.local(),\n      fallbacks: [\"monospace\"],\n      options: {\n        variants: [\n          { src: [\"./src/assets/fonts/google-sans-code-latin-wght-normal.woff2\"], weight: \"300 700\", style: \"normal\" },\n        ],\n      },\n    },\n  ],",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "src/layouts/Layout.astro",
+        "find": "    <Font\n      cssVariable=\"--font-google-sans-code\"\n      preload={[{ subset: \"latin\", weight: 400, style: \"normal\" }]}\n    />",
+        "replace": "    <Font cssVariable=\"--font-google-sans-code\" />",
+        "count": 1
+      }
+    ]
+  },
+  "init": {
+    "site_url": true,
+    "language": true,
+    "notes": "初始化写用户域名/站点配置",
+    "ops": [
+      {
+        "op": "replace",
+        "file": "astro-paper.config.ts",
+        "find": "url: \"https://astro-paper.pages.dev/\"",
+        "replace": "url: \"{{site_url}}\"",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "astro-paper.config.ts",
+        "find": "title: \"AstroPaper\"",
+        "replace": "title: \"{{site_title}}\"",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "astro-paper.config.ts",
+        "find": "lang: \"en\"",
+        "replace": "lang: \"{{language}}\"",
+        "count": 1
+      }
+    ],
+    "verified_at": "2026-12-29",
+    "method": "init_ops 写 {{site_url}}/{{site_title}}/{{language}}（runner 在隔离构建副本上执行，不改用户源）"
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "字体本地化 + 删两个 og 路由；--network none 构建 45 页 10.77s 通过（2026-12-29）",
+    "verified": true,
+    "verified_at": "2026-12-29",
+    "method": "165 docker --network none node:22-bookworm-slim（Hugo 用 v0.166.0 extended 二进制）；依赖在线装好后删 dist 断网重跑",
+    "patches": [
+      "pre_build_remove: src/pages/og.png.ts、src/pages/posts/[...slug]/index.png.ts",
+      "字体本地化：src/assets/fonts/google-sans-code-latin-wght-normal.woff2 + fontProviders.local()（variants weight 300 700 normal）",
+      "Layout.astro <Font> 去掉 preload subset（本地字体无 subset）"
+    ]
+  },
+  "runtime_external": [
+    {
+      "what": "Google Fonts 字体数据（src/pages/og.png.ts 等 og 图片路由）",
+      "when": "构建时",
+      "fallback": "默认移除/关闭这两个 og 路由（已验证），或字体本地化"
+    }
+  ],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/astropaper.json",
+    "built_at": "2026-12-25",
+    "note": "45 页静态构建通过（2m31s）；1280x800 预览截图"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": true,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "muse 首批 8 套之一；要求 Node >= 22.23.4。"
+}

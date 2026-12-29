@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "template_id": "astrowind",
+  "name": "AstroWind",
+  "pipeline_ref": "static_astro_v1",
+  "kind": "static",
+  "stack": "astro",
+  "upstream": {
+    "repo": "https://github.com/arthelokyo/astrowind",
+    "commit": "14e1a691f80548dcc36370847b1a02c0d0b12821"
+  },
+  "pins": {
+    "node": "22.22.3",
+    "astro": "7",
+    "tailwind": "4"
+  },
+  "commands": {
+    "install": [
+      "npm",
+      "ci"
+    ],
+    "build": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "out_dir": "dist",
+    "note": "证据里 npm ci && npm run build 39 页通过；muse 实测默认构建去外网拉字体，离线会产物为零 → 需字体本地化或默认关",
+    "patch_ops": [
+      {
+        "op": "copy_asset",
+        "from": "inter-latin-wght-normal.woff2",
+        "to": "src/assets/fonts/inter-latin-wght-normal.woff2"
+      },
+      {
+        "op": "replace",
+        "file": "astro.config.ts",
+        "find": "  fonts: [\n    {\n      provider: fontProviders.fontsource(),\n      name: 'Inter',\n      cssVariable: '--font-inter',\n      weights: ['100 900'],\n      styles: ['normal'],\n      subsets: ['latin'],\n      fallbacks: ['sans-serif'],\n    },\n  ],",
+        "replace": "  fonts: [\n    {\n      provider: fontProviders.local(),\n      name: 'Inter',\n      cssVariable: '--font-inter',\n      fallbacks: ['sans-serif'],\n      options: {\n        variants: [\n          { src: ['./src/assets/fonts/inter-latin-wght-normal.woff2'], weight: '100 900', style: 'normal' },\n        ],\n      },\n    },\n  ],",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "src/components/widgets/Hero.astro",
+        "find": "...(imageWhole ? { inferSize: true, layout: 'none' } : { width: 1024, height: 576 })",
+        "replace": "...{ width: 1024, height: 576 }",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "src/components/widgets/Hero2.astro",
+        "find": "...(imageWhole ? { inferSize: true, layout: 'none' } : { width: 600, height: 600 })",
+        "replace": "...{ width: 600, height: 600 }",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "src/utils/images.ts",
+        "find": "      if (!resolved) return { url: '' };\n\n      // Generate an optimized JPG via Astro's image service (Sharp by default).",
+        "replace": "      if (!resolved) return { url: '' };\n\n      // 离线构建：远程图片跳过 getImage（构建期不 fetch 外网），沿用原 URL\n      if (typeof resolved === 'string' && /^https?:\\/\\//i.test(resolved)) {\n        return { url: resolved, width: OG_WIDTH, height: OG_HEIGHT };\n      }\n\n      // Generate an optimized JPG via Astro's image service (Sharp by default).",
+        "count": 1
+      },
+      {
+        "op": "regex_replace",
+        "files": [
+          "src/pages/homes/startup.astro",
+          "src/pages/homes/mobile-app.astro",
+          "src/pages/landing/lead-generation.astro"
+        ],
+        "pattern": "https://cdn\\.pixabay\\.com/[^\\s'\"()<>]+",
+        "replace": "/images/placeholder.png"
+      },
+      {
+        "op": "copy_asset",
+        "from": "placeholder.png",
+        "to": "public/images/placeholder.png"
+      }
+    ]
+  },
+  "init": {
+    "site_url": true,
+    "language": false,
+    "notes": "初始化写站点域名",
+    "ops": [
+      {
+        "op": "replace",
+        "file": "src/config.yaml",
+        "find": "  site: 'https://astrowind.vercel.app'",
+        "replace": "  site: '{{site_url}}'",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "src/config.yaml",
+        "find": "site_name: AstroWind",
+        "replace": "site_name: {{site_title}}",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "src/config.yaml",
+        "find": "language: en",
+        "replace": "language: {{language}}",
+        "count": 1
+      }
+    ],
+    "verified_at": "2026-12-29",
+    "method": "init_ops 写 {{site_url}}/{{site_title}}/{{language}}（runner 在隔离构建副本上执行，不改用户源）"
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "字体本地化 + inferSize 改固定尺寸 + 远程 OG 跳过 getImage + pixabay 换本地占位；--network none 构建 39 页 8.59s 通过（2026-12-29；2 条 astro-embed 外链 fetch 失败日志非致命）",
+    "verified": true,
+    "verified_at": "2026-12-29",
+    "method": "165 docker --network none node:22-bookworm-slim（Hugo 用 v0.166.0 extended 二进制）；依赖在线装好后删 dist 断网重跑",
+    "patches": [
+      "字体本地化：src/assets/fonts/inter-latin-wght-normal.woff2 + fontProviders.local()（variants weight 100 900 normal）",
+      "Hero.astro / Hero2.astro 的 inferSize 分支改固定尺寸 1024x576 / 600x600",
+      "src/utils/images.ts adaptOpenGraphImages：远程 http(s) 图片跳过 getImage，沿用原 URL",
+      "3 处 cdn.pixabay.com 远程 logo → /images/placeholder.png（Brands 已给 width/height=120x48）"
+    ]
+  },
+  "runtime_external": [
+    {
+      "what": "构建时拉取 Google Fonts 字体",
+      "when": "构建时",
+      "fallback": "字体本地化或默认关（待补测）"
+    }
+  ],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/astrowind.json",
+    "built_at": "2026-12-25",
+    "note": "39 页静态构建通过（12.42s）；1280x800 预览截图"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": true,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "muse 首批 8 套之一；Node>=22.22.3。"
+}

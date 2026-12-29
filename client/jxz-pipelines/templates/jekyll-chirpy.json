@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "template_id": "jekyll-chirpy",
+  "name": "Jekyll Chirpy",
+  "pipeline_ref": "static_jekyll_preexist_ruby_v1",
+  "kind": "static",
+  "stack": "jekyll",
+  "upstream": {
+    "repo": "https://github.com/cotes2020/jekyll-theme-chirpy",
+    "commit": "ae1057257b3927d6474deb549bdfafa71244e080"
+  },
+  "pins": {
+    "ruby": "3.3"
+  },
+  "commands": {
+    "install_pre": [
+      [
+        "bundle",
+        "config",
+        "set",
+        "--local",
+        "path",
+        "vendor/bundle"
+      ]
+    ],
+    "install": [
+      "bundle",
+      "install"
+    ],
+    "build": [
+      "bundle",
+      "exec",
+      "jekyll",
+      "build",
+      "--baseurl",
+      ""
+    ],
+    "out_dir": "_site",
+    "note": "上游仓库自带站点与 Gemfile；python3/Node 依赖项打包：bundle install && bundle exec jekyll build --baseurl \"\"；模板包把 bundle config 拆到 install_pre、bundle install 放 install（2026-12-29）"
+  },
+  "init": {
+    "site_url": true,
+    "language": true,
+    "notes": "初始化写用户域名/站点名/语言（_config.yml 的 url / title / lang）",
+    "ops": [
+      {
+        "op": "replace",
+        "file": "_config.yml",
+        "find": "url: \"\"\n\ngithub:",
+        "replace": "url: \"{{site_url}}\"\n\ngithub:"
+      },
+      {
+        "op": "replace",
+        "file": "_config.yml",
+        "find": "title: Chirpy # the main title",
+        "replace": "title: {{site_title}} # the main title"
+      },
+      {
+        "op": "replace",
+        "file": "_config.yml",
+        "find": "lang: en\n",
+        "replace": "lang: zh-CN\n"
+      }
+    ]
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "断网复跑 2026-12-29：ruby:3.3-bookworm 容器在线 bundle install 装进 vendor/bundle → 删 _site → --network none 重跑 bundle exec jekyll build --baseurl \"\" → 17 页通过",
+    "verified": true,
+    "verified_at": "2026-12-29",
+    "method": "165 docker ruby:3.3-bookworm --network none"
+  },
+  "runtime_external": [
+    {
+      "what": "Ruby 3.3 环境 + RubyGems 依赖",
+      "when": "构建时",
+      "fallback": "预装 Ruby 并 vendor/bundle"
+    }
+  ],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/jekyll-chirpy.json",
+    "built_at": "2026-12-25",
+    "note": "ruby:3.3-bookworm 容器 bundle install + jekyll build 通过",
+    "t45_ref": "jxz-verify-20261223/t45-pipelines-20261229/summary.md",
+    "t45_note": "2026-12-29 165 ruby:3.3 容器断网复跑 17 页通过；init ops（url/title/lang）对上游 _config.yml 实测 3/3 命中"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": true,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "二期；管线 static_jekyll_preexist_ruby_v1 已定义（2026-12-29；本机预装 Ruby 3.3 + bundler，preflight 校验）。"
+}

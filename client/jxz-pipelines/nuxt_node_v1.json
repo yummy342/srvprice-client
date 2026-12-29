@@ -1,0 +1,15 @@
+{
+  "ref": "nuxt_node_v1",
+  "title": "Nuxt 应用（Node 22，隔离构建）",
+  "kind": "static",
+  "stack": "nuxt",
+  "pins": { "node": "22" },
+  "build": {
+    "install": ["npm", "install"],
+    "install_fallback": ["npm", "install", "--no-audit", "--no-fund"],
+    "build": ["npm", "run", "build"],
+    "out_dir": ".output",
+    "exclude_on_copy": ["node_modules", ".git", ".output", ".nuxt", "dist"]
+  },
+  "notes": "锁 Node 22；隔离构建（npm install → nuxt build，产物 .output）；产物算哈希清单，保留上一版快照供回滚。"
+}

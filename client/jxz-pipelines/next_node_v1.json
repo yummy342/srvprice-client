@@ -1,0 +1,15 @@
+{
+  "ref": "next_node_v1",
+  "title": "Next.js 应用（Node 20，隔离构建；官方镜像模板走 docker 冒烟）",
+  "kind": "static",
+  "stack": "next",
+  "pins": { "node": "20" },
+  "build": {
+    "install": ["npm", "ci"],
+    "install_fallback": ["npm", "install", "--no-audit", "--no-fund"],
+    "build": ["npm", "run", "build"],
+    "out_dir": ".next",
+    "exclude_on_copy": ["node_modules", ".git", ".next", "out"]
+  },
+  "notes": "锁 Node 20；隔离构建（npm ci → next build，产物 .next）；模板包 commands.build 以 docker 开头的（NextChat 官方镜像等价验收）走服务冒烟：docker run -d + HTTP 探活 + 收尾删容器。"
+}

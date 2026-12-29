@@ -1,0 +1,13 @@
+{
+  "name": "jxz-nuxt-ui-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nuxt build",
+    "preview": "node .output/server/index.mjs"
+  },
+  "dependencies": {
+    "nuxt": "4.7.1",
+    "@nuxt/ui": "^4"
+  }
+}

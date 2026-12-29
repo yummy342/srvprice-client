@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "template_id": "just-the-docs",
+  "name": "Just the Docs",
+  "pipeline_ref": "static_jekyll_preexist_ruby_v1",
+  "kind": "static",
+  "stack": "jekyll",
+  "upstream": {
+    "repo": "https://github.com/just-the-docs/just-the-docs",
+    "commit": "e390a7f2d5057de5c82b95f384ee9f0e72d3495a"
+  },
+  "pins": {
+    "ruby": "3.3"
+  },
+  "commands": {
+    "install_pre": [
+      [
+        "bundle",
+        "config",
+        "set",
+        "--local",
+        "path",
+        "vendor/bundle"
+      ],
+      [
+        "bundle",
+        "config",
+        "set",
+        "--local",
+        "without",
+        "development test"
+      ]
+    ],
+    "install": [
+      "bundle",
+      "install"
+    ],
+    "build": [
+      "bundle",
+      "exec",
+      "jekyll",
+      "build",
+      "--baseurl",
+      ""
+    ],
+    "out_dir": "_site",
+    "note": "bundle install 排除 development/test 组（避免 selenium 等测试依赖）；模板包把 bundle config 拆到 install_pre、bundle install 放 install（2026-12-29）；模板包 install_pre 拆成两条 bundle config（path vendor/bundle + without \"development test\"），bundle install 放 install（2026-12-29）"
+  },
+  "init": {
+    "site_url": true,
+    "language": false,
+    "notes": "初始化写用户域名/站点名（_config.yml 的 url / title）；Just the Docs 配置里没有独立语言字段",
+    "ops": [
+      {
+        "op": "replace",
+        "file": "_config.yml",
+        "find": "title: Just the Docs\ndescription:",
+        "replace": "title: {{site_title}}\ndescription:"
+      },
+      {
+        "op": "replace",
+        "file": "_config.yml",
+        "find": "url: \"https://just-the-docs.com\" # the base hostname",
+        "replace": "url: \"{{site_url}}\" # the base hostname"
+      }
+    ]
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "断网复跑 2026-12-29：ruby:3.3-bookworm 容器在线 bundle install（without development test）→ 删 _site → --network none 重跑 bundle exec jekyll build --baseurl \"\" → 47 页通过（GitHub Metadata 提示无网络，不影响构建）",
+    "verified": true,
+    "verified_at": "2026-12-29",
+    "method": "165 docker ruby:3.3-bookworm --network none"
+  },
+  "runtime_external": [
+    {
+      "what": "Ruby 3.3 环境 + RubyGems 依赖",
+      "when": "构建时",
+      "fallback": "预装 Ruby 并 vendor/bundle"
+    }
+  ],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/just-the-docs.json",
+    "built_at": "2026-12-25",
+    "note": "ruby:3.3-bookworm 容器 bundle install（排除 dev/test）+ jekyll build 通过",
+    "t45_ref": "jxz-verify-20261223/t45-pipelines-20261229/summary.md",
+    "t45_note": "2026-12-29 165 ruby:3.3 容器断网复跑 47 页通过；init ops（url/title）对上游 _config.yml 实测 2/2 命中"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": true,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "二期；管线 static_jekyll_preexist_ruby_v1 已定义（2026-12-29；本机预装 Ruby 3.3 + bundler，preflight 校验）。"
+}

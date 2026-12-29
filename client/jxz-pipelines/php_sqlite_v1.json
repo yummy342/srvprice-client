@@ -1,0 +1,14 @@
+{
+  "ref": "php_sqlite_v1",
+  "title": "PHP + SQLite（内置服务器，隔离冒烟）",
+  "kind": "static",
+  "stack": "php_sqlite",
+  "pins": { "php": "8.4", "extensions": ["pdo_sqlite", "mbstring", "gd"] },
+  "service": {
+    "type": "php_sqlite",
+    "host_port": 18080,
+    "health_path": "/install.php",
+    "startup_timeout_s": 20
+  },
+  "notes": "不构建：复制模板源目录到隔离目录，用 php -S 127.0.0.1:<port> -t <dir> 起内置服务器，探活 GET /install.php 200 后关掉；安装向导（Pdo_SQLite → 管理员）与 SQLite 开发库只做验收用，非生产配置。preflight 校验 php >= 8.4 与 pdo_sqlite/mbstring/gd 扩展。"
+}

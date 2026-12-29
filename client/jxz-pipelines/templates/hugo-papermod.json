@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "template_id": "hugo-papermod",
+  "name": "Hugo PaperMod",
+  "pipeline_ref": "static_hugo_v1",
+  "kind": "static",
+  "stack": "hugo",
+  "upstream": {
+    "repo": "https://github.com/adityatelange/hugo-PaperMod",
+    "commit": "e7295f36c2a2746245332ee57c06ff99afb64e98"
+  },
+  "pins": {
+    "hugo": "0.166.0",
+    "hugo_variant": "extended",
+    "lang": "zh-cn"
+  },
+  "commands": {
+    "install": null,
+    "build": [
+      "hugo",
+      "--minify"
+    ],
+    "out_dir": "public",
+    "note": "上游仓库作 theme 目录 + 最小站点（hugo.toml + 文章）；零 JS 构建依赖",
+    "patch_ops": []
+  },
+  "init": {
+    "site_url": true,
+    "language": "full_language_block",
+    "notes": "旧语言写法已被新版删除（照抄报错停建）；只写 locale 仍是英文，初始化要写完整 languages 语言块；未来日期文章会被静默排除（初始化日期不要晚于今天）",
+    "ops": [
+      {
+        "op": "write_asset",
+        "from": "papermod/hugo.toml",
+        "to": "hugo.toml",
+        "skip_if_exists": true
+      },
+      {
+        "op": "write_asset",
+        "from": "papermod/content/posts/hello.md",
+        "to": "content/{{language}}/posts/hello.md",
+        "skip_if_exists": true
+      }
+    ],
+    "verified_at": "2026-12-29",
+    "method": "init_ops 写 {{site_url}}/{{site_title}}/{{language}}（runner 在隔离构建副本上执行，不改用户源）"
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "零 JS 构建依赖；--network none 最小站构建 12 HTML 通过（2026-12-29）",
+    "verified": true,
+    "verified_at": "2026-12-29",
+    "method": "165 docker --network none node:22-bookworm-slim（Hugo 用 v0.166.0 extended 二进制）；依赖在线装好后删 dist 断网重跑",
+    "patches": [
+      "无需改上游：Hugo v0.166.0 extended；最小站 hugo.toml 写完整 languages 语言块（zh-cn）"
+    ]
+  },
+  "runtime_external": [],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/hugo-papermod.json",
+    "built_at": "2026-12-25",
+    "note": "Hugo v0.166.0 extended 最小站构建通过（首页/文章页/tags 页）；1280x800 预览截图"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": true,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "muse 首批 8 套之一；锁 Hugo 0.166.0 extended（pipeline 默认 pin 0.140.0 需按模板覆盖）。"
+}

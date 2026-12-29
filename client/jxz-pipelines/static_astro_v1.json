@@ -1,0 +1,15 @@
+{
+  "ref": "static_astro_v1",
+  "title": "Astro 静态站（隔离构建）",
+  "kind": "static",
+  "stack": "astro",
+  "pins": { "node": "22" },
+  "build": {
+    "install": ["npm", "ci"],
+    "install_fallback": ["npm", "install", "--no-audit", "--no-fund"],
+    "build": ["npm", "run", "build"],
+    "out_dir": "dist",
+    "exclude_on_copy": ["node_modules", ".git", "dist", ".astro"]
+  },
+  "notes": "锁 Node 22 LTS；隔离构建（复制源码到 runs/<task>/build，不在源目录里跑）；产物算哈希清单，保留上一版快照供回滚。"
+}

@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "template_id": "hugo-fixit",
+  "name": "Hugo FixIt",
+  "pipeline_ref": "static_hugo_v1",
+  "kind": "static",
+  "stack": "hugo",
+  "upstream": {
+    "repo": "https://github.com/hugo-fixit/FixIt",
+    "commit": "1ddc451b1d990dadb345e71e0980a143aa1fd6df"
+  },
+  "pins": {
+    "hugo": "0.166.0",
+    "hugo_variant": "extended",
+    "dart_sass": "2.3.0"
+  },
+  "commands": {
+    "install": null,
+    "build": [
+      "hugo",
+      "--minify"
+    ],
+    "out_dir": "public",
+    "note": "上游 apps/demo 站点构建：hugo --themesDir ../.. --theme . --gc --minify；Hugo 0.166 的 toCSS 需要 Dart Sass 2.3.0"
+  },
+  "init": {
+    "site_url": true,
+    "language": true,
+    "notes": "初始化写用户域名/语言"
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "待补测（需 Dart Sass 2.3.0）",
+    "verified": false
+  },
+  "runtime_external": [
+    {
+      "what": "Dart Sass 2.3.0（Hugo 0.166 toCSS）",
+      "when": "构建时",
+      "fallback": "预装 Dart Sass 并锁定版本"
+    }
+  ],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/hugo-fixit.json",
+    "built_at": "2026-12-25",
+    "note": "上游 commit 1ddc451；Hugo v0.166.0 extended + Dart Sass 2.3.0，apps/demo 24 页构建通过"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": false,
+    "init_own": false,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "二期（非 muse 首批 8）；cc 12-25 真构建证据。"
+}

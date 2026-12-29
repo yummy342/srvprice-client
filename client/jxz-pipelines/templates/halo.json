@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "template_id": "halo",
+  "name": "Halo 社区版",
+  "pipeline_ref": "halo_docker_v1",
+  "kind": "static",
+  "stack": "halo",
+  "upstream": {
+    "repo": "https://github.com/halo-dev/halo",
+    "commit": "5317c29",
+    "note": "官方镜像 halohub/halo:2.27（2.27.4）+ H2 开发库；未从 commit 原仓构建"
+  },
+  "pins": {
+    "image": "halohub/halo:2.27",
+    "java": null
+  },
+  "commands": {
+    "install": null,
+    "build": [
+      "docker",
+      "run",
+      "-d",
+      "-p",
+      "127.0.0.1:8096:8090",
+      "halohub/halo:2.27"
+    ],
+    "out_dir": null,
+    "note": "/system/setup 初始化（站点标题 + admin）→ 登录 → 默认主题首页"
+  },
+  "init": {
+    "site_url": true,
+    "language": true,
+    "notes": "初始化站点标题/管理员/站点地址"
+  },
+  "offline_build": {
+    "required": false,
+    "strategy": "官方镜像运行（非本地构建）",
+    "verified": true
+  },
+  "runtime_external": [
+    {
+      "what": "Docker Hub 镜像拉取",
+      "when": "部署时",
+      "fallback": "预拉镜像/离线 tar"
+    }
+  ],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/halo.json",
+    "built_at": "2026-12-25",
+    "note": "等价验收：官方镜像 2.27.4 + H2，默认主题首页截图",
+    "t45_ref": "jxz-verify-20261223/t45-pipelines-20261229/summary.md",
+    "t45_note": "2026-12-29 165 官方镜像 halohub/halo:2.27 冒烟：未初始化站 GET / = 404（正常），GET /console/setup = 302（服务已起）"
+  },
+  "checklist": {
+    "lock_version": false,
+    "lock_command": true,
+    "offline_build": null,
+    "init_own": false,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "二期；等价验收；管线 halo_docker_v1 已定义（2026-12-29；官方镜像 docker 冒烟：docker run -d → HTTP 探活 → 删容器）。"
+}

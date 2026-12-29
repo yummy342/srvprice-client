@@ -1,0 +1,30 @@
+{
+  "ref": "halo_docker_v1",
+  "title": "Halo 社区版（官方镜像 + H2，Docker 冒烟）",
+  "kind": "static",
+  "stack": "halo",
+  "pins": {
+    "image": "halohub/halo:2.27"
+  },
+  "source_required": false,
+  "service": {
+    "type": "docker",
+    "container_port": 8090,
+    "host_port": 8096,
+    "health_path": "/console/setup",
+    "startup_timeout_s": 120
+  },
+  "build": {
+    "install": null,
+    "build": [
+      "docker",
+      "run",
+      "-d",
+      "-p",
+      "127.0.0.1:8096:8090",
+      "halohub/halo:2.27"
+    ],
+    "out_dir": null
+  },
+  "notes": "不构建本地源：官方镜像 halohub/halo:2.27（实际 2.27.4）+ H2 开发库；隔离冒烟 = docker run -d（带 --name/--rm）→ 轮询 GET /console/setup 到有 HTTP 响应（<500 即算服务起来；未初始化站 GET / 是 404，setup 是 302）→ docker rm -f 收尾。preflight 校验 docker 可用；站点初始化（/system/setup）留人工/网页步骤，不在冒烟里做。"
+}

@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "template_id": "hugo-hextra",
+  "name": "Hugo Hextra",
+  "pipeline_ref": "static_hugo_v1",
+  "kind": "static",
+  "stack": "hugo",
+  "upstream": {
+    "repo": "https://github.com/imfing/hextra",
+    "commit": "d13ba89485bfc93debe5593ac4fe5b2e77e4edf6"
+  },
+  "pins": {
+    "hugo": "0.146.0",
+    "hugo_variant": "extended"
+  },
+  "commands": {
+    "install": null,
+    "build": [
+      "hugo",
+      "--minify"
+    ],
+    "out_dir": "public",
+    "note": "仓库作经典 theme 目录 + 最小站点（hugo.toml + docs/_index/getting-started/about）；上游 docs 走 Hugo module（需 Go），分包改用经典 theme 方式"
+  },
+  "init": {
+    "site_url": true,
+    "language": true,
+    "notes": "初始化写用户域名/语言"
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "待补测（经典 theme 方式，无 Go module 依赖）",
+    "verified": false
+  },
+  "runtime_external": [],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/hugo-hextra.json",
+    "built_at": "2026-12-25",
+    "note": "Hugo v0.166.0 extended，最小站 12 页构建通过"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": false,
+    "init_own": false,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "二期；要求 Hugo>=0.146。"
+}

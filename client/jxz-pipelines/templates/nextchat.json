@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "template_id": "nextchat",
+  "name": "NextChat",
+  "pipeline_ref": "next_node_v1",
+  "kind": "static",
+  "stack": "next",
+  "upstream": {
+    "repo": "https://github.com/ChatGPTNextWeb/ChatGPT-Next-Web",
+    "commit": "1d3dc33",
+    "note": "本轮用官方镜像 yidadaa/chatgpt-next-web:latest（自报 v2.16.1 / 557a2cc），与锁定 commit 1d3dc33 不完全一致"
+  },
+  "pins": {
+    "node": "20",
+    "image": "yidadaa/chatgpt-next-web:latest"
+  },
+  "commands": {
+    "install": null,
+    "build": [
+      "docker",
+      "run",
+      "-d",
+      "-p",
+      "127.0.0.1:8092:3000",
+      "yidadaa/chatgpt-next-web:latest"
+    ],
+    "out_dir": null,
+    "note": "无 API key / 无 CODE 起服务"
+  },
+  "init": {
+    "site_url": false,
+    "language": false,
+    "notes": "容器起服务；未接 API key，未验证对话请求"
+  },
+  "offline_build": {
+    "required": false,
+    "strategy": "官方镜像运行（非本地构建）",
+    "verified": true
+  },
+  "runtime_external": [
+    {
+      "what": "Docker Hub 镜像拉取",
+      "when": "部署时",
+      "fallback": "预拉镜像/离线 tar"
+    }
+  ],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/nextchat.json",
+    "built_at": "2026-12-25",
+    "note": "等价验收：官方镜像自报 v2.16.1/557a2cc，Chat 首页渲染并截图",
+    "t45_ref": "jxz-verify-20261223/t45-pipelines-20261229/summary.md",
+    "t45_note": "2026-12-29 165 官方镜像 yidadaa/chatgpt-next-web:latest 冒烟：GET / = 200"
+  },
+  "checklist": {
+    "lock_version": false,
+    "lock_command": true,
+    "offline_build": null,
+    "init_own": false,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "二期；等价验收（非锁定 commit 原仓构建）；管线 next_node_v1 已定义（2026-12-29；官方镜像 docker 冒烟：docker run -d → HTTP 探活 → 删容器）。"
+}

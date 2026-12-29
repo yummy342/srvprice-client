@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "template_id": "starlight",
+  "name": "Starlight",
+  "pipeline_ref": "static_astro_v1",
+  "kind": "static",
+  "stack": "astro",
+  "upstream": {
+    "repo": "https://github.com/withastro/starlight",
+    "commit": null,
+    "note": "上游 monorepo commit 37c6b7b 未用；npm 等价验收 astro@5 + @astrojs/starlight@0.32.6"
+  },
+  "pins": {
+    "node": "20",
+    "astro": "5",
+    "starlight": "0.32.6"
+  },
+  "commands": {
+    "install": [
+      "npm",
+      "install"
+    ],
+    "build": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "out_dir": "dist",
+    "note": "starlight 最小站（index.mdx + guides/example.md）",
+    "patch_ops": []
+  },
+  "init": {
+    "site_url": true,
+    "language": false,
+    "notes": "初始化必须写入用户域名（没设站点网址时站点地图被跳过）",
+    "ops": [
+      {
+        "op": "replace",
+        "file": "astro.config.mjs",
+        "find": "  site: 'https://example.com',",
+        "replace": "  site: '{{site_url}}',",
+        "count": 1
+      }
+    ],
+    "verified_at": "2026-12-29",
+    "method": "init_ops 写 {{site_url}}/{{site_title}}/{{language}}（runner 在隔离构建副本上执行，不改用户源）"
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "最小站 --network none 构建 3 页通过（2026-12-29）；site 写入后 sitemap-index.xml 正常生成",
+    "verified": true,
+    "verified_at": "2026-12-29",
+    "method": "165 docker --network none node:22-bookworm-slim（Hugo 用 v0.166.0 extended 二进制）；依赖在线装好后删 dist 断网重跑",
+    "patches": [
+      "无需改上游：astro@5 + @astrojs/starlight@0.32.6 最小站；astro.config 写 site"
+    ]
+  },
+  "runtime_external": [],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/starlight.json",
+    "built_at": "2026-12-25",
+    "note": "等价验收（非锁定 commit 原仓）：npm astro@5 + starlight 0.32.6 最小站 3 页构建通过"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": true,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "等价验收；muse 首批 8 套之一；Windows 内容集合载入问题在 Linux 容器未再现。"
+}

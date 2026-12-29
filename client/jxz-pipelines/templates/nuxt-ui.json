@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "template_id": "nuxt-ui",
+  "name": "Nuxt UI 官方家族",
+  "pipeline_ref": "nuxt_node_v1",
+  "kind": "static",
+  "stack": "nuxt",
+  "upstream": {
+    "repo": "https://github.com/nuxt/ui",
+    "commit": null,
+    "note": "等价验收：npm nuxt@4.7.1 + @nuxt/ui ^4 极简演示应用；未用上游 monorepo commit 61eb015"
+  },
+  "pins": {
+    "node": "22",
+    "nuxt": "4.7.1",
+    "nuxt_ui": "^4"
+  },
+  "commands": {
+    "install": [
+      "npm",
+      "install"
+    ],
+    "build": [
+      "npm",
+      "run",
+      "build"
+    ],
+    "out_dir": ".output",
+    "note": "nuxt build → PORT=8080 node .output/server/index.mjs"
+  },
+  "init": {
+    "site_url": true,
+    "language": false,
+    "notes": "初始化写站点配置"
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "断网复跑 2026-12-29：node:22-bookworm-slim 在线 npm install（nuxt@4.7.1 + @nuxt/ui ^4）→ 删 .output/.nuxt → --network none 重跑 npm run build → .output（3.7M）通过；等价验收源存在 pipelines/templates/assets/nuxt-ui/",
+    "verified": true,
+    "verified_at": "2026-12-29",
+    "method": "165 docker node:22-bookworm-slim --network none"
+  },
+  "runtime_external": [
+    {
+      "what": "npm registry（依赖安装）",
+      "when": "构建时",
+      "fallback": "预置 node_modules/离线 npm cache"
+    }
+  ],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/nuxt-ui.json",
+    "built_at": "2026-12-25",
+    "note": "等价验收：npm nuxt 4.7.1 + @nuxt/ui 极简应用 build 通过（Client 623kB / Server 354kB）",
+    "t45_ref": "jxz-verify-20261223/t45-pipelines-20261229/summary.md",
+    "t45_note": "2026-12-29 165 node:22 容器：在线 npm install+build 通过，断网（--network none）重跑 build 通过（.output 3.7M）；等价验收 demo 源存 pipelines/templates/assets/nuxt-ui/"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": false,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "二期；等价验收；管线 nuxt_node_v1 已定义（2026-12-29；npm install → nuxt build，产物 .output）。"
+}

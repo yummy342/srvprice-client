@@ -27,7 +27,7 @@ test('节省方案覆盖 5 类：免费/资源包/节省计划/市场/Token Plan
   assert.match(t, /3\) 节省计划/);
   assert.match(t, /4\) tokenexchage 其他卖家/);
   assert.match(t, /5\) Token Plan/);
-  assert.match(t, /价格快照 2026-12-13/);
+  assert.match(t, /价格快照 2026-12-28/);
   // qwen4-max 没有对应的公开资源包（qwen-plus/max 的包不适用于它）
   assert.match(t, /暂无公开定价资源包/);
   assert.match(t, /AI 通用型节省计划：最高 5\.3 折/);

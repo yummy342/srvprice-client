@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "template_id": "typecho",
+  "name": "Typecho",
+  "pipeline_ref": "php_sqlite_v1",
+  "kind": "static",
+  "stack": "php_sqlite",
+  "upstream": {
+    "repo": "https://github.com/typecho/typecho",
+    "commit": "1e53c04e1ef90e61150e78917314adaeb9028bf5"
+  },
+  "pins": {
+    "php": "8.4",
+    "extensions": "pdo_sqlite, mbstring, gd",
+    "db": "sqlite"
+  },
+  "commands": {
+    "install": [
+      "php",
+      "内置服务器 + /install.php 三步（Pdo_SQLite → 管理员）"
+    ],
+    "build": null,
+    "out_dir": "/var/www/typecho",
+    "note": "PHP 内置服务器 + SQLite 开发库（仅验收用）"
+  },
+  "init": {
+    "site_url": true,
+    "language": true,
+    "notes": "通过 /install.php 初始化站点地址/管理员"
+  },
+  "offline_build": {
+    "required": false,
+    "strategy": "PHP+SQLite 本地运行，不依赖外网构建",
+    "verified": true
+  },
+  "runtime_external": [],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/typecho.json",
+    "built_at": "2026-12-25",
+    "note": "php:8.4-cli-bookworm 容器 + Pdo_SQLite，/install.php 三步安装通过",
+    "t45_ref": "jxz-verify-20261223/t45-pipelines-20261229/summary.md",
+    "t45_note": "2026-12-29 165 jxz-typecho 容器（php 8.4 + pdo_sqlite）php -S -t 源码 冒烟：GET /install.php = 200"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": false,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "二期；管线 php_sqlite_v1 已定义（2026-12-29；php -S 内置服务器 + /install.php 探活冒烟）。"
+}

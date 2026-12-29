@@ -106,6 +106,9 @@ lib/voice.js             edge-tts 播报（SAPI 兜底）；只在 human/done/fa
 lib/recorder.js          麦克风录音（Python sounddevice + VAD）+ faster-whisper 转写（whisper.cpp 兜底）
 lib/stt.js               whisper.cpp 音频文件 → 文本
 lib/state.js             运行状态 + 事件日志（敏感字段脱敏）
+lib/jxzcmd.js            `jxz` 子命令入口（建小站本机 client：配对/本机桥/任务/部署管路）
+lib/jxz/                 jxz 引擎模块（state/api/client/bridge/bridgeclient/runner/actrunner/siteops/templatepkg）
+jxz-pipelines/           建小站部署管路定义 / 模板包 / 部署脚本（不进 npm 包；客户版 zip 才带）
 flows/                   机器可执行 steps 流程库（四家建只读账号，draft）
 extension/               Chrome/Edge MV3 扩展骨架（状态回传 + 动作执行）
 hosts/muse/SKILL.md      Muse 宿主接入说明（触发词 / 命令 / 语音 / 人机门）
@@ -291,6 +294,7 @@ node bin/srvprice-client.js listen --file <16k-mono.wav> --lang zh   # 现成音
 
 | 命令 | 说明 |
 |---|---|
+| `jxz <命令>` | 建小站本机 client（配对/本机桥/任务/部署管路；见下「jxz 子命令」） |
 | `start [--port 8790]` | 起本地桥（常驻） |
 | `status` | token / 端口 / 流程库概览 |
 | `token [--show]` | 查看桥 token（默认打码） |
@@ -306,6 +310,24 @@ node bin/srvprice-client.js listen --file <16k-mono.wav> --lang zh   # 现成音
 | `release channels discover/test` | 企业微信/飞书通道发现与连通性测试 |
 
 软件发布的前置条件与分步说明见 [`docs/release.md`](docs/release.md)。
+
+## jxz 子命令（建小站本机 client）
+
+原 `jxz-client` 已并入本包：`srvc jxz <命令>` 与 `jxz-client <命令>` 等价——同一后端契约（`/jxz/api/client/*`）、同一 state 目录（`%LOCALAPPDATA%\jxz-client`，既有配对直接可用）、同一本机桥默认端口 8790。浏览器扩展仍用独立的 jxz-bridge 扩展（源码在 jxz-client 仓库），不与 srvprice 扩展混用。
+
+```bash
+srvc jxz pair --code 123456 --api https://www.srvprice.com/jxz --port 8790
+srvc jxz daemon                     # 本机桥 + 心跳/任务拉取（Ctrl+C 退出）
+srvc jxz token                      # 在扩展弹窗里填：端口 + 这个 token
+srvc jxz status                     # 连接态 / 扩展是否连上
+srvc jxz doctor                     # 配对 / 后端 / 心跳 / 桥 / token 自检
+srvc jxz tasks / actions / run <task_id> / rollback <task_id>
+srvc jxz help                       # 全部命令
+```
+
+- **部署管路不进 npm 包**：`jxz-pipelines/`（10 条管路 JSON、`templates/` 18 套模板包、`scripts/` WP/Woo 部署脚本）不在 `package.json` 的 `files` 白名单里。npm 安装副本只带 `pair/daemon/token/status/doctor/tasks/ack/progress/report-*` 这些客户端能力；要跑 `srvc jxz run <task_id>` / `action-do`（feed 上传）/ `site-update` / `site-drill`，把 `jxz-pipelines/` 放到包根，或用环境变量 `JXZ_PIPELINES_DIR` / state 目录 `config.json` 的 `pipelines_dir` 指过去（客户版 zip 打包时带上 `jxz-pipelines/`）。
+- **端口**：两边默认都是 8790；同一台机同时跑 `srvc start` 和 `srvc jxz daemon` 时用 `--port` 把其中一个挪开（jxz 侧另可用 `JXZ_CLIENT_PORT`）。
+- **state 隔离**：jxz 侧用 `%LOCALAPPDATA%\jxz-client`（`JXZ_CLIENT_STATE_DIR` 可覆盖），与 srvprice 的 `%LOCALAPPDATA%\srvprice-client` 互不干扰。
 
 ## vault 同步（本机为主，43 只做服务器注入）
 

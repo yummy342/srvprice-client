@@ -1,13 +1,14 @@
 {
   "version": 1,
-  "updated_at": "2026-12-04",
+  "updated_at": "2026-12-28",
   "note": "§3.4 五项 bridge 沉淀字段：key 位置 / 免费额度入口 / Token Plan·套餐 / 邀请机制 / 价格口径。价格只存官方页链接与高/中/低定性，不内置价格表；二转数据仅用报告附录 A 的定性结论。",
   "fields": [
     "key",
     "free",
     "plans",
     "invite",
-    "pricing"
+    "pricing",
+    "cli"
   ],
   "platforms": [
     {
@@ -24,7 +25,7 @@
         "status": "known",
         "mode": "inspect",
         "claim_url": "https://bailian.console.aliyun.com/cn-beijing/costing-balance/free-quota",
-        "steps": "控制台「免费额度」页；新用户额度自动发放，无领取按钮；记录有额度模型数/到期时间。",
+        "steps": "控制台「免费额度」页；新用户额度自动发放，无领取按钮；记录有额度模型数/到期时间。 今日实测：DashScope key 免费额度已耗尽（FreeTierOnly），需充值或关闭仅免费模式。",
         "source": "free-quotas"
       },
       "plans": {
@@ -134,9 +135,11 @@
         "command": "kimi",
         "install": {
           "manager": "npm",
-          "name": "@moonshot-ai/kimi-code"
+          "name": "@moonshot-ai/kimi-code",
+          "entry": "dist/main.mjs"
         },
         "verify": "kimi --version",
+        "requires_node": ">=22.19",
         "notes": "npm 包要求 Node >=22.19；安装器在 Node<22.19 时会把 shim 自动指向 npx node@22",
         "extension_fallback": true
       }
@@ -320,8 +323,8 @@
       "free": {
         "status": "known",
         "mode": "inspect",
-        "claim_url": "https://mimo.mi.com/pricing",
-        "steps": "TTS 系列限时免费（不扣套餐 Credits，无固定截止）；大陆新用户实名后另有 ¥5 体验金/40 天（第三方口径，需重核）；语言模型无免费层。",
+        "claim_url": "https://mimo.mi.com/models",
+        "steps": "2026-10-21 MiMo-V2.5 系列已下线，当前 V2.6 系列（Pro/Flash/Pro-UltraSpeed）；TTS 系列仍在（旧记录 TTS 限时免费，需登录重核）；语言模型无免费层；MiMo Claw 的 Token Plan 有 3h/天免费时长（客户端口径，不是 API 额度）。",
         "source": "free-quotas"
       },
       "plans": {
@@ -411,7 +414,7 @@
         "status": "known",
         "mode": "free_models",
         "claim_url": "https://platform.agnes-ai.com/",
-        "steps": "文本/图像/视频核心模型无限期免费，限流约 20 RPM、无 SLA；Pro 收费。国内站 platform.agnes-ai.cn。",
+        "steps": "文本/图像/视频核心模型无限期免费，限流约 20 RPM、无 SLA；Pro 收费。国内站 platform.agnes-ai.cn。 今日实测：agnes-3.0-flash 可调用，已上架 tokenexchage（platform agnes）。",
         "source": "free-quotas"
       },
       "plans": {
@@ -453,7 +456,7 @@
         "status": "known",
         "mode": "inspect",
         "claim_url": "https://dashboard.cohere.com/api-keys",
-        "steps": "注册后自动提供 free trial key（限速），无需绑卡；登录后可在 dashboard 直接创建/查看，额度/限速以控制台为准。",
+        "steps": "注册后自动提供 free trial key（限速），无需绑卡；登录后可在 dashboard 直接创建/查看，额度/限速以控制台为准。 今日实测：key 可调用（command-a-03-2025），已上架（platform cohere）。",
         "source": "free-quotas"
       },
       "plans": {
@@ -494,7 +497,7 @@
         "status": "known",
         "mode": "inspect",
         "claim_url": "https://console.mistral.ai/api-keys",
-        "steps": "Free mode：无需信用卡，按限速免费调用；具体额度未公布。",
+        "steps": "Free mode：无需信用卡，按限速免费调用；具体额度未公布。 今日实测：中枢网关 PLAT_ENDPOINT 无 mistral 路由，暂不上架。",
         "source": "free-quotas"
       },
       "plans": {
@@ -614,7 +617,7 @@
         "status": "known",
         "mode": "inspect",
         "claim_url": "https://console.bce.baidu.com/qianfan/overview",
-        "steps": "首次开通自动发放：17 个指定模型各 100 万 Tokens，90 天有效；ERNIE Speed/Lite 等长期免费但限速（官方规则，需重核）。",
+        "steps": "首次开通自动发放：17 个指定模型各 100 万 Tokens，90 天有效；ERNIE Speed/Lite 等长期免费但限速（官方规则，需重核）。2026-12-05 实测：账号已登录但「尚未开通模型服务按量后付费」，概览页会提示「立即开通」（涉及计费，需人工决定）。",
         "source": "free-quotas"
       },
       "plans": {
@@ -662,7 +665,7 @@
         "status": "known",
         "mode": "claim",
         "claim_url": "https://console.cloud.tencent.com/tokenhub",
-        "steps": "腾讯云 TokenHub 新人包：控制台模型广场右上角「新用户福利免费体验」→勾选模型→立即领取；或开通管理页「领取免费资源」。语言模型通常 100 万 Tokens/1 年，每模型限领一次，活动至 2026-12-31；需实名登录。",
+        "steps": "腾讯云 TokenHub 新人包：控制台模型广场右上角「新用户福利免费体验」→勾选模型→立即领取；或开通管理页「领取免费资源」。语言模型通常 100 万 Tokens/1 年，每模型限领一次，活动至 2026-12-31；需实名登录。今日实测：弹窗初始显示「全选（0/0）暂无数据」是分类未加载，点开分类后为 65 个模型且 65/65 全部已领取（提交返回已领取），当前无可新增额度。",
         "source": "free-quotas"
       },
       "plans": {
@@ -830,7 +833,7 @@
         "status": "known",
         "mode": "free_models",
         "claim_url": "https://aihubmix.com/blog/free-ai-models-on-aihubmix",
-        "steps": "免费模型为 -free 后缀；官网模型列表不标注免费，清单见官方博客。新账号 10 次免费调用；充值 $1 后每日 100 次 / 1M tokens（全免费模型共享）。最近实测文档列出 27 个 -free ID。",
+        "steps": "免费模型为 -free 后缀；官网模型列表不标注免费，清单见官方博客。新账号 10 次免费调用；充值 $1 后每日 100 次 / 1M tokens（全免费模型共享）。最近实测文档列出 27 个 -free ID。2026-12-06 实测：国内 DNS 污染（解析到 Facebook IP），真实 IP 34.110.243.254 亦 TLS 重置，需代理才能抓取。 今日实测：:free 模型均返回 no_available_channel（渠道下线），暂不上架。",
         "source": "free-quotas"
       },
       "plans": {
@@ -871,7 +874,7 @@
         "status": "known",
         "mode": "free_models",
         "claim_url": "https://poixe.com/pricing",
-        "steps": "模型名以 :free 结尾免费调用；价格表标 free 的模型可加 :free。每日免费配额分大杯/小杯两组、各组独立、每日自动刷新（首页说明）。最近实测 82 个。",
+        "steps": "模型名以 :free 结尾免费调用；价格表标 free 的模型可加 :free。每日免费配额分大杯/小杯两组、各组独立、每日自动刷新（首页说明）。最近实测 82 个。2026-12-06 实测：国内 DNS 污染（解析到 Facebook IP），真实 IP 104.21.75.2/172.67.209.147 亦重置，需代理才能抓取。 今日实测：vault key 返回 Incorrect API key，需重取后再上架。",
         "source": "free-quotas"
       },
       "plans": {
@@ -961,7 +964,7 @@
         "status": "known",
         "mode": "inspect",
         "claim_url": "https://astraflow.ucloud.cn/experience-modelverse/text-model",
-        "steps": "注册即送 Modelverse 免费调用额度 + Sandbox 体验资格；档案另记 50 万 tokens + 生图 5 张（旧资料，需登录核对）。",
+        "steps": "注册即送 Modelverse 免费调用额度 + Sandbox 体验资格；档案另记 50 万 tokens + 生图 5 张（旧资料，需登录核对）。 今日实测：qwen3.8-flash 可调用（api.modelverse.cn），已上架（platform astraflow）。",
         "source": "free-quotas"
       },
       "plans": {
@@ -996,7 +999,7 @@
         "status": "known",
         "mode": "inspect",
         "claim_url": "https://api2d.com/",
-        "steps": "新用户免费点数口径不一（GitHub 注册送 50P≈5000 tokens / 无免费需充值），以控制台实际为准；需登录核对。",
+        "steps": "2026-12-06 已邮箱登录实测（zhaowei / UID 244021）：可用点数 54P，Forward Key 已生成，API 地址 https://oa.api2d.net；控制台 https://api2d.com/dashboard（catalog 的 claim_url 仍留首页，避免会话过期被日任务误判 needs_login）。需代理才能打开（直连 Cloudflare TLS 超时）。★GitHub 登录服务端已坏：回调 /github/login/back 报「创建用户失败 undefined 请改用email注册和登录」。",
         "source": "free-quotas"
       },
       "plans": {

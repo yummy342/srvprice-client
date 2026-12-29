@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "template_id": "astra",
+  "name": "Astra",
+  "pipeline_ref": "wp_woocommerce_v1",
+  "kind": "checkout",
+  "stack": "wordpress",
+  "upstream": {
+    "repo": "https://wordpress.org/themes/astra/",
+    "commit": null,
+    "note": "wordpress.org 主题目录当前版（版本号以部署回执为准）"
+  },
+  "pins": {
+    "php": "8.4",
+    "wordpress": "7.2",
+    "woocommerce": "11.4.1",
+    "wp_cli": "2.11.0",
+    "mariadb": "10.11",
+    "mysql": "8.4"
+  },
+  "commands": {
+    "install": null,
+    "deploy_script": "scripts/wp_woocommerce_v1_deploy.sh",
+    "memory_cli": "php -d memory_limit=512M",
+    "wp_memory_limit": "512M",
+    "out_dir": "/var/www/jxz-site"
+  },
+  "init": {
+    "site_url": true,
+    "language": true,
+    "notes": "部署脚本初始化写入：站点地址/语言 zh_CN（语言包拉不到回退英文）、WooCommerce 默认国家 CN / 省份 CN1(北京) / 币种 CNY / 时区、开关货到付款；站内定时任务：系统 crontab 每 5 分钟打 wp-cron.php + wp cron event run --due-now 真跑一次。中国地址必须带省份；货到付款下单链路已验（Astra 一套 198 元处理中）",
+    "wp_lang": "zh_CN",
+    "wc_country": "CN",
+    "wc_state": "CN1",
+    "wc_currency": "CNY",
+    "timezone": "Asia/Shanghai",
+    "wp_cron": true
+  },
+  "offline_build": {
+    "required": false,
+    "strategy": "部署在服务器经 SSH 执行（WP-CLI 安装 WP/WooCommerce 主题）；外网依赖见 runtime_external",
+    "verified": true
+  },
+  "runtime_external": [
+    {
+      "what": "wordpress.org / WooCommerce 下载与插件目录；Astra Starter Templates(astra-sites) 外网模板库同步（websitedemos.net）",
+      "when": "部署期（服务器出网下载 WP/Woo/主题）+ 运行时（仅当管理员自行启用模板库插件）",
+      "fallback": "部署不装 Starter Templates(astra-sites) / Companion 插件 → 默认没有模板库外网同步依赖；wordpress.org 安装包由服务器出网下载，失败即明确报错不降级；自行启用 astra-sites 时，mu-plugin jxz-remote-sync-guard.php 默认用 astra_sites_initial_sync / astra_sites_process_sync_batch / astra_sites_process_auto_sync_library 过滤器关掉自动同步（站点/主题/下单不受影响），要模板库时 wp option update jxz_astra_remote_sync on；Astra 入门模板（astra-sites）真导入另有前置：①wp option update jxz_astra_remote_sync on（放行同步）；②站点域名/地址能被服务器自己 loopback 访问到 /wp-cron.php（插件 test_cron 会探测，失败会 Error! Batch Not Start 静默退出，系统 crontab 不能替代）；真导入还会自动装 Spectra/Variation Swatches/SureForms/WooPayments/CartFlows/Woo Cart Abandonment Recovery 等配套插件"
+    }
+  ],
+  "memory": {
+    "wp_cli_php_mb": 512,
+    "wp_memory_limit_mb": 512,
+    "note": "PHP CLI 默认 128M 建商品直接失败；已验通 512M（muse + cc 一致）。部署脚本已写死 PHP CLI 512M；WP_MEMORY_LIMIT 原 256M，2026-12-29 改 512M（按 muse 验通值）。"
+  },
+  "evidence": {
+    "ref": "jxz-verify-20261223/wp-template-tests/astra-20261225.json",
+    "built_at": "2026-12-25",
+    "note": "165 隔离容器 2C4G 默认基线（3584MB 门槛）真装 WP 7.2 + WooCommerce 11.4.1 + 主题 + 测试单（order processing 19.90）通过；摘要 jxz-verify-20261223/wp-template-tests/summary-20261225.json",
+    "t3_ref": "jxz-verify-20261223/wp-t3-init-20261229/summary.md",
+    "t3_at": "2026-12-29",
+    "t3_note": "T3 初始化（zh_CN / CN:CN1 / CNY / Asia/Shanghai / COD）+ 站内定时任务（crontab + due-now 真跑）+ astra-sites 同步退路：165 容器 astra 从零真跑通过（kadence/blocksy/botiga 共用同一部署脚本与模板包字段，未逐套复跑 T3）"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": null,
+    "init_own": true,
+    "memory_locked": true,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "muse 首批 8 套（astra/kadence/blocksy）+ botiga；默认首页 ~138KB/整站 ~241MB；Astra 入门模板 4.7.15 插件装通（20MB）但一启用就同步外网模板库 + 依赖站内定时任务 → 模板包要预先给退路（不启用或关同步）；T3（2026-12-29）：初始化预置 语言/国家/省份/币种/时区 + 站内定时任务 + astra-sites 同步退路已写进部署脚本与 mu-plugin；2026-12-29 自测：astra-sites 4.7.15 真导入模板 48050 rc=0 跑通（需开 jxz_astra_remote_sync + loopback wp-cron.php 可达）。"
+}

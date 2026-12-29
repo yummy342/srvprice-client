@@ -336,9 +336,16 @@ async function main() {
     return 0;
   }
 
+  if (cmd === 'jxz') {
+    // 建小站本机 client（配对/本机桥/任务/部署管路）：实现在 lib/jxzcmd.js + lib/jxz/；
+    // 管路定义/模板包/部署脚本在包根 jxz-pipelines/（不进 npm 发布内容，可用 JXZ_PIPELINES_DIR 或 config.pipelines_dir 覆盖）。
+    return await require('../lib/jxzcmd').main(args.slice(1));
+  }
+
   if (cmd === '-h' || cmd === '--help') {
     process.stdout.write([
       'srvprice 客户端（第一期骨架）',
+      '  jxz <命令>                建小站本机 client（配对/本机桥/任务/部署管路；srvc jxz help 看全部命令）',
       '  start [--pair]            起本地桥（127.0.0.1:8790；--pair 自动打开配对页）',
       '  status                    配置 / 流程库概览',
       '  capabilities [--json]     能力地图 / 给 agent 的稳定契约',

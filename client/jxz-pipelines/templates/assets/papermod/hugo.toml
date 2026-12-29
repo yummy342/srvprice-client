@@ -1,0 +1,18 @@
+baseURL = "{{site_url}}/"
+theme = "PaperMod"
+title = "{{site_title}}"
+defaultContentLanguage = "{{language}}"
+languageCode = "{{language}}"
+
+[languages]
+  [languages.{{language}}]
+    languageCode = "{{language}}"
+    languageName = "简体中文"
+    weight = 1
+    contentDir = "content/{{language}}"
+    title = "{{site_title}}"
+
+[params]
+  DateFormat = "2006-01-02"
+  ShowReadingTime = false
+  ShowShareButtons = false

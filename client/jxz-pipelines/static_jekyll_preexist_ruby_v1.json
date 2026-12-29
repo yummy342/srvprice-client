@@ -1,0 +1,42 @@
+{
+  "ref": "static_jekyll_preexist_ruby_v1",
+  "title": "Jekyll 静态站（本机预装 Ruby 3.3，隔离构建）",
+  "kind": "static",
+  "stack": "jekyll",
+  "pins": {
+    "ruby": "3.3"
+  },
+  "build": {
+    "install_pre": [
+      [
+        "bundle",
+        "config",
+        "set",
+        "--local",
+        "path",
+        "vendor/bundle"
+      ]
+    ],
+    "install": [
+      "bundle",
+      "install"
+    ],
+    "build": [
+      "bundle",
+      "exec",
+      "jekyll",
+      "build",
+      "--baseurl",
+      ""
+    ],
+    "out_dir": "_site",
+    "exclude_on_copy": [
+      "vendor",
+      ".git",
+      "_site",
+      ".jekyll-cache",
+      ".sass-cache"
+    ]
+  },
+  "notes": "Jekyll 不在构建时下载 Ruby：要求本机预装 Ruby >= 3.3 + bundler（preflight 校验 ruby/bundle 版本，缺了明确报错不编造通过）；gem 装进隔离副本的 vendor/bundle；构建产物 _site 算哈希清单，保留上一版快照供回滚。"
+}

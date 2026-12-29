@@ -1,7 +1,7 @@
 // 由 tools/build-extension-platforms.js 从 data/platform-capabilities.json 生成，勿手改。
 self.SRVPRICE_PLATFORMS = {
   "version": 1,
-  "source_updated_at": "2026-12-04",
+  "source_updated_at": "2026-12-28",
   "note": "UI-only：本页只展示与复制命令，不执行；有官方 CLI 优先用 CLI，扩展只做网页控制台/领取入口。",
   "platforms": [
     {
@@ -69,7 +69,8 @@ self.SRVPRICE_PLATFORMS = {
         "command": "kimi",
         "install": {
           "manager": "npm",
-          "name": "@moonshot-ai/kimi-code"
+          "name": "@moonshot-ai/kimi-code",
+          "entry": "dist/main.mjs"
         },
         "verify": "kimi --version",
         "notes": "npm 包要求 Node >=22.19；安装器在 Node<22.19 时会把 shim 自动指向 npx node@22",
@@ -224,7 +225,7 @@ self.SRVPRICE_PLATFORMS = {
       "free": {
         "status": "known",
         "mode": "inspect",
-        "claim_url": "https://mimo.mi.com/pricing"
+        "claim_url": "https://mimo.mi.com/models"
       },
       "pricing": {
         "url": "https://mimo.mi.com/pricing"

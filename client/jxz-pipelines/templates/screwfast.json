@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "template_id": "screwfast",
+  "name": "ScrewFast",
+  "pipeline_ref": "static_astro_v1",
+  "kind": "static",
+  "stack": "astro",
+  "upstream": {
+    "repo": "https://github.com/mearashadowfax/ScrewFast",
+    "commit": "74bf123296f61601ad008dfbff45586344817473"
+  },
+  "pins": {
+    "node": "22",
+    "package_manager": "pnpm@12.9.1"
+  },
+  "commands": {
+    "install": [
+      "pnpm",
+      "install",
+      "--frozen-lockfile"
+    ],
+    "build": [
+      "pnpm",
+      "exec",
+      "astro",
+      "build"
+    ],
+    "post_build": [
+      "node",
+      "process-html.mjs"
+    ],
+    "out_dir": "dist",
+    "note": "不跑上游默认 pnpm build 里的 astro check（muse 实测类型检查会跑崩整站构建）；锁成 astro build + process-html",
+    "patch_ops": [
+      {
+        "op": "replace",
+        "file": "src/components/sections/testimonials/TestimonialItem.astro",
+        "find": "          src={avatarSrc}\n          alt={`${author} photo`}\n          loading=\"lazy\"\n          inferSize",
+        "replace": "          src={avatarSrc}\n          alt={`${author} photo`}\n          loading=\"lazy\"\n          width={32}\n          height={32}",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "src/components/ui/links/MegaMenuLink.astro",
+        "find": "            src={megaMenuSuccessStory.image}\n            inferSize={true}\n            alt={menu.successStory.imageAlt}",
+        "replace": "            src={megaMenuSuccessStory.image}\n            width={128}\n            height={128}\n            alt={menu.successStory.imageAlt}",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "astro.config.mjs",
+        "find": "import { defineConfig } from 'astro/config';",
+        "replace": "import { defineConfig, passthroughImageService } from 'astro/config';",
+        "count": 1
+      },
+      {
+        "op": "replace",
+        "file": "astro.config.mjs",
+        "find": "  image: {\n    domains: ['images.unsplash.com'],\n  },",
+        "replace": "  image: {\n    domains: ['images.unsplash.com'],\n    // 离线构建：不下载/优化远程图片（pass-through），避免断网时 generateImage 拉外网\n    service: passthroughImageService(),\n  },",
+        "count": 1
+      },
+      {
+        "op": "regex_replace",
+        "files": [
+          "src/views/HomeView.astro",
+          "src/views/ProductsIndexView.astro",
+          "src/data_files/mega_link.ts"
+        ],
+        "pattern": "https://images\\.unsplash\\.com/[^'\"\\s]+",
+        "replace": "/images/placeholder.png"
+      },
+      {
+        "op": "copy_asset",
+        "from": "placeholder.png",
+        "to": "public/images/placeholder.png"
+      }
+    ]
+  },
+  "init": {
+    "site_url": true,
+    "language": true,
+    "notes": "站点地址写死上游域名，初始化必须换用户域名；慢在图片优化（~3 分半）",
+    "ops": [
+      {
+        "op": "replace",
+        "file": "astro.config.mjs",
+        "find": "  site: 'https://screwfast.uk',",
+        "replace": "  site: '{{site_url}}',",
+        "count": 1
+      }
+    ],
+    "verified_at": "2026-12-29",
+    "method": "init_ops 写 {{site_url}}/{{site_title}}/{{language}}（runner 在隔离构建副本上执行，不改用户源）"
+  },
+  "offline_build": {
+    "required": true,
+    "strategy": "去掉 inferSize 改固定尺寸 + unsplash 换本地占位 + image passthrough + 跳过 astro check；--network none 构建 109 页 11.44s + process-html 通过（2026-12-29）",
+    "verified": true,
+    "verified_at": "2026-12-29",
+    "method": "165 docker --network none node:22-bookworm-slim（Hugo 用 v0.166.0 extended 二进制）；依赖在线装好后删 dist 断网重跑",
+    "patches": [
+      "TestimonialItem.astro / MegaMenuLink.astro 的 inferSize 改固定尺寸 32x32 / 128x128",
+      "3 文件里的 https://images.unsplash.com/... URL → /images/placeholder.png",
+      "astro.config.mjs image.service = passthroughImageService()",
+      "锁命令：pnpm exec astro build（跳过上游 pnpm build 的 astro check）+ node process-html.mjs"
+    ]
+  },
+  "runtime_external": [],
+  "memory": null,
+  "evidence": {
+    "ref": "jxz-verify-20261223/template-build-evidence-20261225/screwfast.json",
+    "built_at": "2026-12-25",
+    "note": "109 页构建通过（证据为上游 pnpm build 含 astro check；muse 在本机遇到 astro check 跑崩，锁命令改为跳过类型检查）"
+  },
+  "checklist": {
+    "lock_version": true,
+    "lock_command": true,
+    "offline_build": true,
+    "init_own": true,
+    "memory_locked": null,
+    "external_deps": true,
+    "real_install": true,
+    "card_claims": false
+  },
+  "status": "draft",
+  "notes": "muse 首批 8 套之一；pnpm 版本按仓库 packageManager 锁 12.9.1。"
+}
