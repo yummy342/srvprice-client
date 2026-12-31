@@ -1,9 +1,9 @@
 {
   "schema_version": "model-support/v1",
-  "version": "2026-12-20.5",
-  "updated_at": "2026-12-28",
-  "verified_at": "2026-12-28",
-  "note": "publish / video 两条线的模型支持包：每条线每个角色该调哪个模型/别名、按什么顺序兜底、怎么鉴权、当前是否可用。边界：srvprice = cookie（账号 cookie 快照/保活/转移/上报）；tokenexchage = 模型路由（本包远端 canonical 与路由面归 tokenexchage.com）。可用性以 verified_at 当天的实测与网关目录为准（不保证实时）；模型名是网关别名或平台模型名，不是密钥。模型包同时包含免费源与付费项：billing=free 为免费额度/公益站/活动免费（有日/周限或限流），billing=paid 为需充值或按量计费；roles[].paid_options 列出该角色的付费获取方式。2026-12-28 对账（tools/check-model-support.js）：两面网关目录各缺 video 候选 52pojie/mimo-v2.5-tts、52pojie/cogvideox-flash（目录已无此 id），其余引用 25 个模型/别名一致；两条候选暂留表中，用时以网关可调用清单为准。",
+  "version": "2026-12-30.1",
+  "updated_at": "2026-12-30",
+  "verified_at": "2026-12-30",
+  "note": "publish / video 两条线的模型支持包：每条线每个角色该调哪个模型/别名、按什么顺序兜底、怎么鉴权、当前是否可用。边界：srvprice = cookie（账号 cookie 快照/保活/转移/上报）；tokenexchage = 模型路由（本包远端 canonical 与路由面归 tokenexchage.com）。可用性以 verified_at 当天的实测与网关目录为准（不保证实时）；模型名是网关别名或平台模型名，不是密钥。模型包同时包含免费源与付费项：billing=free 为免费额度/公益站/活动免费（有日/周限或限流），billing=paid 为需充值或按量计费；roles[].paid_options 列出该角色的付费获取方式。2026-12-28 对账（tools/check-model-support.js）：两面网关目录各缺 video 候选 52pojie/mimo-v2.5-tts、52pojie/cogvideox-flash（目录已无此 id），其余引用 25 个模型/别名一致；两条候选暂留表中，用时以网关可调用清单为准。2026-12-30：fm-v1-lite 池新增 qiniu/conatus-free（七牛限时免费 2026-10-24~2026-12-31，每日 1 亿 Token；两面：sg 面 fm/conatus-free · 43 面 qiniu/conatus-free），两面实测 200。",
   "billing_legend": {
     "free": "免费源（免费额度/公益站/活动免费；有日限/周限或限流，可能随时到期或限速）",
     "paid": "付费（需充值 key 或按量/按次计费；价格以渠道页面为准）",
@@ -20,17 +20,18 @@
     "tiers": {
       "lite": {
         "alias": "fm-v1-lite",
-        "own_sg": 16,
-        "own_43": 15
+        "own_sg": 14,
+        "own_43": 13,
+        "note": "2026-12-30 实测 /v1/tiers 拼池数（随平台日配额浮动）。含 qiniu/conatus-free（七牛限时免费 2026-10-24~2026-12-31，每日 1 亿 Token；429 限流按模型级冷却 5 分钟；到期自动失效）。两面名：sg 面 fm/conatus-free · 43 面 qiniu/conatus-free"
       },
       "standard": {
         "alias": "fm-v1-standard",
-        "own_sg": 60,
-        "own_43": 63
+        "own_sg": 69,
+        "own_43": 60
       },
       "pro": {
         "alias": "fm-v1-pro",
-        "own_sg": 9,
+        "own_sg": 3,
         "own_43": 9,
         "note": "hcnsec 6 + sensenova 3，均为免费源（公益站 / Token Plan Free 公测）"
       }
@@ -58,6 +59,7 @@
       "视频轮询必须用 GET /v1/videos/generations/{id}（完整 id）；GET /v1/videos/{id} 会 404 task not found（2026-12-20 实测）。",
       "模态别名只在模型下线（404/410）时自动降级到下一个候选，其余失败如实报错不换模型（模态生成不幂等）。",
       "qwen 7 把 key 免费额度 2026-12-15 前后全部到期（chat/TTS 实测 403）：qwen 系 chat 已从档位摘除，TTS/视频/图/ASR/embed/rerank 仍列在 /v1/models 但不可用。",
+      "2026-12-30：lite 池接入 qiniu/conatus-free（七牛限时免费融合模型，2026-10-24~2026-12-31，实名用户每日 1 亿 Token；实测 200 但有限流 429，聚合器按模型级冷却 5 分钟）。到期/失效后可摘除；上游模型名 qiniu/conatus-free，sg 面对外名 fm/conatus-free。",
       "fal 无 key；sg 的 whisper-local tunnel-down、43 no-keys。"
     ]
   },

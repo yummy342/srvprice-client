@@ -1,6 +1,6 @@
 {
-  "registry_version": "2026.12.25.1",
-  "updated_at": "2026-12-25",
+  "registry_version": "2026.12.31.1",
+  "updated_at": "2026-12-31",
   "sections": [
     {
       "id": "server",
@@ -26,6 +26,11 @@
       "id": "marketing",
       "name": "营销发布",
       "one_liner": "写推广稿、配图、发到你自己的平台账号并验证"
+    },
+    {
+      "id": "geo",
+      "name": "GEO 推广",
+      "one_liner": "生成式引擎优化：体检、AI 可见性采样、工单与分发"
     }
   ],
   "capabilities": [
@@ -179,10 +184,22 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "subject": { "type": "string", "description": "主体：mainland/hk/overseas/unsure，或中文原值（大陆/香港/海外/还没定）" },
-          "goal": { "type": "string", "description": "用途：store/show/blog/docs/cn/ai，或中文原值（独立站/官网/博客/文档/中文站/AI）" },
-          "subject_type": { "type": "string", "description": "主体类型（可选）：person/company，或中文（个人/企业）" },
-          "country": { "type": "string", "description": "目标国家/地区（可选），如 US" }
+          "subject": {
+            "type": "string",
+            "description": "主体：mainland/hk/overseas/unsure，或中文原值（大陆/香港/海外/还没定）"
+          },
+          "goal": {
+            "type": "string",
+            "description": "用途：store/show/blog/docs/cn/ai，或中文原值（独立站/官网/博客/文档/中文站/AI）"
+          },
+          "subject_type": {
+            "type": "string",
+            "description": "主体类型（可选）：person/company，或中文（个人/企业）"
+          },
+          "country": {
+            "type": "string",
+            "description": "目标国家/地区（可选），如 US"
+          }
         }
       }
     },
@@ -277,9 +294,14 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "model": { "type": "string", "description": "模型名，如 qwen4-max / deepseek-v4.1-flash" }
+          "model": {
+            "type": "string",
+            "description": "模型名，如 qwen4-max / deepseek-v4.1-flash"
+          }
         },
-        "required": ["model"]
+        "required": [
+          "model"
+        ]
       }
     },
     {
@@ -366,6 +388,32 @@
       ],
       "command": "srvprice-client tokenexchage use --model <model> [--yes] ｜ tokenexchage sell --platform <p> --price <n> [--yes]",
       "demo": "srvprice-client tokenexchage use --model agnes-3.0-flash"
+    },
+    {
+      "id": "geo.report",
+      "section": "geo",
+      "name": "GEO 报告",
+      "one_liner": "从 xgeo 看板拉项目状态，输出 GEO 摘要报告（体检均分/工单/验收/采样提及率/发布/蓝图/周期复跑）",
+      "triggers": [
+        "GEO 报告",
+        "xgeo 报告",
+        "geo推广报告",
+        "AI 可见性报告"
+      ],
+      "status": "available",
+      "needs": [],
+      "human_gates": [],
+      "command": "srvprice-client geo report --slug srvprice --json",
+      "demo": "srvprice-client geo report",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "xgeo 项目 slug（默认 srvprice）"
+          }
+        }
+      }
     }
   ]
 }

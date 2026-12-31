@@ -73,6 +73,17 @@ $('pair').addEventListener('click', () => {
 
 $('check').addEventListener('click', refresh);
 
+// 打开侧边栏（需要 sidePanel 权限；action 已有 popup，所以从弹窗里这个按钮打开）
+$('side').addEventListener('click', async () => {
+  try {
+    const w = await chrome.windows.getCurrent();
+    await chrome.sidePanel.open({ windowId: w.id });
+    window.close();
+  } catch (e) {
+    setStatus('打不开侧栏：' + ((e && e.message) || e), 'off');
+  }
+});
+
 // UI-only：打开平台/CLI 一览页，只展示与复制命令，不在扩展里执行任何命令。
 $('platforms').addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('platforms.html') });

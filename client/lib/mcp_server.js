@@ -285,6 +285,17 @@ async function handle(msg) {
         { type: 'text', text: JSON.stringify(mainFeatures.FEATURES, null, 2) }
       ] };
     }
+    if (name === 'srvprice_geo_report') {
+      const geo = require('./georeport');
+      const r = await geo.report({ slug: args.slug || 'srvprice' });
+      if (!r.ok) {
+        return { isError: true, content: [{ type: 'text', text: JSON.stringify({ ok: false, error: r.error }, null, 2) }] };
+      }
+      return { content: [
+        { type: 'text', text: r.text },
+        { type: 'text', text: JSON.stringify(r.summary, null, 2) }
+      ] };
+    }
     if (name === 'srvprice_model_savings_plan') {
       const r = await plans.findForModel(args.model);
       return { content: [

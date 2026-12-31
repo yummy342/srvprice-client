@@ -349,6 +349,8 @@ async function main() {
       '  start [--pair]            起本地桥（127.0.0.1:8790；--pair 自动打开配对页）',
       '  status                    配置 / 流程库概览',
       '  capabilities [--json]     能力地图 / 给 agent 的稳定契约',
+      '  geo report [--slug srvprice] [--json] [--out <file>]',
+      '                            从 xgeo 看板拉状态，输出 GEO 报告（体检/工单/采样/发布/蓝图）',
       '  features [--json]         接入 MCP 后的 7 个主要功能（用户视角）',
       '  init [--yes]              安装 SKILL 到 agent；--yes 同时写 MCP 配置',
       '  mcp serve                 MCP stdio server（能力目录 + 固定管路入口）',
@@ -770,6 +772,30 @@ async function main() {
       process.stdout.write(capabilities.mapText() + '\n');
     }
     return 0;
+  }
+
+  if (cmd === 'geo' && args[1] === 'report') {
+    const georeport = require('../lib/georeport');
+    const r = await georeport.report({
+      slug: val('--slug', 'srvprice'),
+      base: val('--base', ''),
+      token: val('--token', ''),
+      server: val('--server', 'mkt-ali'),
+      outFile: val('--out', ''),
+    });
+    if (!r.ok) {
+      process.stderr.write('geo report 失败：' + r.error + '\n');
+      return 6;
+    }
+    if (has('--json')) out(r.summary);
+    else process.stdout.write(r.text + '\n');
+    if (r.outFile) process.stderr.write('已写入：' + r.outFile + '\n');
+    return 0;
+  }
+
+  if (cmd === 'geo') {
+    process.stderr.write('用法：srvprice-client geo report [--slug srvprice] [--json] [--out <file>]\n');
+    return 2;
   }
 
   if (cmd === 'init') {

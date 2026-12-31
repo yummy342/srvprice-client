@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>srvprice 侧边栏</title>
+<style>
+:root{
+  --paper:#f6f1e7; --paper2:#efe7d6; --card:#fffdf7; --line:#ddd2bd;
+  --green:#1e3a2a; --green2:#2c5540; --ink:#22302a; --muted:#6f7a70;
+  --amber:#b07d1e; --amber-bg:#f7ead0; --red:#a23b2e; --red-bg:#f6e0da;
+  --grey-bg:#ece7da; --radius:14px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  padding:10px 10px max(env(safe-area-inset-bottom,0px),10px);}
+button{font:inherit;cursor:pointer;min-height:38px}
+button:disabled{cursor:not-allowed}
+h1,h2,h3{font-family:"Songti SC","STSong","Noto Serif SC",serif;color:var(--green);margin:0}
+
+.panel{width:100%;background:var(--card);border:1px solid #cbbd9c;border-radius:18px;overflow:hidden;
+  box-shadow:0 14px 38px rgba(30,58,42,.16)}
+.p-head{background:var(--green);color:#f2ecdd;padding:13px 16px 12px}
+.p-head .row1{display:flex;align-items:center;gap:10px}
+.p-head .brand{font-family:"Songti SC","STSong",serif;font-size:17px;font-weight:700;letter-spacing:.02em}
+.p-head .brand small{font-family:inherit;font-size:10.5px;font-weight:400;color:#b9c8ba;letter-spacing:.14em;margin-left:7px}
+.p-head .acct{margin-left:auto;font-size:13px;color:#c3d2c4;text-align:right}
+.p-head .acct b{color:#f2ecdd;font-weight:600}
+.conn{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px}
+.conn .st{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#d98a7a;flex:none}
+.dot.ok{background:#7fc98f}.dot.amber{background:#e3b959}.dot.grey{background:#9aa79c}
+.conn span{color:#c3d2c4}
+.conn b{color:#f2ecdd}
+.tag{display:inline-block;font-size:11px;line-height:1;padding:4px 7px;border-radius:99px;
+  background:var(--amber-bg);color:var(--amber);font-weight:600;vertical-align:1px;white-space:nowrap}
+.tag.red{background:var(--red-bg);color:var(--red)}
+.tag.grey{background:var(--grey-bg);color:var(--muted)}
+.tag.green{background:#dce9dd;color:var(--green2)}
+.p-body{padding:14px 14px 16px;display:flex;flex-direction:column;gap:14px}
+.p-sec>h2{font-size:14px;letter-spacing:.06em;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.p-sec>h2 .cnt{margin-left:auto;font-family:inherit;font-size:12px;color:var(--muted);font-weight:400;letter-spacing:0}
+.btn{border:1px solid var(--green);background:var(--green);color:#f6f1e7;border-radius:10px;
+  padding:8px 16px;font-size:14px;font-weight:600}
+.btn.ghost{background:transparent;color:var(--green)}
+.btn.small{min-height:36px;padding:5px 13px;font-size:13.5px}
+.btn:disabled{background:var(--grey-bg);border-color:var(--line);color:#9a9584}
+
+.gate-empty{border:1.5px dashed var(--line);border-radius:12px;padding:13px 14px;
+  color:var(--muted);font-size:13.5px;background:#fbf7ec;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+.cur{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}
+.cur .site{font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cur .meta{color:var(--muted);font-size:13px;margin-top:4px;line-height:1.65}
+.cur .actions{margin-top:10px;display:flex;gap:9px;flex-wrap:wrap}
+.cookie-bad{color:var(--red);font-weight:700}
+.cookie-ok{color:var(--green2);font-weight:700}
+
+.quick{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.qbtn{border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 2px 8px;
+  display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--ink);min-height:64px}
+.qbtn svg{width:21px;height:21px;stroke:var(--green2);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.qbtn .ql{font-size:13.5px;font-weight:600;line-height:1}
+.qbtn .qs{font-size:10.5px;color:var(--muted);line-height:1.25;text-align:center}
+.quick-note{color:var(--muted);font-size:12px;margin-top:7px;text-align:center}
+
+.keyline{display:flex;align-items:center;gap:10px;border:1px solid var(--line);
+  border-radius:12px;padding:11px 14px;background:#fff;flex-wrap:wrap}
+.keyline .k-name{font-weight:600;font-size:14.5px}
+.keyline .k-state{font-size:13.5px;color:var(--muted)}
+.keyline .sp{margin-left:auto}
+.p-foot{border-top:1px solid #ece3cf;padding-top:11px;display:flex;flex-wrap:wrap;gap:6px 4px;align-items:center;margin-top:12px}
+.p-foot .flabel{font-size:12px;color:var(--muted);margin-right:2px}
+.flink{border:none;background:none;color:var(--green2);font-size:13px;padding:6px 7px;border-radius:7px;min-height:36px}
+.pair-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pair-line .meta{color:var(--muted);font-size:12.5px}
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%) translateY(16px);
+  background:var(--green);color:#f6f1e7;padding:11px 18px;border-radius:11px;font-size:13.5px;
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;max-width:92%;text-align:center;z-index:9}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="panel" role="region" aria-label="srvprice extension 侧边栏">
+  <header class="p-head">
+    <div class="row1">
+      <div class="brand">srvprice<small>EXTENSION</small></div>
+      <div class="acct">当前账号<br><b id="acct" title="账号信息未接入扩展">—</b></div>
+    </div>
+    <div class="conn">
+      <div class="st"><i class="dot" id="dot-pair"></i>配对 <b id="pair-state">…</b></div>
+      <div class="st"><i class="dot" id="dot-bridge"></i>bridge <span id="bridge-state">…</span></div>
+      <div class="st"><i class="dot" id="dot-client"></i>client <span id="client-state">…</span></div>
+    </div>
+  </header>
+
+  <div class="p-body">
+    <!-- 人工门置顶：真实数据源未接入，先给空态 -->
+    <section class="p-sec" aria-label="等你处理">
+      <h2>等你处理<span class="cnt" id="gate-cnt">无数据 · 待接</span></h2>
+      <div class="gate-empty">
+        <span>登录 / 验证码 / 付款：无待处理</span>
+        <span class="tag grey">人工门待接</span>
+      </div>
+    </section>
+
+    <!-- 当前页：按当前标签页站点显示平台与 cookie 状态 -->
+    <section class="p-sec" aria-label="当前页">
+      <h2>当前页<span class="cnt" id="cur-cnt">按当前站点显示</span></h2>
+      <div class="cur" id="cur-box">
+        <div class="site" id="cur-site">未识别当前站点 <span class="tag grey">非平台页</span></div>
+        <div class="meta" id="cur-meta">打开某个平台的页面后，这里显示那个平台的账号和 cookie 还在不在。</div>
+        <div class="actions" id="cur-actions"></div>
+      </div>
+    </section>
+
+    <!-- 五类快捷入口 -->
+    <section class="p-sec" aria-label="快捷入口">
+      <h2>快捷入口<span class="cnt">点开去网页</span></h2>
+      <div class="quick">
+        <button class="qbtn" data-open="https://www.srvprice.com/jxz/#/assistant-domain" aria-label="域名助手，去网页">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>
+          <span class="ql">域名</span><span class="qs">域名助手</span>
+        </button>
+        <button class="qbtn" data-open="https://www.srvprice.com/jxz/#/assistant-server" aria-label="服务器助手，去网页">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
+          <span class="ql">服务器</span><span class="qs" id="qs-server">特价 —</span>
+        </button>
+        <button class="qbtn" data-open="https://www.srvprice.com/jxz/#/assistant-model" aria-label="模型助手，去网页">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/><path d="M18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>
+          <span class="ql">模型</span><span class="qs">免费额度</span>
+        </button>
+        <button class="qbtn" data-open="https://www.srvprice.com/jxz/#/assistant-site" aria-label="建站助手，去网页">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.01M10 6.5h.01"/></svg>
+          <span class="ql">建站</span><span class="qs" id="qs-site">模板 —</span>
+        </button>
+        <button class="qbtn" id="qbtn-geo" aria-label="GEO 报告">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>
+          <span class="ql">GEO</span><span class="qs">监测·发布·报告</span>
+        </button>
+      </div>
+      <div class="quick-note">五类详情都在网页上看，这里只给入口</div>
+    </section>
+
+    <!-- 统一大模型 key -->
+    <section class="p-sec" aria-label="统一大模型 key">
+      <div class="keyline">
+        <span class="k-name">统一大模型 key</span>
+        <span class="k-state">到网页看</span>
+        <span class="sp"><button class="btn ghost small" data-open="https://www.srvprice.com/jxz/#/assistant-model">去网页看</button></span>
+      </div>
+    </section>
+
+    <!-- 配对动作 + 转网页 -->
+    <div>
+      <div class="pair-line">
+        <button class="btn small" id="pair-btn">一键配对</button>
+        <span class="meta" id="pair-meta">配上 client 后，任务才能在你的浏览器里跑</span>
+      </div>
+      <div class="p-foot">
+        <span class="flabel">去网页看：</span>
+        <button class="flink" data-open="https://www.srvprice.com/jxz/#/console?tab=accounts">平台账号</button>
+        <button class="flink" data-open="https://www.srvprice.com/jxz/#/console?tab=task">任务队列</button>
+        <button class="flink" data-open="https://www.srvprice.com/jxz/#/console?tab=records">购买与用量</button>
+        <button class="flink" data-open="https://www.srvprice.com/jxz/#/console?tab=mine">我的</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="sidepanel.js"></script>
+</body>
+</html>

@@ -423,12 +423,60 @@ async function runForever(opts = {}) {
   }, 15000);
   if (watchdog.unref) watchdog.unref();
 
+  // 公众号草稿留档（2026-12-30）：wechat_draft 由 101 publisher 的 API 适配器直接建草稿
+  // （不走本机 worker、没有「草稿页」可弹），人工要自己先去公众号后台找。这里轮询 jobs：
+  // 新出现的 wechat_draft drafted → 在本机 Chrome 打开公众号后台（草稿箱入口），留给人处理。
+  const wxOpenedFile = path.join(userconfig.home(), 'wechat-draft-opened.json');
+  let wxOpened = {};
+  try { wxOpened = JSON.parse(fs.readFileSync(wxOpenedFile, 'utf8')) || {}; } catch (_) { wxOpened = {}; }
+  let wxBusy = false;
+  const openWechatDrafts = async () => {
+    if (wxBusy || stopping) return;
+    if (opts.noOpenDrafts === true || (conf.publisher || {}).open_drafts === false) return;
+    wxBusy = true;
+    try {
+      const r = await publisher.listJobs(baseUrl, session.token, { limit: 50 });
+      const jobs = Array.isArray(r) ? r : (r.jobs || []);
+      const nowTs = Date.now();
+      let changed = false;
+      for (const j of jobs) {
+        if (!j || j.platform !== 'wechat_draft' || j.status !== 'drafted') continue;
+        if (wxOpened[j.id]) continue;
+        const t = Date.parse(j.finished_at || j.updated_at || '');
+        if (!(t && nowTs - t < 45 * 60 * 1000)) continue;   // 只认最近 45 分钟内建好的草稿
+        try {
+          await bridge.exec({
+            step_id: 'open_wechat_draft_' + j.id,
+            do: { action: 'open', url: 'https://mp.weixin.qq.com/', new_tab: true },
+            verify: { text: '' }, fail_when: {},
+          }, 60000);
+        } catch (e) { log('打开公众号后台失败：' + e.message); continue; }
+        wxOpened[j.id] = nowTs;
+        changed = true;
+        log('wechat_draft 草稿已建 → 已打开公众号后台（草稿箱入口），等人工处理 job=' + j.id);
+      }
+      if (changed) {
+        const keys = Object.keys(wxOpened).sort((a, b) => wxOpened[b] - wxOpened[a]).slice(0, 200);
+        const trimmed = {};
+        for (const k of keys) trimmed[k] = wxOpened[k];
+        wxOpened = trimmed;
+        try { fs.writeFileSync(wxOpenedFile, JSON.stringify(wxOpened, null, 1)); } catch (_) {}
+      }
+    } catch (_) { /* 轮询失败静默，下轮再试 */ }
+    wxBusy = false;
+  };
+  const wxWatch = setInterval(openWechatDrafts, 20000);
+  if (wxWatch.unref) wxWatch.unref();
+  const wxFirst = setTimeout(openWechatDrafts, 5000);
+  if (wxFirst.unref) wxFirst.unref();
+
   const stop = async () => {
     if (stopping) return;
     stopping = true;
     log('supervisor 停止');
     clearInterval(watchdog);
     clearInterval(platformProbeTimer);
+    clearInterval(wxWatch);
     try { await bridge.close(); } catch (_) {}
     try { if (mcp.server) mcp.server.stop(); } catch (_) {}
     if (opts.all) {

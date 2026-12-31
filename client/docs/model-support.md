@@ -6,6 +6,12 @@ publish / video 两条线「该用哪个模型、按什么顺序兜底、当前�
 **职责边界**：`srvprice` = cookie（账号 cookie 快照/保活/转移/上报）；`tokenexchage` = 模型路由
 （本包的远端 canonical 与路由面归 tokenexchage.com；`alli.website/v1` 是国际面，同一套别名）。
 
+**2026-12-30 更新（version 2026-12-30.1）**：
+- `fm-v1-lite` 池接入七牛 **qiniu/conatus-free**（限时免费 2026-10-24~2026-12-31，实名用户每日 1 亿 Token；实测 200 但有限流 429 → 聚合器按模型级冷却 5 分钟，key 不记错）。
+- 两面名：sg 面 `fm/conatus-free`（alli.website）；43 面 `qiniu/conatus-free`（tokenexchage /tp/tiers）。适配器 `platforms/qiniu.js`（上游 api.qnaigc.com/v1，Bearer；对外短名 conatus-free，请求前 prepareBody 改回上游名 `qiniu/conatus-free`）。
+- 2026-12-30 实测 `/v1/tiers` 拼池数（随平台日配额浮动）：lite own sg 14 / 43 13；standard sg 69 / 43 60；pro sg 3 / 43 9。
+- 活动 12-31 到期后该模型预期 403/失效（聚合器自动冷却）；需要时摘除 platforms.json 的 qiniu 条目（或 poolEnabled=false 热生效）。
+
 **2026-12-20 实测要点**：
 - 两面 key 不互通：alli key 打 tokenexchage 401、tokenexchage key 打 alli 401 → 各用对应控制台 key。
 - chat 三档（alli 面）实测 200：`fm-v1-lite`→glm-z1-flashx（约 3.7s）、`fm-v1-standard`→glm-5（约 11.4s）、`fm-v1-pro`→DeepSeek-V4.1-Flash（约 34.7s）。

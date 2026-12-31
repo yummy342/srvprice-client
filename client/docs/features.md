@@ -1,7 +1,7 @@
 # srvprice-client 现有功能总览（2026-12-28）
 
-> 面向 agent / 用户的稳定功能清单。MCP 工具 25 个；能力注册表 16 项（2026.12.25.1）；CLI 命令按能力线分组。
-> 当前版本：0.2.27（npm 已发布 0.2.27；新增 `srvc jxz` 子命令——jxz-client 并入 srvprice-client：lib/jxz/ + lib/jxzcmd.js，jxz-pipelines/ 不进 npm 包；测试 505）。
+> 面向 agent / 用户的稳定功能清单。MCP 工具 26 个；能力注册表 17 项（2026.12.31.1）；CLI 命令按能力线分组。
+> 当前版本：0.2.28（npm 已发布 0.2.28；新增 `srvc geo report`——从 xgeo 看板拉项目状态出 GEO 报告（MCP 工具 `srvprice_geo_report`，能力 geo.report）；扩展新增 side panel 侧边栏（配对/bridge/当前页 cookie/快捷入口）与草稿模式/同步补丁；测试 510）。。
 
 ## 一句话启动
 
