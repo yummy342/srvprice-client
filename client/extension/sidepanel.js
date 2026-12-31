@@ -238,3 +238,12 @@ refreshCurrentPage();
 refreshStats();
 setInterval(refreshConn, 3000);
 setInterval(refreshCurrentPage, 5000);
+// 计数（特价/模板）加载瞬间可能网络抖动失败一次——还是 — 就隔 8 秒重试，最多 5 次
+let statsRetry = 0;
+setInterval(() => {
+  if (statsRetry >= 5) return;
+  if ($('qs-server').textContent.indexOf('—') >= 0 || $('qs-site').textContent.indexOf('—') >= 0) {
+    statsRetry++;
+    refreshStats();
+  }
+}, 8000);
